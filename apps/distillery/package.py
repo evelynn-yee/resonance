@@ -6,7 +6,7 @@ files=[
     'README.md','RELEASE.md','PLAN.md','Dockerfile','compose.yaml','compose.network.yaml','.env.example','.dockerignore','.gitignore','requirements.txt','package.py']
 for pattern in ['distillery/*.py','distillery/static/*.html','distillery/static/*.css','distillery/static/*.js','tests/*.py','tests/*.cjs','tests/*.sh']:
     files+=sorted(map(str,Path().glob(pattern)))
-out=Path('exports/distillery-0.7.0.zip')
+out=Path('exports/distillery-0.7.1.zip')
 out.parent.mkdir(exist_ok=True)
 with ZipFile(out,'w',ZIP_DEFLATED) as z:
     for file in files:z.write(file,'distillery/'+file)

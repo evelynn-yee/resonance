@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 MODELS = ("tiny", "Qwen/Qwen3-4B-Instruct-2507", "Qwen/Qwen3-8B")
 FILES = ("train.jsonl", "eval.jsonl")
 MAX_ZIP = 16 * 1024**2
@@ -133,7 +133,7 @@ def recovering(spec):
 
 class Poll(Wire):
     targets: list[Target] = Field(default_factory=list, max_length=128)
-    version: Literal["0.2.0"]
+    version: Literal["0.2.1"]
     ready: bool
     hardware: dict
     models: list[str] = Field(max_length=8)

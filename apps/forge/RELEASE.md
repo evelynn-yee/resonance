@@ -1,6 +1,18 @@
-# 0.2.0 · implementation and pilot boundaries
+# Forge 0.2.1 · First Resonance pilot
 
-**New: CPU GGUF recovery.** Worker-local trusted models, no remote paths, one registration per pair. Reads the base GGUF and reference safetensors with memory mapping. Approximates the residual W_ref − dequant(W_gguf) with randomized truncated SVD (oversampling 8, three power iterations) per matrix; exports FP16 LoRA factors with alpha = rank. Checks aggregate relative reduction in Frobenius norm after rounding (selected tensors only); recomputes inputs’ SHA-256 fingerprints on restart. Checksums bind a pair after staging, not its original provenance. Not iterative LoftQ, QAT, knowledge distillation or a guarantee of behavioral improvement. Recovery is an independent sidecar, not initialization for NF4 training. Omitted transforms, sparse layouts or exotic quantizations may be incompatible. Trusted local files only. See README for scope and disk requirements.
+Upgrade the controller, worker and training image together. Finish active jobs first and back up state. The worker protocol requires 0.2.1. Training and GGUF recovery are separate experiments; no model weights are included. Use synthetic data only.
+
+Download both attachments and run `sha256sum -c forge-0.2.1.zip.sha256` before extracting.
+Follow the included README.md for configuration and storage. To use the published
+service image after setup, run this in the extracted forge directory:
+
+```sh
+docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build --pull always
+```
+
+For the worker, pull the forge-training digest listed below and tag it locally as `forge-training:0.2.1`.
+
+**CPU GGUF recovery.** Worker-local trusted models, no remote paths, one registration per pair. Reads the base GGUF and reference safetensors with memory mapping. Approximates the residual W_ref − dequant(W_gguf) with randomized truncated SVD (oversampling 8, three power iterations) per matrix; exports FP16 LoRA factors with alpha = rank. Checks aggregate relative reduction in Frobenius norm after rounding (selected tensors only); recomputes inputs’ SHA-256 fingerprints on restart. Checksums bind a pair after staging, not its original provenance. Not iterative LoftQ, QAT, knowledge distillation or a guarantee of behavioral improvement. Recovery is an independent sidecar, not initialization for NF4 training. Omitted transforms, sparse layouts or exotic quantizations may be incompatible. Trusted local files only. See README for scope and disk requirements.
 
 **Evidence:** synthetic CPU integration, expert gate/up split and down-projection reconstruction, changed-input rejection, hibernate/resume, controller pairing/queue/download and dashboard tests. Separately loaded five small synthetic dense adapters against GGML-quantized weights with node-llama-cpp 3.22.5. Compared published Qwen4-35B-A3B reference index and Unsloth UD-Q4_K_M split GGUF headers: 280 matching projection names, of which 120 are stacked expert tensors. This is a metadata check, not full-model validation. Real Qwen4 fitting, 3-D expert runtime compatibility, speed, RAM, ROCm and response quality require pilot testing.
 
