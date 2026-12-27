@@ -254,6 +254,100 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual((method, path, data["draft"]), ("PATCH", "/1", False))
                 self.assertIn("two@" + DIGEST, data["body"])
 
+    def test_alias_put_preserves_bytes_and_cannot_replace_exact_tag(self):
+        data = b'{"schemaVersion":2, "mediaType":"application/vnd.oci.image.index.v1+json"}'
+        with patch("registry.http.client.HTTPSConnection") as connect:
+            conn = connect.return_value
+            with self.assertRaises(ValueError):
+                r.registry.put_alias(HOST, "lab/image", "1.2.3", "short", data)
+            connect.assert_not_called()
+            conn.getresponse.return_value.status = 201
+            r.registry.put_alias(HOST, "lab/image", "latest", "short", data)
+            connect.assert_called_once_with(HOST, timeout=60)
+            conn.request.assert_called_once_with("PUT", "/v2/lab/image/manifests/latest", data,
+                {"Authorization": "Bearer short", "Content-Type": r.json.loads(data)["mediaType"]})
+            conn.getresponse.return_value.status = 307
+            with self.assertRaisesRegex(RuntimeError, "HTTP 307"):
+                r.registry.put_alias(HOST, "lab/image", "1.2", "short", data)
+
+
+class FloatingTests(unittest.TestCase):
+    def setUp(self):
+        self.api = Mock(host=HOST, repo="Lab/repo")
+        self.data = b'{"schemaVersion":2, "mediaType":"application/vnd.oci.image.index.v1+json"}'
+        self.digest = "sha256:" + sha256(self.data).hexdigest()
+        self.pins = [f"{HOST}/lab/forge-{image}@{self.digest}" for image in ("controller", "training")]
+        self.tags = {}
+        self.puts = []
+
+        def put(host, name, alias, bearer, data):
+            self.assertEqual(data, self.data)
+            self.assertEqual(host, HOST)
+            self.puts.append((name, alias))
+            self.tags[name, alias] = self.digest
+
+        self.enterContext(patch("registry.authorize", return_value="short"))
+        self.source = self.enterContext(patch("registry.manifest_bytes", return_value=self.data))
+        self.read = self.enterContext(patch("registry.manifest",
+            side_effect=lambda host, name, tag, bearer: self.tags.get((name, tag))))
+        self.enterContext(patch("registry.put_alias", put))
+
+    def release(self, version="1.9.10", **overrides):
+        body = "notes\n\n## Verified images\n\n" + "\n".join(f"- `{p}`" for p in self.pins)
+        return dict(dict(tag_name="forge/v" + version, draft=False, prerelease=False, body=body),
+                    **overrides)
+
+    def promote(self, *pages):
+        self.api.request.side_effect = [*pages, []]
+        r.floating.promote(self.api, "forge/v1.9.10", "bot", "secret", self.pins)
+
+    def test_pair_retry_and_stable_only(self):
+        page = [self.release(), self.release("2.0.0", draft=True),
+                self.release("3.0.0", prerelease=True), self.release("4.0.0-rc1"),
+                self.release(tag_name="distillery/v8.0.0")]
+        self.promote(page)
+        self.promote(page)
+        self.assertCountEqual(self.puts, [(f"lab/forge-{name}", alias)
+            for name in ("controller", "training") for alias in ("latest", "1.9")])
+
+    def test_numeric_paging_and_backports(self):
+        self.promote([self.release()], [self.release("1.9.11")])
+        self.assertFalse(self.puts)
+        self.promote([self.release()], [self.release("1.10.0")])
+        self.assertEqual([alias for _, alias in self.puts], ["1.9", "1.9"])
+
+    def test_advance_known_older_alias(self):
+        self.tags["lab/forge-controller", "latest"] = IID
+        previous = self.release("1.9.9")
+        previous["body"] = previous["body"].replace(self.digest, IID)
+        self.promote([self.release(), previous])
+        self.assertEqual(len(self.puts), 4)
+
+    def test_unpublished_or_unverified_pair_never_writes(self):
+        for release in [self.release(draft=True), self.release(prerelease=True),
+                        self.release(body="no pins")]:
+            with self.assertRaises(RuntimeError):
+                self.promote([release])
+        self.source.side_effect = [self.data, self.data + b" "]
+        with self.assertRaisesRegex(RuntimeError, "digest mismatch"):
+            self.promote([self.release()])
+        self.assertFalse(self.puts)
+
+    def test_unknown_and_racing_aliases(self):
+        self.tags["lab/forge-training", "latest"] = IID
+        with self.assertRaisesRegex(RuntimeError, "Unrecognized"):
+            self.promote([self.release()])
+        self.read.side_effect = [None] * 4 + [DIGEST]
+        with self.assertRaisesRegex(RuntimeError, "Concurrent"):
+            self.promote([self.release()])
+        self.assertFalse(self.puts)
+
+    def test_read_back_required(self):
+        self.read.side_effect = [None] * 6
+        with self.assertRaisesRegex(RuntimeError, "verification failed"):
+            self.promote([self.release()])
+        self.assertEqual(len(self.puts), 1)
+
 
 if __name__ == "__main__":
     unittest.main(buffer=True)
