@@ -2,20 +2,20 @@ name: Release rehearsal
 on:
   workflow_dispatch:
     inputs:
-      image:
-        description: Local image to build and check (no push)
+      component:
+        description: Package and check a component (both images for Forge, no push)
         type: choice
         required: true
         default: observatory
         options:
           - observatory
           - distillery
-          - forge-controller
-          - forge-training
+          - forge
 
 jobs:
   rehearse:
     if: ${{ gitea.ref == 'refs/heads/main' }}
+    permissions: read-all
     runs-on: resonance-release
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -25,7 +25,9 @@ jobs:
         run: sh scripts/release-tools
       - run: scripts/bootstrap
       - run: scripts/test
-      - name: Build and check one local image
+      - name: Verify bundle and smoke-test local images without publishing
         env:
-          IMAGE: ${{ gitea.event.inputs.image }}
-        run: sh scripts/rehearse "$IMAGE"
+          COMPONENT: ${{ gitea.event.inputs.component }}
+          REGISTRY: ${{ vars.REGISTRY_HOST }}
+          REPO: ${{ gitea.repository }}
+        run: python3 scripts/release.py rehearse "$COMPONENT" "$REGISTRY" "$REPO"

@@ -1,58 +1,97 @@
 # Releasing on Gitea
 
+Use **one reviewed component tag** per release. A merge to main runs tests;
+it never publishes. Keep the Actions variable `PUBLISH_IMAGES=false` until the
+team has reviewed the workflow, checked the runner and approved a first release.
+Never tag the three imported pilot versions: the publisher refuses them.
+
 ## Rehearse without publishing
 
-With the workflow on protected main, choose **Actions → Release rehearsal →
-Run workflow** on main. Start with observatory. No tag, registry credentials
-or publishing switch is needed. The job verifies the SHA-256 checkout and
-Docker, runs all suites, builds one local image and checks it without publishing
-ports. Look for HTTP 200 for a service. The larger forge-training option tests
-ROCm imports only, not GPU execution. The job removes the temporary image tag;
-Docker build caches remain. Rehearsal does not test registry access.
+On protected main, choose **Actions → Release rehearsal → Run workflow**.
+Select observatory, distillery or forge. Forge builds **both** images; allow
+space for ROCm. The job uses the registry host variable for Compose but no
+publishing credentials. It runs the offline release tests and all app suites,
+builds from a freshly extracted ZIP, and checks each image by ID without
+network access or published ports. Look for HTTP 200 for each service;
+the training check imports ROCm libraries, not a GPU training run.
+
+The runner must be disposable: the bundle, images and Docker caches are local
+to the job. No registry login, push, tag, Gitea draft or attachment is made
+in rehearsal. Offline tests simulate publication and failure cases; they
+cannot prove registry access or Gitea token permissions.
 
 ## CI and publishing prerequisites
 
-- Enable Gitea Actions and Packages. Use an isolated disposable Linux x86-64
-  runner labelled `resonance-test` with Git, Node 20, Python 3.13 (python3,
-  python3.13, venv and pip), outbound dependency access and enough disk for CPU
-  PyTorch. The test workflow runs all suites on pushes to main.
-- The pinned `actions/checkout` step resolves via Gitea's configured actions
-  source. To avoid external action fetches, mirror that commit on the instance
-  and use Gitea's self-hosted actions source or an absolute local action URL.
-- Use a separate ephemeral `resonance-release` runner with the same tools,
-  its own Docker daemon and space for ROCm. Use a Debian trixie job image with
-  root inside the job for installing docker-cli and docker-buildx; never mount
-  the host Docker socket. Isolate privileged builds from untrusted jobs:
-  a runner label alone is not access control. Restrict release infrastructure
-  and credentials to trusted workflows. Protect main and all component tag
-  patterns; review the tagged commit before release. Do not expose credentials
-  or a Docker socket to untrusted PRs.
-- Set Actions variable `REGISTRY_HOST` to the lowercase Gitea registry host
-  (optional port, no scheme or path). Use secrets `REGISTRY_USER` and
-  `REGISTRY_TOKEN` for an account authorized to write packages in the repository
-  owner's namespace. Enable `PUBLISH_IMAGES=true` only after a private rehearsal.
-  Use a Gitea version supporting the contexts in the workflows.
+- Enable Actions and Packages. Use a disposable Linux x86-64 `resonance-test`
+  runner with Git, Node 20, Python 3.13 (python3, python3.13, venv, pip), outbound
+  dependency access and disk for CPU PyTorch. Pinned checkout resolves via
+  Gitea's configured actions source. Mirror that commit locally if required.
+- Use a separate ephemeral `resonance-release` runner with the same tools, an
+  isolated Docker daemon and a Debian trixie job image with root inside the job
+  for installing docker-cli and docker-buildx. Never mount the host Docker
+  socket. Restrict release infrastructure and secrets to trusted workflows;
+  labels alone are not access control. Do not run untrusted PRs there.
+- Protect main and restrict `observatory/v*`, `distillery/v*` and `forge/v*` to
+  trusted maintainers. Review the commit and workflow **before** tagging.
+  The publisher checks the local tag and requires an ancestor of origin/main.
+- Actions variables: `REGISTRY_HOST` (lowercase host and optional port of the
+  HTTPS Gitea server, without scheme or path), `REGISTRY_USER` (bot username)
+  and `PUBLISH_IMAGES`. Store **only** the bot's package-write token as the
+  secret `REGISTRY_TOKEN`. Organization package write spans all its packages.
+  The job requests code read and releases write for the temporary Gitea job
+  token. Check owner/repository token ceilings; no repository PAT is required
+  by the workflow. A draft-creation failure stops before any registry push.
 
-## What a tag does
+## Prepare a release
 
-Update application version, Compose image, worker references and release notes
-together. Check the mapping offline (no Docker, no credentials):
+Update the app version, Compose image, visible version strings, worker and
+protocol references together. Start the app's RELEASE.md with a heading that
+includes the version; its contents will become public. Review the allowlist
+in scripts/bundle.py for new runtime files. The monorepo workflow uses this
+shared packager, not the original app-local package.py scripts.
+
+Check the mapping offline with `python3 scripts/images.py APP/vX.Y.Z HOST OWNER`.
+Run `python3 scripts/test_release.py` for the offline release tests or
+`scripts/test` for these and the application suites. For a local rehearsal on
+a clean disposable Docker checkout, use e.g.
+`python3 scripts/release.py rehearse observatory git.example.org lab`.
+Use a fresh directory with `--output PATH` for subsequent runs.
+
+After approval, enable publishing and push the new protected tag. The job
+runs tests and prepares a standalone ZIP, SHA-256 file and tested image IDs.
+It stages the two files on a draft, checks names and sizes, then pushes the
+versioned images (never latest). It pulls each tag back and compares the
+registry digest and local image ID. Only then does it publish the release
+with image digests. Link new packages to the repository and verify visibility
+in Gitea. Signing, rollout and GPU validation remain manual.
+
+**Recovery:** release publication is not atomic. An error can leave a draft
+or public images, including only one of the Forge pair. Stop and inspect
+the draft, package digests and logs before retrying. Do not move tags,
+overwrite an existing version or blindly rerun a failed publish. Prefer a
+new reviewed patch version if a package may already have been consumed.
+
+## Install a published version
+
+Download both attachments together. From that directory, for example:
 
 ```sh
-python3 scripts/images.py observatory/v0.5.0 git.example.org lab
-python3 scripts/images.py distillery/v0.7.0 git.example.org lab
-python3 scripts/images.py forge/v0.2.0 git.example.org lab
+sha256sum -c observatory-X.Y.Z.zip.sha256
+unzip observatory-X.Y.Z.zip
+cd observatory
+# Follow README.md to configure .env and prepare storage before starting.
+docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build --pull always
 ```
 
-A matching protected tag push with publishing enabled validates the version,
-tests all three apps and builds only the selected app. Forge produces both
-`forge-controller` and `forge-training`. The workflow pushes versioned tags
-under `HOST/owner/IMAGE:VERSION`, never `latest`. A failed second push can leave
-a partial Forge release; verify both digests before announcing. Check package
-visibility and link each package to the repository in Gitea after first push.
+The generated override points to the versioned registry image. Add the
+network override last if required. Without the registry override the usual
+source build still works. On the Forge worker host, pull the published
+training digest and give it the local tag expected by the worker:
 
-Release pages, ZIP attachments, signatures and deployment are manual. Don't tag
-the imported pilots as new releases. To use a verified registry image with the
-existing manifests, pull the exact image, tag it locally with the matching short
-name and version, then use `docker compose up -d --no-build --pull never`.
-The worker also expects a local `forge-training:VERSION` tag.
+```sh
+docker pull HOST/OWNER/forge-training@sha256:DIGEST
+docker tag HOST/OWNER/forge-training@sha256:DIGEST forge-training:X.Y.Z
+```
+
+Substitute the actual version, namespace and digest from the release.
+Checksums detect corruption; they are not signatures.

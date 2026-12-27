@@ -19,6 +19,7 @@ suite() {
     (cd "apps/$1" && "$py" -m unittest discover -s tests -v)
 }
 if [ "$#" -eq 0 ]; then
+    python3 scripts/test_release.py
     for app in observatory distillery forge; do suite "$app"; done
 else
     for app do suite "$app"; done

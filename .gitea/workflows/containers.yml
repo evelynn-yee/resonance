@@ -1,4 +1,4 @@
-name: Versioned Gitea images
+name: Component release
 on:
   push:
     tags:
@@ -9,26 +9,32 @@ on:
 jobs:
   release:
     if: ${{ vars.PUBLISH_IMAGES == 'true' }}
+    permissions:
+      code: read
+      releases: write
     runs-on: resonance-release
+    env:
+      TAG_REF: ${{ gitea.ref }}
+      REGISTRY: ${{ vars.REGISTRY_HOST }}
+      REPO: ${{ gitea.repository }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Validate release plan
-        env:
-          TAG: ${{ gitea.ref }}
-          REGISTRY: ${{ vars.REGISTRY_HOST }}
-          REPO: ${{ gitea.repository }}
-        run: python3 scripts/images.py "${TAG#refs/tags/}" "$REGISTRY" "${REPO%%/*}"
+        run: python3 scripts/images.py "${TAG_REF#refs/tags/}" "$REGISTRY" "${REPO%%/*}"
       - name: Verify SHA-256 checkout and Docker
         run: sh scripts/release-tools
       - run: scripts/bootstrap
       - run: scripts/test
-      - name: Build selected images and publish after tests
+      - name: Package, build from ZIP and smoke-test all selected images
+        run: python3 scripts/release.py prepare "${TAG_REF#refs/tags/}" "$REGISTRY" "$REPO"
+      - name: Stage attachments, push and verify images, then publish release
         env:
-          TAG: ${{ gitea.ref }}
-          REGISTRY: ${{ vars.REGISTRY_HOST }}
-          REPO: ${{ gitea.repository }}
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          SERVER_URL: ${{ gitea.server_url }}
+          PUBLISH_IMAGES: ${{ vars.PUBLISH_IMAGES }}
+          REGISTRY_USER: ${{ vars.REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-        run: python3 scripts/images.py "${TAG#refs/tags/}" "$REGISTRY" "${REPO%%/*}" --publish
+          RELEASE_JOB_TOKEN: ${{ gitea.token }}
+        run: python3 scripts/release.py publish "${TAG_REF#refs/tags/}" "$REGISTRY" "$REPO"
