@@ -1,0 +1,12 @@
+#!/bin/sh
+# Run in the release runner's Debian trixie job container.
+set -eu
+if [ "$(git rev-parse --show-object-format)" != sha256 ]; then
+    echo 'Expected a SHA-256 checkout' >&2
+    exit 1
+fi
+git rev-parse --verify HEAD
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker-cli docker-buildx
+docker version
+docker buildx version

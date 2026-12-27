@@ -1,30 +1,28 @@
 # Releasing on Gitea
 
-**Local preparation only.** There is no configured instance, registry, runner or
-published release associated with this checkout. No tags are needed for development.
+## Rehearse without publishing
 
-## Connect later
-
-Create an empty Gitea repository without auto-generated files. Verify the owner,
-visibility and license first. From the Resonance root (check `git rev-parse --show-toplevel`),
-use the clone URL from that repository:
-
-```sh
-git remote add origin "$GITEA_CLONE_URL"
-git push -u origin main
-```
+With the workflow on protected main, choose **Actions → Release rehearsal →
+Run workflow** on main. Start with observatory. No tag, registry credentials
+or publishing switch is needed. The job verifies the SHA-256 checkout and
+Docker, runs all suites, builds one local image and checks it without publishing
+ports. Look for HTTP 200 for a service. The larger forge-training option tests
+ROCm imports only, not GPU execution. The job removes the temporary image tag;
+Docker build caches remain. Rehearsal does not test registry access.
 
 ## CI and publishing prerequisites
 
 - Enable Gitea Actions and Packages. Use an isolated disposable Linux x86-64
   runner labelled `resonance-test` with Git, Node 20, Python 3.13 (python3,
   python3.13, venv and pip), outbound dependency access and enough disk for CPU
-  PyTorch. The test workflow runs all suites on PRs and main.
+  PyTorch. The test workflow runs all suites on pushes to main.
 - The pinned `actions/checkout` step resolves via Gitea's configured actions
   source. To avoid external action fetches, mirror that commit on the instance
   and use Gitea's self-hosted actions source or an absolute local action URL.
 - Use a separate ephemeral `resonance-release` runner with the same tools,
-  Docker and space for ROCm. Isolate privileged builds from untrusted jobs:
+  its own Docker daemon and space for ROCm. Use a Debian trixie job image with
+  root inside the job for installing docker-cli and docker-buildx; never mount
+  the host Docker socket. Isolate privileged builds from untrusted jobs:
   a runner label alone is not access control. Restrict release infrastructure
   and credentials to trusted workflows. Protect main and all component tag
   patterns; review the tagged commit before release. Do not expose credentials
