@@ -1,5 +1,20 @@
 name: Component release
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing protected component tag (app/vX.Y.Z)
+        required: true
+        type: string
+      draft:
+        description: Numeric ID of the existing draft
+        required: true
+        type: string
+      pins:
+        description: JSON map of already published image names to reviewed sha256 digests
+        required: true
+        type: string
+        default: '{}'
   push:
     tags:
       - 'observatory/v*'
@@ -8,12 +23,16 @@ on:
 
 jobs:
   release:
-    if: ${{ vars.PUBLISH_IMAGES == 'true' }}
+    if: ${{ vars.PUBLISH_IMAGES == 'true' && (gitea.event_name == 'push' || gitea.ref == 'refs/heads/main') }}
     permissions:
       code: read
       releases: write
     runs-on: resonance-release
     env:
+      RELEASE_EVENT: ${{ gitea.event_name }}
+      RELEASE_TAG: ${{ gitea.event.inputs.tag || gitea.ref }}
+      DRAFT_ID: ${{ gitea.event.inputs.draft }}
+      PINS: ${{ gitea.event.inputs.pins }}
       TAG_REF: ${{ gitea.ref }}
       REGISTRY: ${{ vars.REGISTRY_HOST }}
       REPO: ${{ gitea.repository }}
@@ -33,18 +52,19 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Validate release plan
-        run: python3 scripts/images.py "${TAG_REF#refs/tags/}" "$REGISTRY" "${REPO%%/*}"
+        run: python3 scripts/images.py "${RELEASE_TAG#refs/tags/}" "$REGISTRY" "${REPO%%/*}"
       - name: Verify SHA-256 checkout and Docker
         run: sh scripts/release-tools
       - run: scripts/bootstrap
       - run: scripts/test
       - name: Package, build from ZIP and smoke-test all selected images
-        run: python3 scripts/release.py prepare "${TAG_REF#refs/tags/}" "$REGISTRY" "$REPO"
+        run: python3 scripts/release.py prepare "${RELEASE_TAG#refs/tags/}" "$REGISTRY" "$REPO"
       - name: Stage attachments, push and verify images, then publish release
         env:
           SERVER_URL: ${{ vars.REGISTRY_PUBLIC_URL }}
           PUBLISH_IMAGES: ${{ vars.PUBLISH_IMAGES }}
+          REGISTRY_INTERNAL_HOST: ${{ vars.REGISTRY_INTERNAL_HOST }}
           REGISTRY_USER: ${{ vars.REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
           RELEASE_JOB_TOKEN: ${{ gitea.token }}
-        run: python3 scripts/release.py publish "${TAG_REF#refs/tags/}" "$REGISTRY" "$REPO"
+        run: python3 scripts/release.py publish "${RELEASE_TAG#refs/tags/}" "$REGISTRY" "$REPO"
