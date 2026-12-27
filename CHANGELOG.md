@@ -1,6 +1,11 @@
 # Change log
 
-## Observatory 0.5.1 · release candidate
+## Distillery 0.7.1 and Forge 0.2.1 · release candidates
+
+- First standalone Resonance bundles with registry Compose overrides.
+- Upgrade Forge workers, controller and training image together for protocol 0.2.1.
+
+## Observatory 0.5.1
 
 - First standalone Observatory bundle with a registry Compose override.
 - Fixed Compose startup with only the new password variable set.

@@ -1,4 +1,4 @@
-# Forge 0.2.0 · synthetic pilot
+# Forge 0.2.1 · synthetic pilot
 
 Does the lesson transfer? Run controlled adapter experiments with a controller and a separate worker.
 
@@ -8,7 +8,7 @@ The Unraid controller owns experiments; the KDE neon worker owns the GPU. One so
 
 **Only invented examples and instructions.** Import requires a synthetic Distillery 0.7 ZIP, not proof that the text is synthetic. Do not use real conversations, diaries, API keys, names or private data. Treat workers as trusted operators. Only the train/eval rows and experiment settings go to the agent, never the lineage file or a Distillery credential. Worker returns evaluation generations and adapter artifacts. Distillery withdrawal is NOT synchronized: manually withdraw the matching bundle ID here too.
 
-**New in 0.2.0: Recovery** is separate from personality training. No dataset, teacher model, GPU or conversion script needed for recovery. Install the controller and CPU worker below first. Update controller and desktop together (new wire version); finish any 0.1.0 jobs before switching, back up state, use fresh pilot directories and keep the prior release for rollback. Do not resume 0.1.0 jobs on 0.2.0.
+**Introduced in 0.2.0: Recovery** is separate from personality training. No dataset, teacher model, GPU or conversion script needed for recovery. Install the controller and CPU worker below first. Update controller and desktop together (new wire version); finish any 0.1.0 jobs before switching, back up state, use fresh pilot directories and keep the prior release for rollback. Do not resume 0.1.0 jobs on 0.2.1.
 
 ## 1 · Unraid controller
 
@@ -109,12 +109,12 @@ Do not change drivers based on this guide. First record /etc/os-release, uname -
 
 Candidate image: PyTorch 2.8.0 + ROCm 6.4 wheels, isolated training subprocess. **Not validated on this host.** Agent remains native with the CPU rehearsal environment. Build locally from ~/forge, inspect the reported render node and substitute it for renderD128. The one-off GPU check must show HIP, the expected GPU, BF16 and a successful allocation before enabling GPU jobs.
 
-    docker build -t forge-training:0.2.0 -f Dockerfile.training .
+    docker build -t forge-training:0.2.1 -f Dockerfile.training .
     RENDER=/dev/dri/renderD128
     docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
       --user "$(id -u):$(id -g)" --device /dev/kfd --device "$RENDER" \
       --group-add "$(stat -c %g /dev/kfd)" --group-add "$(stat -c %g "$RENDER")" \
-      --entrypoint python forge-training:0.2.0 -c 'import torch;print(torch.version.hip,torch.cuda.get_device_name(),torch.cuda.is_bf16_supported());print(torch.ones(4,device="cuda",dtype=torch.bfloat16))'
+      --entrypoint python forge-training:0.2.1 -c 'import torch;print(torch.version.hip,torch.cuda.get_device_name(),torch.cuda.is_bf16_supported());print(torch.ones(4,device="cuda",dtype=torch.bfloat16))'
 
 Stop if any check fails. Do not enable unknown hardware. The agent reads AMD kernel sysfs telemetry (edge temperature, busy, VRAM, power when available) without an AMD SMI dependency. It picks the AMD render node with most VRAM. Check it matches the discrete card. Temperature missing or at limit blocks new GPU jobs. Default 80 °C edge requests hibernation, not a hardware thermal safeguard. Retain hardware protections. Check the worker and actual GPU load before unattended use.
 

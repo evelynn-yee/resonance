@@ -1,4 +1,14 @@
-# Scope of 0.7.0 · synthetic pilot candidate
+# Distillery 0.7.1 · First Resonance pilot
+
+Review synthetic examples, compare interpretations and export approved work. No live Observatory sync. Use synthetic data only.
+
+Download both attachments and run `sha256sum -c distillery-0.7.1.zip.sha256` before extracting.
+Follow the included README.md for configuration and storage. To use the published
+service image after setup, run this in the extracted distillery directory:
+
+```sh
+docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build --pull always
+```
 
 PLAN.md is the design, not a claim that every item shipped. README.md describes the actual controls.
 

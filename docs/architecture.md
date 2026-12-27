@@ -22,12 +22,12 @@ queue. Preset examples use fixed scores. A live synthetic trial instead needs an
 explicit scoring profile and a suitable endpoint. A retained observation has
 no automatic right to become training material.
 
-**Distillery 0.7.0** keeps a separate SQLite library. It records which source
+**Distillery 0.7.1** keeps a separate SQLite library. It records which source
 and curator revision produced a reading, and which approved examples came from
 that reading. The simulated upstream feed is local only; use the built-in story
 for the export exercise. There is no cross-service database access.
 
-**Forge 0.2.0** separates the always-on controller from the compute machine.
+**Forge 0.2.1** separates the always-on controller from the compute machine.
 The desktop agent is a native process. The controller and the optional ROCm
 training environment are different container images. The worker receives
 examples and settings, not the Distillery owner password or the source lineage.

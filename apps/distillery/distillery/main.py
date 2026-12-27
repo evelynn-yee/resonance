@@ -74,7 +74,7 @@ def web():
             for j in d['job']:j.pop('items',None)
             return dict(**d,calibration=summary(d['job']),settings=r.settings(),cloud=os.getenv('ENABLE_OPENAI')=='yes',
                local=bool(os.getenv('LLAMA_ORIGIN')),disk=shutil.disk_usage(app.state.store.file).free,
-               version='0.7.0',worker=not live['error'],schemas={k:schema(k) for k in STAGES})
+               version='0.7.1',worker=not live['error'],schemas={k:schema(k) for k in STAGES})
     @app.get('/api/passage/{i}')
     def text(i:str):
         with app.state.store.tx() as r:
