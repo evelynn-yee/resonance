@@ -206,3 +206,5 @@ credentials and /v1/models. A listed alias can be unloaded. Invalid constraint
 → check llama.cpp build, prompt, grammar and field mapping. Context budget is a
 conservative UTF-8 estimate plus response allowance, not exact tokenization;
 reduce input or verify server capacity before increasing it. No auto-truncation.
+
+[Licensing](LICENSING.md) · Software: AGPL-3.0-only · Documentation: CC BY-SA 4.0

@@ -7,8 +7,10 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 from images import ROOT
 
-COMMON = {"README.md", "RELEASE.md", "Dockerfile", "compose.yaml",
-          ".dockerignore", "requirements.txt"}
+COMMON = {
+    "LICENSE", "LICENSE-CC-BY-SA-4.0", "LICENSING.md",
+    "README.md", "RELEASE.md", "Dockerfile", "compose.yaml",
+    ".dockerignore", "requirements.txt"}
 SERVICE = {".env.example", ".gitignore", "PLAN.md", "compose.network.yaml"}
 EXTRA = {
     "observatory": SERVICE | {"examples.jsonl", "observatory/index.html"},

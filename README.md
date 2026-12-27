@@ -54,3 +54,10 @@ or collects real conversations automatically.
 
 [Deployment](deploy/README.md) · [Testing and contributions](CONTRIBUTING.md) ·
 [Privacy and security](SECURITY.md) · [Gitea releases](docs/releases.md)
+
+## Licensing
+
+[Software: AGPL-3.0-only](LICENSE) · [Research, documentation and original diagrams: CC BY-SA 4.0](LICENSE-CC-BY-SA-4.0)
+
+Private memories and personal datasets are not included. See the
+[licensing guide](LICENSING.md) for attribution, source and third-party terms.

@@ -7,3 +7,7 @@
 !forge/static/*.css
 !requirements.txt
 !training.txt
+
+!LICENSE
+!LICENSE-CC-BY-SA-4.0
+!LICENSING.md

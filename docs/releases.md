@@ -95,3 +95,16 @@ docker tag HOST/OWNER/forge-training@sha256:DIGEST forge-training:X.Y.Z
 
 Substitute the actual version, namespace and digest from the release.
 Checksums detect corruption; they are not signatures.
+
+## Licensing checks before a tag
+
+The root LICENSE, LICENSE-CC-BY-SA-4.0 and LICENSING.md are canonical.
+Keep identical copies in each app so independent Docker build contexts and
+standalone ZIPs include them. Run the release tests to check parity.
+Images install them under /usr/share/doc/resonance/.
+
+Review third-party notices and redistribution obligations for the actual
+image layers. Provide matching Corresponding Source, including build scripts,
+alongside each image with clear download directions. Verify access from a
+recipient account. Check the source offer before deploying a modified service.
+The app ZIP alone does not establish compliance for third-party layers.

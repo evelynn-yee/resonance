@@ -6,3 +6,7 @@
 !distillery/static/*.html
 !distillery/static/*.js
 !distillery/static/*.css
+
+!LICENSE
+!LICENSE-CC-BY-SA-4.0
+!LICENSING.md
