@@ -1,0 +1,31 @@
+name: Release rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Local image to build and check (no push)
+        type: choice
+        required: true
+        default: observatory
+        options:
+          - observatory
+          - distillery
+          - forge-controller
+          - forge-training
+
+jobs:
+  rehearse:
+    if: ${{ gitea.ref == 'refs/heads/main' }}
+    runs-on: resonance-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify SHA-256 checkout and Docker
+        run: sh scripts/release-tools
+      - run: scripts/bootstrap
+      - run: scripts/test
+      - name: Build and check one local image
+        env:
+          IMAGE: ${{ gitea.event.inputs.image }}
+        run: sh scripts/rehearse "$IMAGE"

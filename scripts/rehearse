@@ -1,0 +1,54 @@
+#!/bin/sh
+# Run after release-tools and tests. No registry credentials, mounts or published ports.
+set -eu
+cd "$(dirname "$0")/.."
+file=Dockerfile
+password=OWNER_PASSWORD
+url=http://127.0.0.1:8080/health/ready
+case "${1:-}" in
+    observatory) app=observatory; password=OBSERVATORY_PASSWORD ;;
+    distillery) app=distillery ;;
+    forge-controller) app=forge; url=http://127.0.0.1:8767/health ;;
+    forge-training) app=forge; file=Dockerfile.training ;;
+    *) echo 'Unknown rehearsal target' >&2; exit 2 ;;
+esac
+
+revision=$(git rev-parse --verify HEAD)
+tag="resonance-check/$1:$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
+cid=
+cleanup() {
+    if [ -n "$cid" ]; then docker rm -f "$cid" >/dev/null || :; fi
+    docker image rm "$tag" >/dev/null || :
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+docker build --label "org.opencontainers.image.revision=$revision" \
+    -f "apps/$app/$file" -t "$tag" "apps/$app"
+
+if [ "$1" = forge-training ]; then
+    # No GPU or model files required. Check imports, not an actual training run.
+    docker run --rm --network none --cap-drop ALL --entrypoint python "$tag" \
+        -c 'import forge.trainer, torch, peft; assert torch.version.hip; print("ROCm imports OK")'
+    exit 0
+fi
+
+# Keep the controller's ephemeral state on tmpfs, writable by its image user.
+set -- --network none --cap-drop ALL --security-opt no-new-privileges \
+    --tmpfs /tmp:rw,nosuid,nodev --env "$password=$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+if [ "$app" = forge ]; then
+    set -- "$@" --tmpfs /data:rw,uid=65534,gid=65534,mode=0700
+fi
+cid=$(docker run -d "$@" "$tag")
+docker exec "$cid" python -c '
+import sys, time, urllib.request
+for _ in range(30):
+    try:
+        with urllib.request.urlopen(sys.argv[1], timeout=2) as response:
+            if response.status == 200:
+                print("HTTP 200:", sys.argv[1])
+                sys.exit(0)
+    except OSError:
+        pass
+    time.sleep(1)
+sys.exit("Container did not become ready")
+' "$url"

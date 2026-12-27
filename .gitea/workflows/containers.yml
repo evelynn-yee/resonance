@@ -20,6 +20,8 @@ jobs:
           REGISTRY: ${{ vars.REGISTRY_HOST }}
           REPO: ${{ gitea.repository }}
         run: python3 scripts/images.py "${TAG#refs/tags/}" "$REGISTRY" "${REPO%%/*}"
+      - name: Verify SHA-256 checkout and Docker
+        run: sh scripts/release-tools
       - run: scripts/bootstrap
       - run: scripts/test
       - name: Build selected images and publish after tests
