@@ -51,6 +51,25 @@ may differ. The workflow checks agreement before checkout and the publisher
 checks again before sending credentials. This catches configuration mistakes,
 not malicious edits to both variables; restrict who can change them.
 
+## Optional bridge uploads
+
+To avoid public proxy upload limits set `REGISTRY_INTERNAL_HOST` to the
+same registry's private Docker bridge alias and port (e.g. `registry.lan:3000`).
+Leave it unset for direct HTTPS. The name must resolve to private IPv4
+addresses in the job and point to the same service in the isolated daemon.
+If HTTP is necessary, allow only that host:port as an insecure registry on
+the release DinD daemon, never on the host. The DNS check is a guard against
+mistakes, not proof of identity. Only use a trusted isolated network: a
+temporary bearer and layer data are exposed on HTTP. Prefer TLS if available.
+
+The job exchanges the package secret at the public HTTPS Gitea /v2/token
+endpoint, requesting pull/push for each image. It gives Docker the resulting
+bearer via a temporary config, not the bot password. Only the push uses the
+alternate alias. Manifest checks, pull-back, release links and Compose
+overrides always use the public host. Test both routes with a private image
+and a large layer before rollout. Do not assume the bearer is restricted
+more narrowly than the bot's actual server-side permissions.
+
 ## Prepare a release
 
 Update the app version, Compose image, visible version strings, worker and
@@ -79,6 +98,28 @@ or public images, including only one of the Forge pair. Stop and inspect
 the draft, package digests and logs before retrying. Do not move tags,
 overwrite an existing version or blindly rerun a failed publish. Prefer a
 new reviewed patch version if a package may already have been consumed.
+
+## Resume an interrupted release
+
+Only use **Component release → Run workflow** on protected `main` after
+reviewing the failed job, tag, draft and current registry state. Do not
+rerun the old job. The tag must be an ancestor of main with an identical
+app directory. Both original attachments and the original release notes
+must be intact. Recovery does not create a release or replace attachments.
+
+1. Ensure there are no concurrent publishers. Restrict manual dispatch and
+   tag creation to trusted maintainers. Registry checks are not atomic locks.
+2. Record the existing tag, numeric draft ID and **independently verified**
+   manifest digests from the original job and public HTTPS registry. Supply
+   `pins` as JSON keyed by image name, e.g. `{"forge-controller":"sha256:…"}`
+   with all 64 hex digits. Use `{}` only when no images have been published.
+3. Temporarily enable `PUBLISH_IMAGES` and dispatch once with those inputs.
+   Missing images are built and tested. Pinned images must match the registry,
+   carry the tagged revision label and pass smoke tests after pull-back.
+   Unexpected tags, changed draft bytes or incorrect pins stop publication.
+4. Restore `PUBLISH_IMAGES=false` even on failure. Verify the published ZIP,
+   checksum and each public manifest independently. If interrupted, inspect
+   the new state before deciding whether another recovery is safe.
 
 ## Install a published version
 

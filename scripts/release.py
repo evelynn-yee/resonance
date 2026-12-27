@@ -8,7 +8,10 @@ import re
 import secrets
 import subprocess
 import tempfile
+from urllib.parse import quote
 from zipfile import ZipFile
+
+import registry
 
 from bundle import bundle
 from images import IMAGES, ROOT, plan
@@ -39,7 +42,7 @@ def current_tag(app):
     return app + "/v" + match[1]
 
 
-def prepare(app, images, assets, dest, revision, rehearsal):
+def prepare(app, images, assets, dest, revision, rehearsal, existing=None):
     dest.mkdir(parents=True, exist_ok=False)
     for name, data in assets.items():
         (dest / name).write_bytes(data)
@@ -49,6 +52,8 @@ def prepare(app, images, assets, dest, revision, rehearsal):
         with ZipFile(dest / next(iter(assets))) as archive:
             archive.extractall(tmp)
         for (_, dockerfile, ref), (name, _) in zip(images, IMAGES[app], strict=True):
+            if existing and ref in existing:
+                continue
             iid = Path(tmp) / (name + ".iid")
             subprocess.run(["docker", "build", "--iidfile", str(iid), "-f", dockerfile,
                             "--label", "org.opencontainers.image.revision=" + revision, "."],
@@ -89,49 +94,124 @@ class Gitea:
         finally:
             conn.close()
 
+    def download(self, tag, name):
+        path = f"/{self.repo}/releases/download/{quote(tag, safe='')}/{name}"
+        conn = http.client.HTTPSConnection(self.host, timeout=60)
+        try:
+            conn.request("GET", path, headers={"Authorization": "Bearer " + self.token})
+            response = conn.getresponse()
+            check(response.status == 200, f"Draft download failed: HTTP {response.status}")
+            return response.read()
+        finally:
+            conn.close()
 
-def release(api, tag, revision, notes, assets, push):
+
+def release(api, tag, revision, notes, assets, push, draft_id=""):
     details = {"tag_name": tag, "target_commitish": revision, "name": tag, "body": notes}
-    draft = api.request("POST", "", {**details, "draft": True})
-    check(draft.get("draft") is True, "Expected a draft release")
-    path = "/" + str(int(draft["id"]))
-    print("Created draft", draft["id"], flush=True)
-    for name, payload in assets.items():
-        item = api.request("POST", path + "/assets?name=" + name, asset=(name, payload))
-        check(item["name"] == name and item["size"] == len(payload), "Upload mismatch")
-    saved = api.request("GET", path)
-    check(saved.get("draft") is True and
-          sorted((a["name"], a["size"]) for a in saved["assets"]) ==
-          sorted((n, len(b)) for n, b in assets.items()), "Incomplete draft")
+    if draft_id:
+        check(re.fullmatch("[1-9][0-9]*", draft_id), "Invalid draft ID")
+        path = "/" + draft_id
+    else:
+        draft = api.request("POST", "", {**details, "draft": True})
+        check(draft.get("draft") is True, "Expected a draft release")
+        path = "/" + str(int(draft["id"]))
+        print("Created draft", draft["id"], flush=True)
+        for name, payload in assets.items():
+            item = api.request("POST", path + "/assets?name=" + name, asset=(name, payload))
+            check(item["name"] == name and item["size"] == len(payload), "Upload mismatch")
+
+    def verify():
+        saved = api.request("GET", path)
+        check(saved.get("draft") is True and
+              sorted((a["name"], a["size"]) for a in saved["assets"]) ==
+              sorted((n, len(b)) for n, b in assets.items()), "Incomplete draft")
+        if draft_id:
+            check(str(saved["id"]) == draft_id and saved["tag_name"] == tag
+                  and saved["target_commitish"] == revision and saved["body"] == notes,
+                  "Draft metadata changed")
+            for name, data in assets.items():
+                check(api.download(tag, name) == data, "Draft attachment changed")
+
+    verify()
     pins = push()
+    if draft_id:
+        verify()
     details["body"] += "\n\n## Verified images\n\n" + "\n".join(f"- `{p}`" for p in pins)
     published = api.request("PATCH", path, {**details, "draft": False})
     check(published["draft"] is False and published["tag_name"] == tag, "Check release state")
     print("Published", tag)
 
 
-def push_images(host, user, token, ids):
+def push_images(host, user, token, ids, internal="", existing=None, revision=None):
+    target = registry.route(host, internal)
     pins = []
-    with tempfile.TemporaryDirectory() as config:
-        def docker(*args, **opts):
-            return run("docker", "--config", config, *args, **opts)
+    existing = existing or {}
+    # Check the whole set before the first write; recheck each just before use.
+    def verify_state(expected):
+        for ref in ids:
+            name, version = ref.split("/", 1)[1].split(":")
+            bearer = registry.authorize(host, name, user, token)
+            check(registry.manifest(host, name, version, bearer) == expected.get(ref),
+                  f"Unexpected registry state: {ref}")
 
-        docker("login", host, "--username", user, "--password-stdin", input=token)
+    verify_state(existing)
+    verified = {}
+    with tempfile.TemporaryDirectory() as config:
+        def docker(*args):
+            return run("docker", "--config", config, *args)
+
         for ref, image in ids.items():
-            docker("tag", image, ref)
-            check(docker("image", "inspect", "--format", "{{.Id}}", ref) == image,
-                  "Image changed after smoke test")
-            result = docker("push", ref)
-            match = re.search(r"\bdigest: (" + DIGEST + r")\b", result)
-            check(match, f"Missing push digest: {ref}")
-            pin = ref.rsplit(":", 1)[0] + "@" + match[1]
-            print("Pushed", pin, flush=True)
+            name, version = ref.split("/", 1)[1].split(":")
+            bearer = registry.authorize(host, name, user, token)
+            registry.configure(config, host, target, bearer)
+            digest = registry.manifest(host, name, version, bearer)
+            check(digest == existing.get(ref), f"Unexpected registry state: {ref}")
+            if digest is None:
+                local = f"{target}/{name}:{version}"
+                docker("tag", image, local)
+                check(docker("image", "inspect", "--format", "{{.Id}}", local) == image,
+                      "Image changed after smoke test")
+                result = docker("push", local)
+                match = re.search(r"\bdigest: (" + DIGEST + r")\b", result)
+                check(match, f"Missing push digest: {ref}")
+                digest = match[1]
+                print("Pushed", ref, digest, flush=True)
+            else:
+                print("Reusing", ref, digest, flush=True)
+
+            # Always pull and verify via public HTTPS, not the upload alias.
             pulled = docker("pull", ref)
-            check("Digest: " + match[1] in pulled and
-                  docker("image", "inspect", "--format", "{{.Id}}", ref) == image,
+            actual = docker("image", "inspect", "--format", "{{.Id}}", ref)
+            check("Digest: " + digest in pulled and
+                  registry.manifest(host, name, version, bearer) == digest,
                   f"Registry verification failed: {ref}")
-            pins.append(pin)
+            if ref in existing:
+                label = '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+                check(docker("image", "inspect", "--format", label, actual) == revision,
+                      "Existing image revision mismatch")
+                subprocess.run(["sh", str(ROOT / "scripts/rehearse"), name.split("/")[1], actual],
+                               check=True)
+            else:
+                check(actual == image, f"Registry verification failed: {ref}")
+            verified[ref] = digest
+            pins.append(ref.rsplit(":", 1)[0] + "@" + digest)
+    verify_state(verified)
     return pins
+
+
+def recovery(images, tag, head, draft_id, pins):
+    check(os.environ.get("TAG_REF") == "refs/heads/main" and
+          git("rev-parse", "refs/remotes/origin/main") == head, "Recover from current main only")
+    check(re.fullmatch("[1-9][0-9]*", draft_id), "Expected draft ID")
+    revision = git("rev-parse", "--verify", "refs/tags/" + tag + "^{commit}")
+    git("merge-base", "--is-ancestor", revision, head)
+    git("diff", "--exit-code", "--quiet", revision, head, "--", "apps/" + tag.split("/")[0])
+    expected = json.loads(pins)
+    refs = {ref.split("/")[-1].split(":")[0]: ref for _, _, ref in images}
+    check(isinstance(expected, dict) and expected.keys() <= refs.keys() and
+          all(isinstance(d, str) and re.fullmatch(DIGEST, d) for d in expected.values()),
+          "Expected image names and sha256 digests")
+    return revision, {refs[name]: digest for name, digest in expected.items()}
 
 
 def main():
@@ -154,15 +234,21 @@ def main():
     app, version = tag.split("/v")
     revision = git("rev-parse", "--verify", "HEAD")
     check(not git("status", "--porcelain", "--untracked-files=no"), "Use a clean checkout")
+    existing = {}
+    draft_id = ""
     if not rehearsal:
         check(tag not in BASELINES, "Imported baselines are rehearsal-only")
+    if not rehearsal and os.environ.get("RELEASE_EVENT") == "workflow_dispatch":
+        draft_id = os.environ.get("DRAFT_ID", "")
+        revision, existing = recovery(images, tag, revision, draft_id, os.environ.get("PINS", ""))
+    elif not rehearsal:
         check(os.environ.get("TAG_REF") == "refs/tags/" + tag and
               git("rev-parse", "--verify", "refs/tags/" + tag + "^{commit}") == revision,
               "Wrong release ref")
         git("merge-base", "--is-ancestor", revision, "refs/remotes/origin/main")
     assets = bundle(app, version, images[0][2])
     if args.mode != "publish":
-        prepare(app, images, assets, args.output, revision, rehearsal)
+        prepare(app, images, assets, args.output, revision, rehearsal, existing)
         return
 
     check(os.environ.get("PUBLISH_IMAGES") == "true" and user and token and job,
@@ -171,13 +257,16 @@ def main():
           "Registry must be the HTTPS Gitea host")
     receipt = json.loads((args.output / "checked.json").read_text())
     ids = receipt["images"]
-    check(receipt["revision"] == revision and list(ids) == [i[2] for i in images]
+    check(receipt["revision"] == revision and list(ids) == [i[2] for i in images if i[2] not in existing]
           and all(re.fullmatch(DIGEST, i) for i in ids.values()), "Incomplete build receipt")
     for name, data in assets.items():
         check((args.output / name).read_bytes() == data, "Bundle changed after checks")
     notes = (images[0][0] / "RELEASE.md").read_text().strip()
+    ordered = {ref: ids.get(ref) for _, _, ref in images}
     release(Gitea(args.host, args.repo, job), tag, revision, notes, assets,
-            lambda: push_images(args.host, user, token, ids))
+            lambda: push_images(args.host, user, token, ordered,
+                                os.environ.get("REGISTRY_INTERNAL_HOST", ""), existing, revision),
+            draft_id)
 
 
 if __name__ == "__main__":

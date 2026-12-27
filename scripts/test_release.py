@@ -119,19 +119,114 @@ class ReleaseTests(unittest.TestCase):
     def test_verify_pulled_digest_and_id(self):
         ref = HOST + "/lab/forge-controller:1.2.3"
         for digest, image in [(DIGEST, IID), (IID, IID), (DIGEST, DIGEST)]:
-            results = ["", "", IID, "digest: " + DIGEST, "Digest: " + digest, image]
-            with patch("release.run", side_effect=results) as docker:
+            results = ["", IID, "digest: " + DIGEST, "Digest: " + digest, image]
+            with patch("release.run", side_effect=results) as docker, \
+                 patch("registry.authorize", return_value="temporary"), \
+                 patch("registry.manifest", side_effect=[None, None, DIGEST, DIGEST]):
                 def push():
-                    return r.push_images(HOST, "bot", "dummy-token", {ref: IID})
+                    return r.push_images(HOST, "bot", "dummy-token", {ref: IID}, "10.0.0.1:3000")
                 if digest == DIGEST and image == IID:
                     self.assertEqual(push(), [HOST + "/lab/forge-controller@" + DIGEST])
                 else:
                     with self.assertRaisesRegex(RuntimeError, "verification failed"):
                         push()
-                login = docker.call_args_list[0]
-                self.assertNotIn("dummy-token", login.args)
-                self.assertEqual(login.kwargs["input"], "dummy-token")
-                self.assertIn("--password-stdin", login.args)
+                self.assertNotIn("dummy-token", repr(docker.call_args_list))
+                self.assertEqual(docker.call_args_list[2].args[-2:],
+                                 ("push", ref.replace(HOST, "10.0.0.1:3000")))
+                self.assertEqual(docker.call_args_list[3].args[-2:], ("pull", ref))
+
+    def test_private_route_and_credentials(self):
+        self.assertEqual(r.registry.route(HOST, ""), HOST)
+        for invalid in ["http://bridge:3000", "8.8.8.8:3000", "127.0.0.1:5000", "x:65536"]:
+            with self.assertRaises(ValueError):
+                r.registry.route(HOST, invalid)
+        with patch("registry.get", return_value=(200, b'{"token":"short"}')) as get:
+            bearer = r.registry.authorize(HOST, "lab/image", "bot", "long-secret")
+            self.assertEqual(get.call_args.args[0], HOST)
+            self.assertIn("repository%3Alab%2Fimage%3Apull%2Cpush", get.call_args.args[1])
+            with tempfile.TemporaryDirectory() as tmp:
+                r.registry.configure(tmp, HOST, "bridge:3000", bearer)
+                config = (Path(tmp) / "config.json").read_text()
+                self.assertNotIn("long-secret", config)
+                self.assertEqual(r.json.loads(config)["auths"]["bridge:3000"], {"registrytoken": "short"})
+
+    def test_registry_errors_are_not_missing_tags(self):
+        for status in (401, 403, 404, 500):
+            with patch("registry.get", return_value=(status, b'{"errors":[{"code":"DENIED"}]}')):
+                with self.assertRaises(RuntimeError):
+                    r.registry.manifest(HOST, "lab/image", "1.2.3", "short")
+
+    def test_conflicting_registry_state_never_pushes(self):
+        ref = HOST + "/lab/forge-controller:1.2.3"
+        for expected, actual in [({}, DIGEST), ({ref: DIGEST}, None), ({ref: DIGEST}, IID)]:
+            with patch("release.run") as docker, patch("registry.authorize"), \
+                 patch("registry.manifest", return_value=actual):
+                with self.assertRaisesRegex(RuntimeError, "Unexpected registry"):
+                    r.push_images(HOST, "bot", "secret", {ref: IID}, existing=expected)
+                docker.assert_not_called()
+
+    def test_resume_reuses_controller_and_pushes_only_training(self):
+        refs = [t[2] for t in r.plan(r.current_tag("forge"), HOST, "lab")]
+        results = ["Digest: " + DIGEST, IID, REV, "", IID, "digest: " + DIGEST,
+                   "Digest: " + DIGEST, IID]
+        with patch("release.run", side_effect=results) as docker, patch("release.subprocess.run") as smoke, \
+             patch("registry.authorize", return_value="short"), \
+             patch("registry.manifest", side_effect=[DIGEST, None, DIGEST, DIGEST, None, DIGEST, DIGEST, DIGEST]):
+            pins = r.push_images(HOST, "bot", "secret", {refs[0]: None, refs[1]: IID},
+                                 existing={refs[0]: DIGEST}, revision=REV)
+            self.assertEqual([c.args[-1] for c in docker.call_args_list if c.args[3] == "push"], [refs[1]])
+            self.assertEqual(smoke.call_args.args[0][-2:], ["forge-controller", IID])
+            self.assertEqual(len(pins), 2)
+
+    def test_recovery_builds_only_missing_training_image(self):
+        tag = r.current_tag("forge")
+        images = r.plan(tag, HOST, "lab")
+        controller, training = [item[2] for item in images]
+        assets = r.bundle("forge", tag.split("/v")[1], controller)
+        with patch.dict(os.environ, {"TAG_REF": "refs/heads/main"}), \
+             patch("release.git", side_effect=[REV, REV, "", ""]):
+            revision, pins = r.recovery(images, tag, REV, "17", r.json.dumps({"forge-controller": DIGEST}))
+        self.assertEqual(pins, {controller: DIGEST})
+
+        def simulate(cmd, **kw):
+            if cmd[0] == "docker":
+                self.assertIn("Dockerfile.training", cmd)
+                Path(cmd[cmd.index("--iidfile")+1]).write_text(IID)
+            else:
+                self.assertEqual(cmd[-2], "forge-training")
+
+        with tempfile.TemporaryDirectory() as tmp, patch("release.subprocess.run", simulate):
+            ids = r.prepare("forge", images, assets, Path(tmp) / "out", revision, False, pins)
+            self.assertEqual(ids, {training: IID})
+
+    def test_recovery_requires_main_and_unchanged_app(self):
+        images = r.plan(r.current_tag("forge"), HOST, "lab")
+        with patch.dict(os.environ, {"TAG_REF": "refs/heads/main"}), \
+             patch("release.git", side_effect=[REV, REV, "", subprocess.CalledProcessError(1, "git")]):
+            with self.assertRaises(subprocess.CalledProcessError):
+                r.recovery(images, r.current_tag("forge"), REV, "17", "{}")
+        with patch.dict(os.environ, {"TAG_REF": "refs/heads/other"}):
+            with self.assertRaisesRegex(RuntimeError, "main only"):
+                r.recovery(images, r.current_tag("forge"), REV, "17", "{}")
+
+    def test_existing_draft_content_and_identity(self):
+        tag = "forge/v1.2.3"
+        assets = {"test.zip": b"zip"}
+        draft = dict(id=17, draft=True, tag_name=tag, body="notes", target_commitish=REV,
+                     assets=[{"name":"test.zip", "size":3}])
+        for edits, data in [({"draft":False}, b"zip"), ({"target_commitish":"other"}, b"zip"),
+                            ({}, b"bad"), ({}, b"zip")]:
+            api, push = Mock(), Mock(return_value=["one@" + DIGEST])
+            api.request.side_effect = [{**draft, **edits}, draft, {"draft":False, "tag_name":tag}]
+            api.download.return_value = data
+            if edits or data != b"zip":
+                with self.assertRaises(RuntimeError):
+                    r.release(api, tag, REV, "notes", assets, push, "17")
+                push.assert_not_called()
+            else:
+                r.release(api, tag, REV, "notes", assets, push, "17")
+                self.assertEqual(api.request.call_args.args[:2], ("PATCH", "/17"))
+            self.assertNotIn("POST", [x.args[0] for x in api.request.call_args_list])
 
     def test_release_order_and_failures(self):
         tag = "forge/v1.2.3"
