@@ -1,8 +1,8 @@
-# Observatory 0.5.0 · Unraid handoff
+# Observatory 0.5.1 · Unraid handoff
 
 What deserves to be remembered? Run synthetic observations through a scoring and review queue.
 
-[Resonance](../../README.md) · [Architecture](../../docs/architecture.md) · [Contracts](../../contracts/README.md)
+[Resonance](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/README.md) · [Architecture](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/docs/architecture.md) · [Contracts](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/contracts/README.md)
 
 A single-container **synthetic** memory processing lab. FastAPI, SQLite WAL, a
 durable queue and optional llama.cpp inference. Nothing connects to OpenClaw,
@@ -13,7 +13,7 @@ The shipped prompt is a generic demo, not the protected scoring policy.
 
 ## Coming from Asterkeep
 
-This is the renamed 0.5.0 codebase, not a new release. The Compose service,
+Observatory continues the Asterkeep 0.5.0 pilot. The Compose service,
 image and Python module are now `observatory`. The file **asterkeep.db** stays
 unchanged. Keep both original absolute mount paths for a migration, including
 when following the backup example below; its sample paths are for new installs.
@@ -177,7 +177,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. For 0.5.0 schema-4 backups:
+copies. Use the matching Compose files. For 0.5.x schema-4 backups:
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify

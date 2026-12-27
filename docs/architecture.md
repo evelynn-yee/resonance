@@ -17,7 +17,7 @@ Forge controller :8767 ◀── paired worker polls for jobs
   └─ operator reviews outputs and adapter artifacts
 ```
 
-**Observatory 0.5.0**, formerly Asterkeep, stores local settings and a SQLite
+**Observatory 0.5.1**, formerly Asterkeep, stores local settings and a SQLite
 queue. Preset examples use fixed scores. A live synthetic trial instead needs an
 explicit scoring profile and a suitable endpoint. A retained observation has
 no automatic right to become training material.
