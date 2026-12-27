@@ -11,6 +11,7 @@ import tempfile
 from urllib.parse import quote
 from zipfile import ZipFile
 
+import floating
 import registry
 
 from bundle import bundle
@@ -139,7 +140,8 @@ def release(api, tag, revision, notes, assets, push, draft_id=""):
     details["body"] += "\n\n## Verified images\n\n" + "\n".join(f"- `{p}`" for p in pins)
     published = api.request("PATCH", path, {**details, "draft": False})
     check(published["draft"] is False and published["tag_name"] == tag, "Check release state")
-    print("Published", tag)
+    print("Published", tag, flush=True)
+    return pins
 
 
 def push_images(host, user, token, ids, internal="", existing=None, revision=None):
@@ -263,10 +265,12 @@ def main():
         check((args.output / name).read_bytes() == data, "Bundle changed after checks")
     notes = (images[0][0] / "RELEASE.md").read_text().strip()
     ordered = {ref: ids.get(ref) for _, _, ref in images}
-    release(Gitea(args.host, args.repo, job), tag, revision, notes, assets,
-            lambda: push_images(args.host, user, token, ordered,
-                                os.environ.get("REGISTRY_INTERNAL_HOST", ""), existing, revision),
-            draft_id)
+    api = Gitea(args.host, args.repo, job)
+    internal = os.environ.get("REGISTRY_INTERNAL_HOST", "")
+    pins = release(api, tag, revision, notes, assets,
+                   lambda: push_images(args.host, user, token, ordered, internal, existing, revision),
+                   draft_id)
+    floating.promote(api, tag, user, token, pins)
 
 
 if __name__ == "__main__":

@@ -88,9 +88,9 @@ Use a fresh directory with `--output PATH` for subsequent runs.
 After approval, enable publishing and push the new protected tag. The job
 runs tests and prepares a standalone ZIP, SHA-256 file and tested image IDs.
 It stages the two files on a draft, checks names and sizes, then pushes the
-versioned images (never latest). It pulls each tag back and compares the
+exact-version images. It pulls each tag back and compares the
 registry digest and local image ID. Only then does it publish the release
-with image digests. Link new packages to the repository and verify visibility
+with image digests and then update floating tags (below). Link new packages to the repository and verify visibility
 in Gitea. Signing, rollout and GPU validation remain manual.
 
 **Recovery:** release publication is not atomic. An error can leave a draft
@@ -98,6 +98,27 @@ or public images, including only one of the Forge pair. Stop and inspect
 the draft, package digests and logs before retrying. Do not move tags,
 overwrite an existing version or blindly rerun a failed publish. Prefer a
 new reviewed patch version if a package may already have been consumed.
+
+## Floating container tags
+
+Serialize publishers for a component, including any recovery. After the
+release becomes public, the same job copies each verified manifest over
+HTTPS without rebuilding or transferring layers. It checks the published
+digest, then reads back each alias. Both Forge images must match the
+release before any alias is written. Drafts and prereleases are excluded.
+
+- `X.Y.Z` stays fixed. Release ZIPs continue to select this exact version.
+- `X.Y` tracks the highest stable patch in that line.
+- `latest` tracks the highest stable version of **that component**. For
+  example, a late 1.9.10 after 1.10.0 advances 1.9 but not latest.
+
+**Partial updates:** registry writes are not atomic across tags or images.
+A failure after the “Published” log line means the release already exists.
+Do not rerun publication or draft recovery. Compare every affected tag with
+the published digest list. For alias-only repair, rerun `floating.promote`
+with the same published tag and independently checked pins in a trusted
+environment. Matching aliases are left alone; an unknown digest stops the
+update for investigation. Verify each alias before rolling out Forge as a pair.
 
 ## Resume an interrupted release
 
@@ -145,6 +166,16 @@ docker tag HOST/OWNER/forge-training@sha256:DIGEST forge-training:X.Y.Z
 
 Substitute the actual version, namespace and digest from the release.
 Checksums detect corruption; they are not signatures.
+
+### Opt in to updates
+
+In a server-managed Compose file, omit `build:`, keep your existing service
+configuration and use e.g. `image: HOST/OWNER/observatory:latest` or
+`image: HOST/OWNER/observatory:0.5`. A tag change does not restart a running
+container. Run `docker compose up -d --pull always --no-build` in that project
+when ready, or have your deployment system run it on a schedule. Review
+migrations and back up persistent data first. For reproducible deployments
+use the release digest instead. Keep Forge's worker and controller compatible.
 
 ## Licensing checks before a tag
 

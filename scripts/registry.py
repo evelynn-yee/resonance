@@ -63,7 +63,7 @@ def configure(config, host, target, bearer):
     (Path(config) / "config.json").write_text(json.dumps({"auths": auths}))
 
 
-def manifest(host, name, version, bearer):
+def manifest_bytes(host, name, version, bearer):
     status, data = get(host, f"/v2/{name}/manifests/{version}", "Bearer " + bearer)
     if status == 404:
         errors = json.loads(data)["errors"]
@@ -71,4 +71,27 @@ def manifest(host, name, version, bearer):
             return None
     if status != 200 or json.loads(data).get("schemaVersion") != 2:
         raise RuntimeError(f"Cannot verify {name}:{version}: HTTP {status}")
-    return "sha256:" + sha256(data).hexdigest()
+    return data
+
+
+def manifest(host, name, version, bearer):
+    data = manifest_bytes(host, name, version, bearer)
+    return None if data is None else "sha256:" + sha256(data).hexdigest()
+
+
+def put_alias(host, name, alias, bearer, data):
+    """Copy the exact index (including attestations), never an individual platform."""
+    if not re.fullmatch(r"latest|[0-9]+[.][0-9]+", alias):
+        raise ValueError("Not a floating tag")
+    media = json.loads(data)["mediaType"]
+    if media not in ACCEPT.split(", "):
+        raise ValueError("Unsupported manifest type")
+    conn = http.client.HTTPSConnection(host, timeout=60)
+    try:
+        conn.request("PUT", f"/v2/{name}/manifests/{alias}", data,
+                     {"Authorization": "Bearer " + bearer, "Content-Type": media})
+        response = conn.getresponse()
+        if response.status != 201:
+            raise RuntimeError(f"Cannot tag {name}:{alias}: HTTP {response.status}")
+    finally:
+        conn.close()
