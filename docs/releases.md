@@ -42,6 +42,12 @@ cannot prove registry access or Gitea token permissions.
   token. Check owner/repository token ceilings; no repository PAT is required
   by the workflow. A draft-creation failure stops before any registry push.
 
+The tag workflow sets `GIT_DEFAULT_HASH=sha256` during checkout, before
+Git initializes the working tree. It pins the public HTTPS Gitea origin
+independently of `REGISTRY_HOST` so a mismatched registry cannot receive
+the job token. For another installation, review and change the workflow’s
+`SERVER_URL` alongside the registry variable; do not derive one from the other.
+
 ## Prepare a release
 
 Update the app version, Compose image, visible version strings, worker and

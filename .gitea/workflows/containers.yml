@@ -19,6 +19,8 @@ jobs:
       REPO: ${{ gitea.repository }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        env:
+          GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -32,7 +34,7 @@ jobs:
         run: python3 scripts/release.py prepare "${TAG_REF#refs/tags/}" "$REGISTRY" "$REPO"
       - name: Stage attachments, push and verify images, then publish release
         env:
-          SERVER_URL: ${{ gitea.server_url }}
+          SERVER_URL: https://gitea.evelynn.dev
           PUBLISH_IMAGES: ${{ vars.PUBLISH_IMAGES }}
           REGISTRY_USER: ${{ vars.REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
