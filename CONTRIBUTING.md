@@ -27,5 +27,11 @@ Before submitting a change:
 - Update [contracts](contracts/README.md) and test both ends of interface changes.
 - Keep a hypothesis separate from a measured result. Report what wasn't run.
 - Check staged files for private data. Don't commit local exports or secrets.
-- Discuss distribution terms before accepting external contributions. No license
-  has been selected for this repository yet.
+
+## Contributions and licensing
+
+Submit only material you have the right to contribute under the
+[applicable project terms](LICENSING.md): AGPL-3.0-only for software and
+CC BY-SA 4.0 for original research writing, documentation and diagrams.
+Identify third-party material and its source and license before review.
+Never submit personal memories or private datasets.

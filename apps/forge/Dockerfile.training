@@ -6,5 +6,6 @@ COPY requirements.txt training.txt ./
 RUN python -m pip install --no-cache-dir torch==2.8.0+rocm6.4 --index-url https://download.pytorch.org/whl/rocm6.4 --extra-index-url https://pypi.org/simple && python -m pip install --no-cache-dir -r requirements.txt -r training.txt bitsandbytes==0.51.0 && python -m pip check && python -c 'import torch,peft; assert torch.version.hip'
 COPY forge/__init__.py forge/protocol.py forge/trainer.py ./forge/
 ENV HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 TOKENIZERS_PARALLELISM=false
+COPY LICENSE LICENSE-CC-BY-SA-4.0 LICENSING.md /usr/share/doc/resonance/
 USER 65534:65534
 ENTRYPOINT ["python","-m","forge.trainer"]

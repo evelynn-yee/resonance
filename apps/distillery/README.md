@@ -74,3 +74,5 @@ Then start, check health, profiles, sample history, review states and skips. Kee
 With Python 3.13 in an isolated environment install requirements.txt, run python -m unittest -v. Optional browser tests require Node, playwright-core and Chromium on the test host (not the image): sh tests/browser.sh. They use a disposable loopback server on port 18766. Do not run with that port already occupied.
 
 Before moving beyond the lab: verify Docker build, both mounts, protected access, restart and recreation, shared bridge, host cold restore, and optional live providers with invented input. Record actual server IDs, semantic errors, blind calibration results and any missing counterexamples independently from schema success. Review source permissions, withdrawal, redaction and cost controls before proposing a private pilot. Training, automatic promotion and edits to Observatory are outside this build.
+
+[Licensing](LICENSING.md) · Software: AGPL-3.0-only · Documentation: CC BY-SA 4.0

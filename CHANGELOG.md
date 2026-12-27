@@ -1,5 +1,11 @@
 # Change log
 
+## Observatory 0.5.1 · release candidate
+
+- First standalone Observatory bundle with a registry Compose override.
+- Fixed Compose startup with only the new password variable set.
+- See [release notes](apps/observatory/RELEASE.md) for upgrade precautions.
+
 ## Unreleased · Resonance import
 
 - Brought the research and three independent applications together. Previous

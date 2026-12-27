@@ -1,7 +1,7 @@
 services:
   observatory:
     build: .
-    image: observatory:0.5.0
+    image: observatory:0.5.1
     environment:
       OBSERVATORY_PASSWORD: ${OBSERVATORY_PASSWORD:-${ASTERKEEP_PASSWORD:-}}
       OBSERVATORY_INGEST: ${OBSERVATORY_INGEST-${ASTERKEEP_INGEST:-}}

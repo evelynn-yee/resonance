@@ -5,6 +5,7 @@ COPY requirements.txt .
 RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt && python -m pip check
 COPY observatory/ ./observatory/
 RUN mkdir -p /config /data && chown 1000:1000 /config /data
+COPY LICENSE LICENSE-CC-BY-SA-4.0 LICENSING.md /usr/share/doc/resonance/
 USER 1000:1000
 EXPOSE 8080
 HEALTHCHECK --interval=20s --timeout=6s --start-period=10s --retries=3 \

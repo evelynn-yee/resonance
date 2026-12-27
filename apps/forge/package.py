@@ -5,6 +5,7 @@ from pathlib import Path
 from forge.protocol import VERSION
 
 files = [
+    "LICENSE", "LICENSE-CC-BY-SA-4.0", "LICENSING.md",
     "README.md",
     "RELEASE.md",
     "Dockerfile",

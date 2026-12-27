@@ -30,6 +30,14 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(assets[name + ".sha256"], f"{digest}  {name}\n".encode())
             with ZipFile(BytesIO(assets[name])) as z:
                 self.assertIsNone(z.testzip())
+                root = Path(__file__).resolve().parents[1]
+                notices = ("LICENSE", "LICENSE-CC-BY-SA-4.0", "LICENSING.md")
+                for notice in notices:
+                    self.assertEqual(z.read(f"{app}/{notice}"), (root / notice).read_bytes())
+                    self.assertIn("!" + notice, z.read(f"{app}/.dockerignore").decode().splitlines())
+                for _, dockerfile, _ in images:
+                    self.assertIn("COPY " + " ".join(notices) + " /usr/share/doc/resonance/",
+                                  z.read(f"{app}/{dockerfile}").decode().splitlines())
                 self.assertNotIn(f"{app}/.env", z.namelist())
                 self.assertIn(images[0][2], z.read(f"{app}/compose.registry.yaml").decode())
                 for _, dockerfile, _ in images:
