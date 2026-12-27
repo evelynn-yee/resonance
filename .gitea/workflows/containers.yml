@@ -18,6 +18,14 @@ jobs:
       REGISTRY: ${{ vars.REGISTRY_HOST }}
       REPO: ${{ gitea.repository }}
     steps:
+      - name: Check public registry origin
+        env:
+          SERVER_URL: ${{ vars.REGISTRY_PUBLIC_URL }}
+        run: |
+          test -n "$REGISTRY" && test "${SERVER_URL%/}" = "https://$REGISTRY" || {
+            echo 'REGISTRY_PUBLIC_URL must match https://REGISTRY_HOST' >&2
+            exit 1
+          }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         env:
           GIT_DEFAULT_HASH: sha256
@@ -34,7 +42,7 @@ jobs:
         run: python3 scripts/release.py prepare "${TAG_REF#refs/tags/}" "$REGISTRY" "$REPO"
       - name: Stage attachments, push and verify images, then publish release
         env:
-          SERVER_URL: https://gitea.evelynn.dev
+          SERVER_URL: ${{ vars.REGISTRY_PUBLIC_URL }}
           PUBLISH_IMAGES: ${{ vars.PUBLISH_IMAGES }}
           REGISTRY_USER: ${{ vars.REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}

@@ -43,10 +43,13 @@ cannot prove registry access or Gitea token permissions.
   by the workflow. A draft-creation failure stops before any registry push.
 
 The tag workflow sets `GIT_DEFAULT_HASH=sha256` during checkout, before
-Git initializes the working tree. It pins the public HTTPS Gitea origin
-independently of `REGISTRY_HOST` so a mismatched registry cannot receive
-the job token. For another installation, review and change the workflow’s
-`SERVER_URL` alongside the registry variable; do not derive one from the other.
+Git initializes the working tree. Set the Actions variable
+`REGISTRY_PUBLIC_URL` to the public HTTPS Gitea origin (no path), e.g.
+`https://git.example.org` for `REGISTRY_HOST=git.example.org`. Both may
+be inherited from the organization. The runner’s internal Gitea address
+may differ. The workflow checks agreement before checkout and the publisher
+checks again before sending credentials. This catches configuration mistakes,
+not malicious edits to both variables; restrict who can change them.
 
 ## Prepare a release
 
