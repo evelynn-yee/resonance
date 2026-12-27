@@ -1,0 +1,5 @@
+# Optional overlay: join an existing user-defined network instead of the default one.
+networks:
+  default:
+    external: true
+    name: ${SHARED_NETWORK:?Set SHARED_NETWORK to an existing Docker network}

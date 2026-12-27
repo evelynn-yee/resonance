@@ -1,0 +1,11 @@
+**
+!requirements.txt
+!observatory/
+!observatory/*.py
+!observatory/index.html
+!observatory/static/
+!observatory/static/*.js
+!observatory/static/*.css
+
+**/__pycache__
+**/*.pyc

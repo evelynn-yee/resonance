@@ -1,0 +1,32 @@
+name: Versioned Gitea images
+on:
+  push:
+    tags:
+      - 'observatory/v*'
+      - 'distillery/v*'
+      - 'forge/v*'
+
+jobs:
+  release:
+    if: ${{ vars.PUBLISH_IMAGES == 'true' }}
+    runs-on: resonance-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate release plan
+        env:
+          TAG: ${{ gitea.ref }}
+          REGISTRY: ${{ vars.REGISTRY_HOST }}
+          REPO: ${{ gitea.repository }}
+        run: python3 scripts/images.py "${TAG#refs/tags/}" "$REGISTRY" "${REPO%%/*}"
+      - run: scripts/bootstrap
+      - run: scripts/test
+      - name: Build selected images and publish after tests
+        env:
+          TAG: ${{ gitea.ref }}
+          REGISTRY: ${{ vars.REGISTRY_HOST }}
+          REPO: ${{ gitea.repository }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: python3 scripts/images.py "${TAG#refs/tags/}" "$REGISTRY" "${REPO%%/*}" --publish

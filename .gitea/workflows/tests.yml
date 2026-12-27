@@ -1,0 +1,15 @@
+name: Synthetic CPU tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: resonance-test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: scripts/bootstrap
+      - run: scripts/test

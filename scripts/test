@@ -1,0 +1,25 @@
+#!/bin/sh
+# Run with one isolated interpreter per project. Never load operational .env files.
+set -eu
+cd "$(dirname "$0")/.."
+export PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+export ENABLE_OPENAI=no LLAMA_ORIGIN='' OPENAI_API_KEY='' LLAMA_KEY=''
+export OMP_NUM_THREADS=1 TMPDIR="${RESONANCE_TEST_TMPDIR:-/tmp}"
+suite() {
+    case "$1" in
+        observatory) py=${OBSERVATORY_PYTHON:-.venv/bin/python} ;;
+        distillery) py=${DISTILLERY_PYTHON:-.venv/bin/python} ;;
+        forge) py=${FORGE_PYTHON:-.venv/bin/python}
+            test -f apps/distillery/distillery/workshop.py || {
+                echo "Missing sibling Distillery exporter" >&2; exit 1;
+            } ;;
+        *) echo "Usage: scripts/test [observatory|distillery|forge]" >&2; exit 2 ;;
+    esac
+    echo "Testing $1"
+    (cd "apps/$1" && "$py" -m unittest discover -s tests -v)
+}
+if [ "$#" -eq 0 ]; then
+    for app in observatory distillery forge; do suite "$app"; done
+else
+    for app do suite "$app"; done
+fi

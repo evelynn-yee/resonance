@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Forge Worker
+Exec=sh -c "cd ~/forge && exec .venv/bin/python -m forge.tray"
+Icon=applications-engineering
+Terminal=false

@@ -1,0 +1,6 @@
+# Docker Compose 2.20+. Each include gets its own project directory and .env.
+name: resonance
+include:
+  - ../apps/observatory/compose.yaml
+  - ../apps/distillery/compose.yaml
+  - ../apps/forge/compose.yaml

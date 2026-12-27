@@ -1,0 +1,208 @@
+# Observatory 0.5.0 · Unraid handoff
+
+What deserves to be remembered? Run synthetic observations through a scoring and review queue.
+
+[Resonance](../../README.md) · [Architecture](../../docs/architecture.md) · [Contracts](../../contracts/README.md)
+
+A single-container **synthetic** memory processing lab. FastAPI, SQLite WAL, a
+durable queue and optional llama.cpp inference. Nothing connects to OpenClaw,
+reads conversations, trains a model or enables unattended private retention.
+The server cannot tell if pasted text is private. Use invented, authorized data
+only. No private rubric, pins, credentials or model weights are in the image.
+The shipped prompt is a generic demo, not the protected scoring policy.
+
+## Coming from Asterkeep
+
+This is the renamed 0.5.0 codebase, not a new release. The Compose service,
+image and Python module are now `observatory`. The file **asterkeep.db** stays
+unchanged. Keep both original absolute mount paths for a migration, including
+when following the backup example below; its sample paths are for new installs.
+Use fresh, separate mounts and another port to run a comparison instead.
+
+Compose accepts legacy `ASTERKEEP_PASSWORD` and `ASTERKEEP_INGEST` when their
+new variables are unset. Prefer `OBSERVATORY_*` (also for direct Python runs,
+including CONFIG and DATA). Old clients may still send `X-Asterkeep: 1`.
+Use `user` for the human origin on new submissions; old stored labels are not rewritten.
+Stop the old service and take a cold backup before testing on copies.
+
+## Upgrade from 0.1.0 or 0.2.0
+
+1. In the old project, record the instance name and a diagnostic ID if available.
+   Stop it with `docker compose stop`. Back up both complete bind mounts, the
+   previous source, and .env before changing anything. See Cold backup below.
+2. Extract into a clean folder. Preserve the existing Compose project name
+   (use `docker compose -p OLD_NAME` if needed). Copy your previous .env with
+   the same **absolute** CONFIG_PATH and DATA_PATH, UID/GID and port settings.
+   Do not run two instances against the same mounts.
+3. **New requirement:** add OBSERVATORY_PASSWORD to .env. Use a unique random
+   ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
+   The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
+   Never post the file or the full rendered Compose config.
+4. Follow Start below. On first boot schema 1 or 2 migrates to 4. Existing
+   settings, diagnostic IDs and jobs should survive. Check these before use.
+   Running old code on the migrated database is not a rollback.
+
+For rollback: stop this release, restore the matching pre-upgrade mounts into
+separate empty folders and point the old source and environment at those copies.
+Keep the newer data intact. The old release cannot see changes made after backup.
+
+## Fresh install
+
+Use Docker Compose v2+ with build access to Python's image and PyPI. No host
+Python or GPU needed. Keep the extracted source outside the two mounts. Copy
+dotfiles too. In apps/observatory or the standalone directory run `cp -n .env.example .env`.
+Set OBSERVATORY_PASSWORD as above. Match PUID and PGID to your directories
+(check `id nobody`; 99:100 is an example). Pick the actual local Unraid pool,
+not /mnt/user, SMB or NFS, and keep live appdata out of mover activity. Only
+for NEW paths, adjust and run as administrator:
+
+    install -d -m 0750 -o 99 -g 100 /mnt/cache/appdata/observatory/config /mnt/cache/appdata/observatory/data
+
+The example binds 127.0.0.1:8765 on Unraid. Use a secure tunnel, or set BIND_IP
+to your Unraid LAN address on a trusted private network. HTTP Basic auth is NOT
+encryption: prefer TLS or a tunnel, never expose this service to the internet.
+Only the two health endpoints are anonymous. Docker administrators can see
+environment secrets. Use one worker per database.
+
+## Start
+
+    docker compose config -q
+    docker compose up -d --build
+    docker compose ps
+    docker compose logs --tail 40 observatory
+
+Open http://YOUR-UNRAID-IP:8765/ for a LAN bind, or the forwarded local address
+for a tunnel. Log in as owner. Readiness tests the application and storage, not
+the model. No active profile is expected initially.
+
+### Connect an existing llama.cpp server
+
+Either use your host LAN address and llama.cpp's published port, or attach to
+the existing user-defined Docker bridge. For the bridge set SHARED_NETWORK in
+.env to its exact name and use the following form for **every** command:
+
+    docker compose -f compose.yaml -f compose.network.yaml config -q
+    docker compose -f compose.yaml -f compose.network.yaml up -d --build
+
+Use the server's Docker network alias and internal port, e.g.
+http://llama-server:8080. Localhost inside Observatory is not the model container.
+Optional LLAMA_ORIGIN locks scoring to one exact origin (scheme, hostname, port,
+no /v1, no trailing slash). Set it if using LLAMA_KEY: that key is sent only
+to this origin. Do not put credentials in URLs or profiles. No proxy inheritance,
+redirects, cloud fallback or model installation. With no origin lock, the owner
+can choose a destination in Profiles. Verify it before every live experiment.
+
+### Operator workflow
+
+1. **Overview:** Rename instance and Run check. Note the check ID. Check 18 cases
+   runs preset scores locally; expect 18/18, including 11 retained records,
+   two REVIEW and two PROTECT (four open assessments). Repeated runs reuse IDs.
+   These are not model accuracy numbers.
+2. **Profiles:** enter a URL, Find models, select the intended ID (the first
+   suggestion may be an embedding model). Review the exact prompt. Save draft
+   writes one working copy; JSON import/export is for synthetic profiles only.
+   Validate live tests a hidden constraint and one synthetic response. Activate
+   repeats validation and saves an immutable snapshot. A successful response
+   validates format, not judgment. The active pointer and history are in SQLite;
+   drafts and content-addressed revisions are under /config. Do not edit a
+   revision in place. Restore the original file or activate a new validated copy.
+3. **Test bench:** clone active, change the KEEP threshold or prompt, and run
+   one observation or 18 synthetic fixtures with Compare checked. The bench uses
+   the editor's current working copy, not necessarily the saved draft. It sends
+   evidence, never reference answers, and displays flags, changes, latency and raw
+   output without creating jobs or records. Each comparison makes two requests,
+   sequentially. The examples are generic sandbox versions, not the private suite.
+   The run stops on invalid output. No tuning or selection is automatic.
+4. **Output:** select either a closed JSON Schema (required fields only; no
+   external references) or GBNF producing JSON. Rename or nest fields using a
+   map such as {"E":"ratings.emotion"}. Update the prompt too. Routing always
+   requires seven 0–3 integers, three booleans and a short reason. Unsupported
+   shapes may fail validation; no unconstrained fallback. Notes are documentation.
+   Threshold changes affect only synthetic KEEP, not REVIEW/PROTECT precedence.
+   Roll back by selecting a saved revision. Earlier records keep their decisions.
+5. **Inbox:** submit a synthetic observation or import examples.jsonl. For a
+   reflection supply a parent job ID. A parent link does not copy its text;
+   include only relevant prior evidence separately. An import is sequential
+   (100 lines, 1 MB max); earlier accepted lines remain if one fails. Retry
+   unmodified lines with their stable IDs. Correct conflicting IDs explicitly.
+   Search and filter by UTC date, origin, outcome or revision. Click a job to
+   inspect its scores, rule and links. PASS drops the working text and reason;
+   this is not secure erasure of SQLite pages. Use opaque non-content IDs.
+   Human assessments are separate audit notes, not automatic promotions,
+   deletions or policy edits. An unresolved live REVIEW can be retried as a
+   linked new job with the current profile. Neither job replaces the other.
+6. Pause prevents new live work; an in-flight request may finish. Transport
+   and validation failures send the item to REVIEW and pause further inference.
+   Restore connectivity and Resume (revalidates). Earlier queued jobs keep their
+   original server and revision. Local diagnostics and browsing still work.
+
+### API and testing
+
+Owner-authenticated /openapi.json describes the routes. Use X-Observatory: 1
+on POST/PUT. Optionally set OBSERVATORY_INGEST to a distinct random 24+ character
+token for POST /api/v1/intake only (Authorization: Bearer TOKEN). It cannot
+browse, edit or override. Treat it as trusted to authorize synthetic work only.
+With an active profile, this example prompts for the owner password:
+
+    head -n 1 examples.jsonl | curl -fsS -u owner -H 'X-Observatory: 1' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8765/api/v1/intake
+
+Expect 202 and an id. GET /api/v1/jobs/ID reports status. The older /api/v1/jobs
+POST is for preset case IDs, not live inference. The separate host-only
+observatory.submit module is a mock diagnostic; its privileged overrides are not
+available over HTTP. Run the integration suite from the source folder in a
+Python 3.13 environment with requirements.txt installed:
+
+    python -m unittest discover -s tests -v
+
+For optional live evaluation, use only a trusted local llama.cpp endpoint.
+Run `python -m observatory.evaluate --url http://127.0.0.1:8080 --model MODEL_ID`
+in the same environment. This sends the generic demo prompt and built-in
+synthetic cases only. It does not accept external policy bundles.
+
+### Cold backup and restore
+
+Pause and drain live work if applicable (let pending jobs finish before pausing).
+Stop the service. Copy the **entire** config and data directories together,
+including SQLite WAL/SHM files if present, with ownership intact. Keep the
+matching .env and source snapshot securely with the backup. Do not copy a running
+database file by itself. Example for the default paths, using a new, private
+backup directory on a separate device:
+
+    docker compose stop
+    base=/mnt/cache/appdata/observatory
+    dest=/mnt/backup/observatory-$(date +%Y%m%d-%H%M%S)
+    mkdir -m 0700 "$dest" && cp -a "$base/config" "$base/data" .env "$dest/"
+    docker compose start
+
+Check the copy succeeded and save the source snapshot separately. To restore,
+keep the original stopped, copy the backed-up directories to fresh paths,
+restore matching credentials and update CONFIG_PATH and DATA_PATH to the
+copies. Use the matching Compose files. For 0.5.0 schema-4 backups:
+
+    docker compose build
+    docker compose run --rm --no-deps observatory python -m observatory.verify
+    docker compose up -d
+
+Verification checks settings, SQLite integrity and foreign keys, draft and
+referenced profiles. Only start if verification passed. A restored queue may
+resume pending work; check destinations before starting. Compare instance name,
+check ID, active revision and a known job. Run a new diagnostic.
+
+### Unraid acceptance checklist (still requires Docker host)
+
+- Build and confirm healthy. Test authenticated LAN/tunnel access.
+- Verify old state and add a check. Run `docker compose up -d --force-recreate`
+  and verify both the name and check ID survive.
+- Connect to the separate llama.cpp container. Activate, submit a synthetic
+  example and inspect the result. A valid PASS has no retained record.
+- Verify rollback and old decisions. Restore a stopped backup into new paths,
+  compare markers, submit another example. Do not use real private material.
+
+Troubleshooting: missing mount → pre-create both paths and check IDs.
+401 → username owner and password in the running container; recreate after
+.env changes. Invalid settings → repair or restore settings.json; do not
+discard the database. No models → check bridge alias, port, origin lock,
+credentials and /v1/models. A listed alias can be unloaded. Invalid constraint
+→ check llama.cpp build, prompt, grammar and field mapping. Context budget is a
+conservative UTF-8 estimate plus response allowance, not exact tokenization;
+reduce input or verify server capacity before increasing it. No auto-truncation.

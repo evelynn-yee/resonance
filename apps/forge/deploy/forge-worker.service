@@ -1,0 +1,17 @@
+[Unit]
+Description=Forge desktop training agent
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/forge
+ExecStart=%h/forge/.venv/bin/python -m forge.worker run
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=180
+KillMode=mixed
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forge · Training lab</title><link rel="stylesheet" href="/static/style.css">
+<body><aside><header><svg width="36" height="40" viewBox="0 0 40 44" aria-hidden="true"><path fill="#ffab68" d="M19 1 7 19l9-3-5 12 20-17-9 3 3-8zM1 23l10 9 27-15-9 14-9 3-1 3 6 5H6l5-6z"/></svg>Forge</header>
+<nav><button data-tab="Workshop">Workshop</button><button data-tab="Recovery">Recovery</button><button data-tab="Datasets">Datasets</button><button data-tab="Experiments">Experiments</button><button data-tab="Workers">Workers</button><button data-tab="Reviews">Blind reviews</button><button data-tab="Registry">Registry</button></nav>
+<footer>LOCAL LAB / 0.2.0<br> Synthetic pilot only</footer></aside>
+<main><div class="row"><small>TRAINING LAB &nbsp; / &nbsp; <span id="crumb">WORKSHOP</span></small><small id="link">Connecting…</small></div>
+<div id="notice" role="status"></div>
+<section id="Workshop"><h1>New experiment</h1><p>Choose a reviewed dataset and a frozen base. Each run starts a fresh adapter.</p>
+<form id="job"><div class="layout"><div>
+<article><h2>01 &nbsp; Training material</h2><div id="empty"></div>
+<label>Distillery export<select required name="data"></select></label>
+<label>Experiment name<input name="name" required maxlength="80" value="First light · 01"></label>
+<div class="grid"><label>Base model<select name="model"><option value="tiny">Tiny Qwen3 · CPU test</option><option>Qwen/Qwen3-4B-Instruct-2507</option><option>Qwen/Qwen3-8B</option></select></label>
+<label>Training method<select name="method"><option value="lora">LoRA</option><option value="qlora">QLoRA · experimental</option></select></label></div>
+<label>Model revision<input required name="revision" value="fixture-v1"></label>
+</article>
+<article><h2>02 &nbsp; Adapter settings</h2><div id="params" class="grid"></div>
+<details><summary>Advanced settings &amp; evaluation</summary><div class="grid" id="advanced"></div>
+<label>System message for the two prompted arms<textarea name="instruction" required maxlength="800">Be candid, warm and concise. Question assumptions when warranted.</textarea></label>
+<label><input type="checkbox" name="gguf"> Include GGUF · requires native converter</label></details></article>
+</div><div><article class="highlight"><small>RUN PREVIEW</small><h2 id="estimate"></h2><p id="profile"></p>
+<hr><div id="summary"></div><hr><p id="availability"></p>
+<button class="primary" id="submit">Queue experiment →</button></article>
+<article><h2>Worker pool</h2><div id="pool"></div><button type="button" data-tab="Workers">Manage workers</button></article></div></div></form></section>
+<section hidden id="Recovery"><h1>Quantization recovery</h1>
+<p>Build a removable GGUF correction for one exact model file. No training examples or teacher prompts required.</p>
+<div class="layout"><div><article><h2>01 &nbsp; Deployment file</h2>
+<label>Registered pair<select id="target"></select></label><div id="pairinfo"></div>
+<details><summary>Register once on your desktop</summary><p>In the activated Forge environment, use the original model's exact revision and your local GGUF. For split models, specify the first file. Reference weights download on first use; see README for storage and matching requirements.</p>
+<pre>python -m forge.worker cache Qwen/Qwen4-35B-A3B COMMIT_SHA --recover "/path/to/model.gguf"</pre></details></article>
+<article><h2>02 &nbsp; Correction size</h2>
+<label>Rank<select id="rank"><option value="4">4 · expert preset</option><option value="8">8 · compact</option><option value="16" selected>16 · start here</option><option value="32">32 · larger</option><option value="64">64 · largest</option></select></label>
+<p>Higher ranks cost more memory. Compact Qwen4 pairs cover full attention and shared experts. For routed experts, add --experts when registering (large download, rank 4).</p></article></div>
+<div><article class="highlight"><small>CPU WORKER &nbsp; / &nbsp; EXPERIMENTAL</small><h2>One matrix at a time</h2>
+<p id="ready"></p><button class="primary" id="recover" disabled>Queue recovery →</button></article>
+<article><h2>What to compare</h2><p>Lower weight error is not proof of better reasoning. Try the same unseen prompts with and without the adapter, on this exact GGUF. Keep personality adapters off for the first comparison.</p></article></div></div>
+<h2>Completed corrections</h2><div id="corrections"></div></section>
+<section hidden id="Datasets"><h1>Dataset library</h1><p>Invented material only. The synthetic flag cannot verify consent or detect private content.</p><article><label>Distillery 0.7 ZIP<input type="file" id="file" accept=".zip"></label><button class="primary" data-act="import">Import export</button> <button data-act="sample">Add lamp &amp; keyboard sample</button></article><div id="datasets"></div></section>
+<section hidden id="Experiments"><h1>Experiments</h1><div id="focus"></div><div id="jobs"></div></section>
+<section hidden id="Workers"><h1>Worker pool</h1><p>Pair only your own trusted desktop. Each code works once for five minutes.</p><button class="primary" data-act="pair">Generate pairing code</button><pre id="code"></pre><div id="workers"></div></section>
+<section hidden id="Reviews"><h1>Blind reviews</h1><p>Choose a response or tie for every prompt before revealing the four conditions. Consider accuracy, independence, tone and reasoning.</p><div id="reviews"></div><div id="review"></div></section>
+<section hidden id="Registry"><h1>Adapter registry</h1><p>Selection applies to this registry only. It does not change OpenClaw or a running model.</p><div id="adapters"></div><h2>Selection history</h2><div id="history"></div></section>
+</main><script src="/static/app.js"></script></body></html>

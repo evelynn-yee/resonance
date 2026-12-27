@@ -1,0 +1,43 @@
+# How the parts fit
+
+```text
+Preset events or authorized synthetic observations
+  │
+  ▼
+Observatory :8765 ── local records, decisions and review queue
+  ┊
+  ┊ proposed permissioned change feed — no live connector
+  ┊
+Distillery :8766 ◀── invented sources or simulated change pages
+  │
+  │ human review → manual export → synthetic ZIP → manual import
+  ▼
+Forge controller :8767 ◀── paired worker polls for jobs
+  │                        └─ CPU rehearsal or optional training runtime
+  └─ operator reviews outputs and adapter artifacts
+```
+
+**Observatory 0.5.0**, formerly Asterkeep, stores local settings and a SQLite
+queue. Preset examples use fixed scores. A live synthetic trial instead needs an
+explicit scoring profile and a suitable endpoint. A retained observation has
+no automatic right to become training material.
+
+**Distillery 0.7.0** keeps a separate SQLite library. It records which source
+and curator revision produced a reading, and which approved examples came from
+that reading. The simulated upstream feed is local only; use the built-in story
+for the export exercise. There is no cross-service database access.
+
+**Forge 0.2.0** separates the always-on controller from the compute machine.
+The desktop agent is a native process. The controller and the optional ROCm
+training environment are different container images. The worker receives
+examples and settings, not the Distillery owner password or the source lineage.
+Forge also has an independent CPU experiment for recovering weight differences
+after GGUF quantization. Lower weight error is not evidence of better behaviour.
+
+## Where the boundaries are
+
+A correction in one application doesn't erase a previously exported file.
+Withdraw the matching bundle in Forge too, and account for any adapter copies.
+A new model is never promoted into a running assistant by this pipeline.
+See [contracts](../contracts/README.md) for the precise handoffs and
+[deployment](../deploy/README.md) for the separate data paths.

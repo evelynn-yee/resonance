@@ -1,0 +1,13 @@
+# Change log
+
+## Unreleased · Resonance import
+
+- Brought the research and three independent applications together. Previous
+  application versions identify the source baselines, not new published releases.
+- Renamed Asterkeep 0.5.0 to Observatory. See [migration notes](apps/observatory/README.md)
+  for Compose, client headers, database paths and the generic human origin.
+- Renamed Distillery 0.7.0's fictional exercise to Night Shift to avoid confusing
+  it with the upstream application.
+- Kept Forge 0.2.0 controller, agent, training and standalone recovery together.
+- Added a shared test entry point, optional combined Compose project, and
+  disabled-by-default Gitea image publishing.

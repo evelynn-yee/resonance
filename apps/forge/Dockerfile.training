@@ -1,0 +1,10 @@
+FROM python:3.12-slim
+WORKDIR /opt/forge
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
+RUN apt-get update && apt-get install -y --no-install-recommends libnuma1 libdrm2 libelf1 libgomp1 libstdc++6 && apt-get clean
+COPY requirements.txt training.txt ./
+RUN python -m pip install --no-cache-dir torch==2.8.0+rocm6.4 --index-url https://download.pytorch.org/whl/rocm6.4 --extra-index-url https://pypi.org/simple && python -m pip install --no-cache-dir -r requirements.txt -r training.txt bitsandbytes==0.51.0 && python -m pip check && python -c 'import torch,peft; assert torch.version.hip'
+COPY forge/__init__.py forge/protocol.py forge/trainer.py ./forge/
+ENV HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 TOKENIZERS_PARALLELISM=false
+USER 65534:65534
+ENTRYPOINT ["python","-m","forge.trainer"]

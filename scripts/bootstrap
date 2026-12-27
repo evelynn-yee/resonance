@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+[ "$#" -gt 0 ] || set -- observatory distillery forge
+for app do
+    case "$app" in observatory|distillery|forge) ;; *) exit 2 ;; esac
+    (
+        cd "apps/$app"
+        "${PYTHON:-python3.13}" -m venv .venv
+        py=.venv/bin/python
+        "$py" -m pip install --only-binary=:all: -r requirements.txt
+        if [ "$app" = forge ]; then
+            "$py" -m pip install 'torch==2.8.0+cpu' --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+            "$py" -m pip install -r training.txt
+        fi
+        "$py" -m pip check
+    )
+done

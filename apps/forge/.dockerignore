@@ -1,0 +1,9 @@
+**
+!forge/
+!forge/*.py
+!forge/static/
+!forge/static/*.js
+!forge/static/*.html
+!forge/static/*.css
+!requirements.txt
+!training.txt

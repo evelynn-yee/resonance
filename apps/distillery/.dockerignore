@@ -1,0 +1,8 @@
+**
+!requirements.txt
+!distillery/
+!distillery/*.py
+!distillery/static/
+!distillery/static/*.html
+!distillery/static/*.js
+!distillery/static/*.css

@@ -1,0 +1,12 @@
+FROM python:3.13-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+COPY requirements.txt .
+RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt && python -m pip check
+COPY observatory/ ./observatory/
+RUN mkdir -p /config /data && chown 1000:1000 /config /data
+USER 1000:1000
+EXPOSE 8080
+HEALTHCHECK --interval=20s --timeout=6s --start-period=10s --retries=3 \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=4).close()"]
+CMD ["python", "-m", "uvicorn", "observatory.main:app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]
