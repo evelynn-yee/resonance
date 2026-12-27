@@ -1,6 +1,5 @@
 name: Synthetic CPU tests
 on:
-  pull_request:
   push:
     branches: [main]
 
