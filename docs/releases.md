@@ -22,11 +22,11 @@ cannot prove registry access or Gitea token permissions.
 
 ## CI and publishing prerequisites
 
-- Enable Actions and Packages. Use a disposable Linux x86-64 `resonance-test`
+- Enable Actions and Packages. Use a disposable Linux x86-64 `testing`
   runner with Git, Node 20, Python 3.13 (python3, python3.13, venv, pip), outbound
   dependency access and disk for CPU PyTorch. Pinned checkout resolves via
   Gitea's configured actions source. Mirror that commit locally if required.
-- Use a separate ephemeral `resonance-release` runner with the same tools, an
+- Use a separate ephemeral `release` runner with the same tools, an
   isolated Docker daemon and a Debian trixie job image with root inside the job
   for installing docker-cli and docker-buildx. Never mount the host Docker
   socket. Restrict release infrastructure and secrets to trusted workflows;

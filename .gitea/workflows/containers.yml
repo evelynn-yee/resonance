@@ -27,7 +27,7 @@ jobs:
     permissions:
       code: read
       releases: write
-    runs-on: resonance-release
+    runs-on: release
     env:
       RELEASE_EVENT: ${{ gitea.event_name }}
       RELEASE_TAG: ${{ gitea.event.inputs.tag || gitea.ref }}
