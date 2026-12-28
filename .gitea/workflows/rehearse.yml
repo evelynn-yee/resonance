@@ -16,7 +16,7 @@ jobs:
   rehearse:
     if: ${{ gitea.ref == 'refs/heads/main' }}
     permissions: read-all
-    runs-on: resonance-release
+    runs-on: release
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
