@@ -167,3 +167,16 @@ class Cards(unittest.TestCase):
                 s.release.set()
             self.assertEqual(job.result()["state"], "failed")
         self.assertNotIn("Explore maps", json.dumps(self.get()))
+
+    def test_pipeline_owner_controls(self):
+        plan = self.get()["pipeline"]
+        roles = dict(router=dict(provider="openai", model="one"), interpreter=dict(provider="llama", model="two"))
+        body = dict(roles=roles, revision=plan["revision"])
+        self.request(self.base + "/models", "POST", body, 403, header=False)
+        self.post("/models", dict(body, url="https://example.invalid"), 422)
+        self.post("/models", body)
+        self.post("/models", body, 409)
+        self.assertEqual(self.get()["pipeline"]["roles"], roles)
+        self.post(self.path + "/route", dict(self.item, revision=plan["revision"]), 409)
+        self.assertEqual(self.post(self.path + "/route", self.item)["state"], "pending")
+        self.assertEqual(self.get()["runs"][0]["route"], "escalate")

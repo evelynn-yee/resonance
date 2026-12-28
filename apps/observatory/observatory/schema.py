@@ -81,3 +81,10 @@ LIBRARY_SCHEMA = (
         reading INTEGER REFERENCES readings)""",
     "CREATE INDEX card_history ON changes(card,field,id)",
 )
+
+TIER_SCHEMA = (
+    "ALTER TABLE runtime ADD COLUMN card_models TEXT",
+    "ALTER TABLE readings ADD COLUMN pipeline TEXT",
+    "ALTER TABLE readings ADD COLUMN router TEXT",
+    "ALTER TABLE readings ADD COLUMN route TEXT",
+)

@@ -50,7 +50,7 @@ async function refresh(force = false) {
   }
 }
 async function change(path, body = {}, open = false) {
-  notice(path.endsWith('/interpret') ? 'Reading evidence…' : 'Saving…');
+  notice(path.endsWith('/interpret') || path.endsWith('/route') ? 'Reading evidence…' : 'Saving…');
   try {
     const result = await api(path, body);
     if (open) {
@@ -58,7 +58,7 @@ async function change(path, body = {}, open = false) {
       $('search').value = $('filter').value = '';
     }
     notice(({pending: 'Suggestion ready for review.', skipped: 'No supported interpretation.',
-      failed: 'Interpretation failed. See Activity.'})[result?.state] || 'Saved.');
+      human: 'Needs human review. No proposal generated.', failed: 'Interpretation failed. See Activity.'})[result?.state] || 'Saved.');
   } catch (err) {
     notice(err.message);
   }
@@ -82,17 +82,28 @@ function list() {
   }
   if (!nav.childElementCount) nav.append(el('small', 'No matching cards'));
 }
+function rolesText(plan) {
+  const name = r => r.model + ' at ' + (plan.origins[r.provider] || r.provider + ' (unavailable)');
+  return 'Router: ' + name(plan.roles.router) + '\nOn escalation: ' + name(plan.roles.interpreter);
+}
+function trace(r) {
+  if (!r.router) return r.model;
+  return r.router + (r.route ? ' · ' + label(r.route) : '') + (r.route === 'escalate' ? ' → ' + r.model : '');
+}
 function monitor() {
   const count = state => data.runs.filter(r => r.state === state).length;
-  $('counts').textContent = count('running') + ' running · ' + count('pending') + ' for review';
-  $('model').textContent = data.profile ? data.profile.model + ' · ' + data.profile.url :
-    'Offline examples available. Model: ' + data.blocked;
+  $('counts').textContent = count('running') + ' running · ' + (count('pending') + count('human')) + ' for review';
+  const plan = data.pipeline;
+  $('pipeline').textContent = (plan.roles ? rolesText(plan) : 'Two tiers · offline examples') +
+    (plan.blocked ? '\n' + plan.blocked : '');
+  $('model').textContent = data.profile ? 'Direct: ' + data.profile.model + ' · ' + data.profile.url :
+    'Direct: ' + data.blocked;
   $('runs').replaceChildren();
   for (const r of data.runs) {
     const c = data.cards.find(card => card.id === r.card);
     const b = action('', () => select(c.id), '');
     b.append(el('strong', '#' + r.id + ' · ' + label(r.state), r.state),
-      el('span', label(c.kind) + ' · ' + title(c)), el('small', r.model + ' · ' + date(r.started)));
+      el('span', label(c.kind) + ' · ' + title(c)), el('small', trace(r) + ' · ' + date(r.started)));
     if (r.error) b.append(el('small', r.error));
     $('runs').append(b);
   }
@@ -125,9 +136,15 @@ function editor(c, field, r) {
 }
 function proposal(c, r) {
   const row = el('div', '', 'proposal');
+  if (r.state === 'human') {
+    row.append(el('strong', 'Human review #' + r.id), el('p', evidence(r.grant_id)),
+      el('small', 'No proposed value. Review the source here; withdraw it if inappropriate.'),
+      group(action('Dismiss flag', () => change('/' + c.id + '/dismiss/' + r.id))));
+    return row;
+  }
   row.append(el('strong', 'Review #' + r.id + ' · ' + label(r.field) + ' · ' + r.basis),
     el('p', r.value), el('small', 'Current: ' + (c.entries[r.field]?.value || 'Not set')),
-    el('p', '“' + evidence(r.grant_id) + '”'), el('small', r.model + ': ' + r.reason),
+    el('p', '“' + evidence(r.grant_id) + '”'), el('small', trace(r) + ': ' + r.reason),
     group(action('Review or revise', () => editor(c, r.field, r), ''),
       action('Dismiss', () => change('/' + c.id + '/dismiss/' + r.id))));
   return row;
@@ -141,14 +158,21 @@ function sources(c, pane) {
   for (const s of data.sources.filter(s => s.observer === c.observer && s.subject === c.subject)) {
     const row = el('div', '', 'piece');
     const run = revision => change(base + '/interpret', {grant:s.grant_id, revision});
-    const model = action('Ask model', () => {
+    const plan = data.pipeline;
+    const route = revision => change(base + '/route', {grant:s.grant_id, revision});
+    const tiers = action('Route evidence', () => {
+      if (confirm('Send this invented observation for ' + c.kind + ' review? Up to two calls. ' +
+          'Cloud fees may apply.\n\n' + rolesText(plan) + '\n\n' + s.evidence)) route(plan.revision);
+    }, '');
+    tiers.disabled = !!plan.blocked;
+    const model = action('Ask directly', () => {
       const p = data.profile;
       if (confirm('Send this invented observation to ' + p.model + ' at ' + p.url +
           ' for a ' + c.kind + ' proposal?\n\n' + s.evidence)) run(p.revision);
     }, '');
     model.disabled = !data.profile;
     row.append(el('small', 'Record · ' + s.id), el('p', s.evidence),
-      group(action('Run example rules', () => run(null)), model,
+      group(action('Run example rules', () => route(null)), tiers, model,
         action('Withdraw', () => {
           if (confirm('Remove this source and hide dependent readings and edits across this perspective? The retained record stays.'))
             change(base + '/withdraw/' + s.grant_id);
@@ -183,7 +207,7 @@ function render() {
   pane.append(el('p', label(c.kind) + ' card', 'eyebrow ' + c.kind), el('h2', title(c)),
     el('p', {soul:'Identity, experience and aspirations',person:'What the observer understands about the subject',
       relationship:'How the observer sees their connection'}[c.kind], 'hint'));
-  for (const r of data.runs.filter(r => r.card === c.id && r.state === 'pending')) pane.append(proposal(c, r));
+  for (const r of data.runs.filter(r => r.card === c.id && ['pending', 'human'].includes(r.state))) pane.append(proposal(c, r));
   const heading = el('div', '', 'bar');
   heading.append(el('strong', 'Current entries'), action('+ Add field', () => editor(c)));
   pane.append(heading);
@@ -211,11 +235,32 @@ function render() {
   const log = el('details');
   log.append(el('summary', 'Interpretation history'));
   for (const r of data.runs.filter(r => r.card === c.id)) {
-    log.append(el('p', '#' + r.id + ' · ' + r.state + ' · ' + r.model + ' · ' + date(r.started)),
+    log.append(el('p', '#' + r.id + ' · ' + r.state + ' · ' + trace(r) + ' · ' + date(r.started)),
       el('small', r.error || (r.field ? label(r.field) + ' · ' + r.basis + ': ' + r.value + ' — ' + r.reason : r.state)));
   }
   pane.append(log);
 }
+$('configure').onclick = () => {
+  if (!data) return;
+  const {roles, origins, revision} = data.pipeline;
+  const read = key => ({provider:$(key + 'Provider').value, model:$(key + 'Model').value.trim()});
+  for (const key of ['router', 'interpreter']) {
+    $(key + 'Provider').value = roles?.[key].provider || 'llama';
+    $(key + 'Model').value = roles?.[key].model || '';
+  }
+  $('destinations').textContent = 'llama.cpp: ' + (origins.llama || 'set LLAMA_ORIGIN') +
+    ' · OpenAI: ' + (origins.openai || 'disabled or missing key');
+  const save = pair => {
+    $('models').close();
+    change('/models', {revision, roles:pair});
+  };
+  $('roles').onsubmit = event => {
+    event.preventDefault();
+    save({router:read('router'), interpreter:read('interpreter')});
+  };
+  $('disable').onclick = () => save(null);
+  $('models').showModal();
+};
 $('add').onclick = () => $('create').showModal();
 $('demo').onclick = () => {
   if (confirm('Create three cards and three retained synthetic records in this sandbox? No model calls.'))

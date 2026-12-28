@@ -15,7 +15,7 @@
 <main class="wrap">
   <div class="heading">
     <div><p class="eyebrow">Owner workspace · Synthetic only</p><h1>Card library</h1></div>
-    <div class="actions"><button id="demo" class="secondary">Try example</button><button id="add">+ New card</button></div>
+    <div class="actions"><button id="configure" class="secondary">Card models</button><button id="demo" class="secondary">Try example</button><button id="add">+ New card</button></div>
   </div>
   <p id="notice" role="status">Loading cards…</p>
   <div class="layout">
@@ -30,11 +30,24 @@
     <section id="card" aria-label="Selected card"></section>
     <aside id="monitor">
       <div class="bar"><h2>Activity</h2><button id="reload" class="secondary">Refresh</button></div>
-      <p id="counts"></p><small id="model"></small>
+      <p id="counts"></p><p id="pipeline"></p><small id="model"></small>
       <div id="runs"></div>
     </aside>
   </div>
 </main>
+<dialog id="models">
+  <h2>Card models</h2>
+  <p>Choose each role separately. Saving makes no calls and does not change the memory scorer.</p>
+  <form id="roles">
+    <label>1 · Router<select id="routerProvider"><option value="llama">llama.cpp</option><option value="openai">OpenAI</option></select></label>
+    <label>Router model ID<input id="routerModel" required maxlength="180" autocomplete="off"></label>
+    <label>2 · Interpreter on escalation<select id="interpreterProvider"><option value="llama">llama.cpp</option><option value="openai">OpenAI</option></select></label>
+    <label>Interpreter model ID<input id="interpreterModel" required maxlength="180" autocomplete="off"></label>
+    <small id="destinations"></small>
+    <small>Use invented observations only. Cloud requests may cost money. Never enter keys here.</small>
+    <div class="actions"><button>Save roles</button><button type="button" id="disable" class="secondary">Clear roles</button><button type="button" class="secondary cancel">Cancel</button></div>
+  </form>
+</dialog>
 <dialog id="create">
   <h2>New card</h2>
   <p>Invented IDs only. An agent gets one Soul Card. Other cards describe that agent’s perspective, not the reverse.</p>

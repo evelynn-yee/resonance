@@ -132,10 +132,14 @@ def request(p, path, body=None):
     headers = {}
     if os.getenv("LLAMA_KEY") and p.url == os.getenv("LLAMA_KEY_ORIGIN"):
         headers["Authorization"] = "Bearer " + os.environ["LLAMA_KEY"]
-    deadline = time.monotonic()+p.timeout
+    return request_json(p.url+path, headers, body, p.timeout)
+
+
+def request_json(url, headers, body, timeout):
+    deadline = time.monotonic()+timeout
     try:
-        with httpx.Client(timeout=p.timeout, trust_env=False, follow_redirects=False) as client:
-            with client.stream("GET" if body is None else "POST", p.url+path,
+        with httpx.Client(timeout=timeout, trust_env=False, follow_redirects=False) as client:
+            with client.stream("GET" if body is None else "POST", url,
                                headers=headers, json=body) as r:
                 if r.status_code != 200:
                     raise Failure('http-'+str(r.status_code))

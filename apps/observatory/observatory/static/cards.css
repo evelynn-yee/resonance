@@ -37,3 +37,7 @@ dialog form:not([hidden]){display:grid;gap:14px;grid-template-columns:minmax(0,1
 dialog::backdrop{background:#040b18ce}
 @media(max-width:1050px){.layout{grid-template-columns:210px minmax(0,1fr)}#monitor{grid-column:1/-1}}
 @media(max-width:700px){.layout{display:flex;flex-direction:column;gap:14px}.layout>*{width:100%}#library{max-height:200px}#card{padding:18px}.brand{font-size:21px}.heading{margin:22px 0 8px}}
+#pipeline{white-space:pre-line;font-size:13px;color:var(--blue);line-height:1.6}
+#runs .human{color:#ffda9d}
+#roles input,#roles select{width:100%;min-width:0}
+.heading .actions,#roles .actions{flex-wrap:wrap}

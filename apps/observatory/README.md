@@ -5,7 +5,7 @@ What deserves to be remembered? Run synthetic observations through a scoring and
 [Resonance](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/README.md) · [Architecture](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/docs/architecture.md) · [Contracts](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/contracts/README.md)
 
 A single-container **synthetic** memory processing lab. FastAPI, SQLite WAL, a
-durable queue and optional llama.cpp inference. Nothing connects to OpenClaw,
+durable queue and optional llama.cpp inference and OpenAI card requests. Nothing connects to OpenClaw,
 reads conversations, trains a model or enables unattended private retention.
 The server cannot tell if pasted text is private. Use invented, authorized data
 only. No private rubric, pins, credentials or model weights are in the image.
@@ -38,7 +38,7 @@ Stop the old service and take a cold backup before testing on copies.
    ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
    The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
    Never post the file or the full rendered Compose config.
-4. Follow Start below. This development branch migrates schemas 1–5 to 6 on first boot. Existing
+4. Follow Start below. This development branch migrates schemas 1–6 to 7 on first boot. Existing
    settings, diagnostic IDs and jobs should survive. Check these before use.
    Running old code on the migrated database is not a rollback.
 
@@ -48,7 +48,7 @@ Keep the newer data intact. The old release cannot see changes made after backup
 
 ## Card library · unreleased development version
 
-**Synthetic sandbox only.** Starting this code migrates the database to schema 6.
+**Synthetic sandbox only.** Starting this code migrates the database to schema 7.
 Use empty directories or stopped test copies, never operational mounts. To try it
 from this directory after development setup, in a fresh shell:
 
@@ -79,7 +79,7 @@ to stop. The test data remains in the temporary directory until removed.
    manual entries remain; review them separately. Clearing retains history.
 4. **Optional**: with explicit permission to send synthetic evidence, activate
    a JSON Schema llama.cpp profile in Profiles. Check the destination before
-   **Ask model**. Each confirmed request sends one observation plus fixed
+   **Ask directly**. Each confirmed request sends one observation plus fixed
    card-type instructions and schema, not IDs, card history or scoring prompt.
    The profile supplies endpoint, model and generation limits. Requests are
    synchronous, serialized with scoring; busy, paused or changed profiles
@@ -91,6 +91,47 @@ to stop. The test data remains in the temporary directory until removed.
    model training or write to agent instructions. This small test library
    loads the full owner view, not a paginated production data set.
 
+### Two-tier card review
+
+Open **Card library → Card models**. Set each provider and model ID independently.
+Saving the pair does not activate a scoring profile, validate a model against a
+server or send data. **Clear roles** disables live routing. The separate direct
+llama.cpp and offline controls still work. Try **Run example rules** for an
+offline walkthrough: the exact demo name takes the short path; Soul and
+Relationship go to the scripted interpreter. These are fixtures, not predictions.
+
+- **llama.cpp**: set the trusted server's exact origin in `LLAMA_ORIGIN` (no
+  path or trailing slash). This also pins the dashboard's llama.cpp requests.
+  Set `LLAMA_KEY` if needed; outside Compose set `LLAMA_KEY_ORIGIN` too.
+  Choose a served ID that supports JSON Schema. Limit: 384 generated tokens.
+- **OpenAI**: disabled by default. Only after authorizing external processing
+  and cost, set `OBSERVATORY_ENABLE_OPENAI=yes` and `OBSERVATORY_OPENAI_API_KEY`
+  in the protected Compose environment (direct Python: `ENABLE_OPENAI=yes`
+  and `OPENAI_API_KEY`). Use an API model ID with strict structured output
+  support on the Responses API, not a gateway alias. Fixed HTTPS origin,
+  store=false, 2048 output tokens including reasoning. This is not a guarantee
+  of zero retention. No spending ledger or budget enforcement in this pilot.
+- Apply changed environment settings by recreating the test container. Keys
+  are not card settings. Never paste secrets into model IDs.
+
+**Route evidence** asks for confirmation covering both destinations. Each
+call has a 60-second client timeout. The router sees the selected invented
+observation even if it flags it as sensitive. Use only data permitted at
+**both** destinations. No background ingestion, automatic retries or provider
+fallback. The router can:
+
+1. Propose an exact quote for a routine Person name, preference or interest.
+   A substring check cannot prove speaker, meaning or scope. Review all three.
+2. Skip unsupported observations.
+3. Escalate once. Only the original observation and fixed card instructions
+   and schema go to the interpreter; no first-pass claims or card history.
+4. Flag for human review without a proposed value or second call. Inspect
+   the source, withdraw if needed, or dismiss the flag. A flag is not consent.
+
+The activity list records the route and requested model labels. Failures never
+become writes. Withdrawal stops future use, not already transmitted requests.
+See the [remaining work](../../ROADMAP.md#card-memory-before-live-use).
+
 ## Person card experiment
 
 From `apps/observatory` with the development environment installed:
@@ -100,7 +141,7 @@ From `apps/observatory` with the development environment installed:
 This scripted example creates temporary settings and a temporary database,
 prints three views of the same relationship and removes the temporary files.
 It doesn't use configured mounts, a model or a network. In contrast, **starting
-the application** on this branch upgrades its database to schema 6. Use clean
+the application** on this branch upgrades its database to schema 7. Use clean
 test directories or a stopped copy, not an operational installation.
 
 The trusted fixture binds a retained observation to one observer and one
@@ -246,7 +287,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, this branch for 6):
+copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, this branch for 7):
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify

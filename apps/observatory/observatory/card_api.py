@@ -6,7 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
-from . import interpret, library
+from . import card_models, interpret, library
 from .operator_api import checked
 from .policy import Candidate, Sample
 from .processor import Reject, Verified, now
@@ -32,6 +32,7 @@ def install(app, processor, guard):
         with store.connection() as db:
             db.execute("BEGIN")
             data = library.snapshot(db)
+            data["pipeline"] = card_models.settings(db)
             active, paused = db.execute("SELECT active,paused FROM runtime").fetchone()
             data.update(profile=None, blocked=paused or "Activate a JSON Schema profile on the dashboard.")
             if active and not paused:
@@ -68,10 +69,19 @@ def install(app, processor, guard):
     def suggest(key: int, item: interpret.Run):
         return interpret.run(store, key, item)
 
+    @router.post("/models")
+    def models(item: card_models.Configure):
+        with writing() as db:
+            card_models.configure(db, item)
+
+    @router.post("/{key}/route")
+    def route(key: int, item: interpret.Run):
+        return interpret.run(store, key, item, tiered=True)
+
     @router.post("/{key}/dismiss/{rid}")
     def dismiss(key: int, rid: int):
         with writing() as db:
-            library.pending(db, key, rid)
+            library.pending(db, key, rid, dismiss=True)
             db.execute("UPDATE readings SET state='dismissed',reviewed=? WHERE id=?", (now(), rid))
 
     @router.post("/demo")

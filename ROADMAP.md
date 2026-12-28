@@ -23,3 +23,18 @@ Calibrate the scorer on held-out synthetic cases. Run the
 [conditional advice comparison](docs/experiments/README.md) against a simple
 prompt baseline. Publish negative findings too. Neither milestone implies
 permission to collect private experiences or deploy a trained adapter.
+
+## Card memory before live use
+
+- Establish trusted speaker, subject, observer and steward IDs. Resolve aliases
+  explicitly. Enforce consent, audience, purpose and allowed providers before
+  any call, and again on read. Test vetoes without asking a model to detect them.
+- Support multiple sourced claims per field, dates, exceptions and competing
+  accounts. Distinguish corrections from changes over time. Rebuild after
+  withdrawal and define erasure for records, derivatives and backups.
+- Add a scoped read interface for approved entries with source and uncertainty.
+  Verify that reverse relationships, other observers and revoked claims stay
+  out of context. Never treat retrieved descriptions as new evidence.
+- Evaluate on held-out synthetic cases: route, proposed value, false writes,
+  missed human reviews, latency and cost. Validate both provider orders,
+  budget caps, timeout recovery and cold restores before a limited pilot.

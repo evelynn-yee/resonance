@@ -10,7 +10,7 @@ from threading import Lock
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
-from .schema import PROCESSOR_SCHEMA, LIVE_SCHEMA, OPERATOR_SCHEMA, CARD_SCHEMA, LIBRARY_SCHEMA
+from .schema import PROCESSOR_SCHEMA, LIVE_SCHEMA, OPERATOR_SCHEMA, CARD_SCHEMA, LIBRARY_SCHEMA, TIER_SCHEMA
 
 
 class Settings(BaseModel):
@@ -28,7 +28,7 @@ FIXTURE = "Could a pause in a melody sound like a question?"
 MIGRATIONS = (
     ("CREATE TABLE checks (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, "
      "created_utc TEXT NOT NULL, fixture TEXT NOT NULL, output TEXT NOT NULL)",),
-    PROCESSOR_SCHEMA, LIVE_SCHEMA, OPERATOR_SCHEMA, CARD_SCHEMA, LIBRARY_SCHEMA,
+    PROCESSOR_SCHEMA, LIVE_SCHEMA, OPERATOR_SCHEMA, CARD_SCHEMA, LIBRARY_SCHEMA, TIER_SCHEMA,
 )
 
 

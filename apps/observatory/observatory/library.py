@@ -111,10 +111,10 @@ def edit(db, key, item, *, agent=None):
                (key, item.field, item.value, "agent" if agent else "owner", now(), reading))
 
 
-def pending(db, key, rid):
-    row = db.execute("SELECT * FROM readings WHERE id=? AND card=? AND state='pending'",
-                     (rid, key)).fetchone()
-    if not row:
+def pending(db, key, rid, *, dismiss=False):
+    row = db.execute("SELECT * FROM readings WHERE id=? AND card=?", (rid, key)).fetchone()
+    allowed = ("pending", "human") if dismiss else ("pending",)
+    if not row or row["state"] not in allowed:
         raise Reject(409, "Not an open suggestion")
     source(db, target(db, key), row["grant_id"])
     return row
@@ -129,7 +129,7 @@ def snapshot(db):
     for row in db.execute("SELECT * FROM readings ORDER BY id DESC"):
         run = dict(row)
         if run["grant_id"] not in grants:
-            run.update(state="unavailable", field=None, value=None, basis=None, reason=None)
+            run.update(state="unavailable", route=None, field=None, value=None, basis=None, reason=None)
         runs[row["id"]] = run
     for row in db.execute("SELECT * FROM changes ORDER BY id DESC"):
         card = cards[row["card"]]
