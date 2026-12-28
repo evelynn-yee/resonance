@@ -44,3 +44,11 @@ OPERATOR_SCHEMA = (
         note TEXT NOT NULL, created TEXT NOT NULL)""",
     "CREATE INDEX job_history ON jobs(created DESC)",
 )
+
+# No existing record is automatically available for person-card interpretation.
+CARD_SCHEMA = (
+    """CREATE TABLE card_sources (
+        job_id TEXT PRIMARY KEY REFERENCES records(job_id) ON DELETE CASCADE,
+        observer TEXT NOT NULL, subject TEXT NOT NULL, CHECK(observer <> subject))""",
+    "CREATE INDEX card_pair ON card_sources(observer,subject)",
+)

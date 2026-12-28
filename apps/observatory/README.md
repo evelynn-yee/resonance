@@ -38,13 +38,37 @@ Stop the old service and take a cold backup before testing on copies.
    ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
    The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
    Never post the file or the full rendered Compose config.
-4. Follow Start below. On first boot schema 1 or 2 migrates to 4. Existing
+4. Follow Start below. This development branch migrates schemas 1–4 to 5 on first boot. Existing
    settings, diagnostic IDs and jobs should survive. Check these before use.
    Running old code on the migrated database is not a rollback.
 
 For rollback: stop this release, restore the matching pre-upgrade mounts into
 separate empty folders and point the old source and environment at those copies.
 Keep the newer data intact. The old release cannot see changes made after backup.
+
+## Person card experiment
+
+From `apps/observatory` with the development environment installed:
+
+    .venv/bin/python -m observatory.card_demo
+
+This scripted example creates temporary settings and a temporary database,
+prints three views of the same relationship and removes the temporary files.
+It doesn't use configured mounts, a model or a network. In contrast, **starting
+the application** on this branch upgrades its database to schema 5. Use clean
+test directories or a stopped copy, not an operational installation.
+
+The trusted fixture binds a retained observation to one observer and one
+speaker. No earlier records are assigned automatically. The card references
+source IDs and is recomputed on read. Corrections invalidate the old source;
+the replacement needs its own assignment. Withdrawing card use leaves the
+original record intact. An explicit claim is a report, not verified truth.
+
+The interpreter recognizes only the invented phrases in the demo. Two distinct
+request events suggest a feedback pattern; conflicting role statements remain
+disputed until resolved. There is no account matching, authenticated multi-user
+access, general language understanding, agent recall, or training export.
+The Python functions are internal test code, not access controls.
 
 ## Fresh install
 
@@ -177,7 +201,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. For 0.5.x schema-4 backups:
+copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, this branch for schema 5):
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify
