@@ -236,7 +236,9 @@ class TestRecovery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Model changed"):
             rec.run(self.job, self.home)
 
-    def test_queue(self):
+    # Keep both polling and execution independent of free space on the CI host.
+    @patch("forge.worker.hardware", return_value={"disk_gb": 8, "ram_gb": 4})
+    def test_queue(self, _hardware):
         api = test_api.Api()
         api.setUp()
         self.addCleanup(api.doCleanups)
