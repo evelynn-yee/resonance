@@ -38,13 +38,58 @@ Stop the old service and take a cold backup before testing on copies.
    ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
    The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
    Never post the file or the full rendered Compose config.
-4. Follow Start below. This development branch migrates schemas 1–4 to 5 on first boot. Existing
+4. Follow Start below. This development branch migrates schemas 1–5 to 6 on first boot. Existing
    settings, diagnostic IDs and jobs should survive. Check these before use.
    Running old code on the migrated database is not a rollback.
 
 For rollback: stop this release, restore the matching pre-upgrade mounts into
 separate empty folders and point the old source and environment at those copies.
 Keep the newer data intact. The old release cannot see changes made after backup.
+
+## Card library · unreleased development version
+
+**Synthetic sandbox only.** Starting this code migrates the database to schema 6.
+Use empty directories or stopped test copies, never operational mounts. To try it
+from this directory after development setup, in a fresh shell:
+
+    t=$(mktemp -d)
+    export OBSERVATORY_CONFIG="$t/config" OBSERVATORY_DATA="$t/data"
+    export OBSERVATORY_PASSWORD=$(openssl rand -hex 18)
+    printf 'Temporary owner password: %s\n' "$OBSERVATORY_PASSWORD"
+    .venv/bin/python -m uvicorn observatory.main:app --host 127.0.0.1 --port 18765 --no-access-log
+
+Open http://127.0.0.1:18765/cards as **owner** on the same machine. Use Ctrl-C
+to stop. The test data remains in the temporary directory until removed.
+
+1. **Try example** creates a new synthetic agent, three cards and three retained
+   example records, without inference. On Soul choose **Run example rules** for
+   the mapmaking statement. On Person use "Call me Kit." On Relationship use
+   "You are my mentor." Other combinations skip. **Review or revise** compares
+   the source and current value. Approve or dismiss. Try editing an entry.
+2. **New card** opens or creates a perspective by exact, case-sensitive IDs.
+   Each observer gets one Soul. Person and Relationship require another ID,
+   human or agent. To see the reverse direction, create it separately. Never
+   identify people by display name. One current value per field: review and
+   combine compatible claims manually rather than replacing them blindly.
+3. Assign only authorized, invented, direct KEEP records with origin self
+   (Soul) or user (another speaker). The owner attests the speaker, not the
+   model. Person and Relationship share assignments within one direction.
+   Withdrawal hides dependent readings and edits, including history, without
+   erasing stored data. Corrections require a new assignment. Independent
+   manual entries remain; review them separately. Clearing retains history.
+4. **Optional**: with explicit permission to send synthetic evidence, activate
+   a JSON Schema llama.cpp profile in Profiles. Check the destination before
+   **Ask model**. Each confirmed request sends one observation plus fixed
+   card-type instructions and schema, not IDs, card history or scoring prompt.
+   The profile supplies endpoint, model and generation limits. Requests are
+   synchronous, serialized with scoring; busy, paused or changed profiles
+   can require a manual retry. Activity refreshes every four seconds while
+   visible. Failures and abstentions never modify the card. No auto-retries.
+5. Inspect **Change history** and **Interpretation history**. Owner entries
+   are labeled even when accepting an unchanged suggestion. There is no
+   live agent connection, automatic identity matching, multi-source synthesis,
+   model training or write to agent instructions. This small test library
+   loads the full owner view, not a paginated production data set.
 
 ## Person card experiment
 
@@ -55,7 +100,7 @@ From `apps/observatory` with the development environment installed:
 This scripted example creates temporary settings and a temporary database,
 prints three views of the same relationship and removes the temporary files.
 It doesn't use configured mounts, a model or a network. In contrast, **starting
-the application** on this branch upgrades its database to schema 5. Use clean
+the application** on this branch upgrades its database to schema 6. Use clean
 test directories or a stopped copy, not an operational installation.
 
 The trusted fixture binds a retained observation to one observer and one
@@ -201,7 +246,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, this branch for schema 5):
+copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, this branch for 6):
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify

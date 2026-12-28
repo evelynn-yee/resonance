@@ -3,6 +3,7 @@ import base64
 import secrets
 import logging
 from . import operator_api as ops
+from . import card_api
 import os
 import sqlite3
 from contextlib import asynccontextmanager
@@ -16,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
 from . import VERSION
-from .processor import Processor, Reject
+from .processor import Processor, Reject, now
 from .policy import Submission
 from .storage import FIXTURE, Settings, Store
 
@@ -50,6 +51,8 @@ def create_app(config: Path | None = None, data: Path | None = None):
             raise RuntimeError("Cannot initialize mounts. Check /config and /data paths and UID/GID.") from None
         if len(password)<16 or (ingest and (len(ingest)<24 or ingest==password)):
             raise RuntimeError('Set OBSERVATORY_PASSWORD (16+ characters); optional distinct OBSERVATORY_INGEST needs 24+.')
+        with store.connection() as db:
+            db.execute("UPDATE readings SET state='failed',error='interrupted',finished=? WHERE state='running'", (now(),))
         processor.start()
         try:
             yield
@@ -77,6 +80,7 @@ def create_app(config: Path | None = None, data: Path | None = None):
         return response
 
     ops.install(app,processor,local_action)
+    card_api.install(app,processor,local_action)
 
     @app.exception_handler(Reject)
     async def rejected(request, exc):

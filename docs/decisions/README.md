@@ -39,3 +39,20 @@ The [offline prototype](../../apps/observatory/README.md#person-card-experiment)
 uses fixtures in place of an authenticated source. Before any live integration,
 require host-supplied identity, audience and purpose checks at assignment and
 read time, withdrawal handling, and review for ambiguous identity links.
+
+## 005 · Separate self-description from model interpretation
+
+A Soul Card is the agent's own perspective, not a merge of everyone's
+impressions. Keep designed role, observed patterns and aspirations distinct.
+An observer can hold a different understanding of another agent or of their
+relationship. A statement about someone else cannot directly update that
+agent's Soul Card. Owner edits are attributed to the owner, even on Soul.
+
+The [card library](../../apps/observatory/README.md#card-library--unreleased-development-version)
+tests this distinction with synthetic records. The operator chooses a speaker,
+observer and destination. The model can propose one bounded field or abstain;
+it cannot join identities, choose its audience, write a card or invoke tools.
+A reviewer sees the prior value, basis and source. Withdrawing a grant hides
+its dependent changes rather than silently falling back to a previous belief.
+This is not erasure. Before integrating real agents we still need authenticated
+stewardship, audience and purpose checks, deletion policy and multi-source review.

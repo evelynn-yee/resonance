@@ -95,3 +95,4 @@ dialog::backdrop{background:#030b19c9}
 #editTabs{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:15px}
 #settings input{background:#14213a}
 @media(max-width:580px){.tabs{gap:3px}.tabs button{font-size:13px;padding:9px 7px}.filters>*{flex-basis:42%}.panel{padding:17px}.grid{display:block}.actions>*{font-size:14px}.row{gap:7px}dialog{padding:14px}}
+.tabs .card-link{color:var(--blue);font-weight:600;padding:8px 12px;font-size:15px}

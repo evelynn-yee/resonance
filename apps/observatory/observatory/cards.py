@@ -24,13 +24,14 @@ class Entry:
 
 # Only retained, direct fixture observations. No review queue, nested reflections,
 # protected material, or automatic inheritance from a corrected record.
-_ELIGIBLE = """
-    FROM records r JOIN jobs j ON j.id=r.job_id
+_RECORDS = " FROM records r JOIN jobs j ON j.id=r.job_id "
+_CONDITIONS = """
     WHERE j.scope='synthetic' AND j.state='done' AND j.decision='KEEP'
       AND j.origin IN ('user','self') AND r.superseded_by IS NULL
       AND r.protected=0 AND r.seed=0
       AND NOT EXISTS (SELECT 1 FROM links WHERE job_id=j.id AND relation='parent')
 """
+_ELIGIBLE = _RECORDS + _CONDITIONS
 
 
 def assign(store: Store, pair: Perspective, job_id: str) -> None:

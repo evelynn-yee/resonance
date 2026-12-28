@@ -1,0 +1,39 @@
+.wrap{width:min(1390px,94%)}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+#card .proposal+.bar{margin-top:24px}
+.layout{display:grid;grid-template-columns:235px minmax(0,1fr) 285px;gap:22px;align-items:start;padding-bottom:60px}
+.layout>*{min-width:0}
+aside,#card,dialog{border-radius:16px;border:1px solid var(--line);background:#0e192c;padding:18px;overflow-wrap:anywhere}
+#card{padding:26px;background:linear-gradient(135deg,#162946,#0f1b30 45%)}
+#card h2{font:normal 32px Georgia,serif}
+#card h3{margin:26px 0 6px;font-size:17px}
+#card p,dialog p{margin:8px 0 14px}
+#search,#filter{width:100%;min-width:0;margin-bottom:10px}
+#library,#runs{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;max-height:68vh;overflow:auto}
+#runs{margin-top:18px}
+#library button,#runs button{display:grid;text-align:left;gap:5px;overflow-wrap:anywhere;color:#e1eeff;background:transparent;padding:12px;width:100%}
+#library button:hover,#runs button:hover{background:#1b2b45}
+#library button[aria-current=true]{background:#1c3454;border-color:#426991}
+#library small,#runs small{font-size:12px;font-weight:500}
+#counts{color:var(--mint);margin:14px 0 6px}
+#notice{min-height:22px;margin:0 0 12px;color:#ffda9d}
+#card .piece{border-top:1px solid var(--line);margin-top:14px;padding:14px 0 2px}
+#card .bar{flex-wrap:wrap}
+#card .actions{margin-top:10px}
+.layout button.secondary{padding:7px 11px;font-size:13px}
+#card .proposal{border:1px solid #796040;background:#332a25;padding:14px;border-radius:10px;margin-top:14px}
+.proposal strong,#runs .pending{color:#ffda9d}
+#runs .failed{color:#ffa3ac}
+#runs .running{color:var(--mint)}
+#card small{display:block}
+#card details{margin-top:20px}
+#card summary{cursor:pointer;color:var(--blue);justify-content:start;display:list-item}
+#card .soul,#library .soul{color:#d8baff}
+#card .relationship,#library .relationship{color:var(--mint)}
+#card .person,#library .person{color:var(--blue)}
+dialog{color:inherit;width:min(510px,94%);padding:26px}
+dialog form:not([hidden]){display:grid;gap:14px;grid-template-columns:minmax(0,1fr);margin:14px 0 0}
+dialog::backdrop{background:#040b18ce}
+@media(max-width:1050px){.layout{grid-template-columns:210px minmax(0,1fr)}#monitor{grid-column:1/-1}}
+@media(max-width:700px){.layout{display:flex;flex-direction:column;gap:14px}.layout>*{width:100%}#library{max-height:200px}#card{padding:18px}.brand{font-size:21px}.heading{margin:22px 0 8px}}

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observatory · Card library</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+<link rel="stylesheet" href="/static/cards.css">
+<script defer src="/static/cards.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a class="brand" href="/">✦ Observatory</a><a href="/">← Dashboard</a>
+</div></header>
+<main class="wrap">
+  <div class="heading">
+    <div><p class="eyebrow">Owner workspace · Synthetic only</p><h1>Card library</h1></div>
+    <div class="actions"><button id="demo" class="secondary">Try example</button><button id="add">+ New card</button></div>
+  </div>
+  <p id="notice" role="status">Loading cards…</p>
+  <div class="layout">
+    <aside>
+      <input id="search" type="search" placeholder="Find an agent or person" aria-label="Find an agent or person">
+      <select id="filter" aria-label="Card type">
+        <option value="">All cards</option><option value="soul">Soul</option>
+        <option value="person">Person</option><option value="relationship">Relationship</option>
+      </select>
+      <nav id="library" aria-label="Card library"></nav>
+    </aside>
+    <section id="card" aria-label="Selected card"></section>
+    <aside id="monitor">
+      <div class="bar"><h2>Activity</h2><button id="reload" class="secondary">Refresh</button></div>
+      <p id="counts"></p><small id="model"></small>
+      <div id="runs"></div>
+    </aside>
+  </div>
+</main>
+<dialog id="create">
+  <h2>New card</h2>
+  <p>Invented IDs only. An agent gets one Soul Card. Other cards describe that agent’s perspective, not the reverse.</p>
+  <form id="newForm">
+    <label>Type<select id="type"><option value="soul">Soul</option><option value="person">Person</option><option value="relationship">Relationship</option></select></label>
+    <label>Observer · agent ID<input id="observer" required maxlength="80" pattern="[a-zA-Z0-9._:\-]+" placeholder="rook"></label>
+    <label id="other" hidden>Subject · human or agent ID<input id="subject" maxlength="80" pattern="[a-zA-Z0-9._:\-]+" placeholder="finch"></label>
+    <small>Letters, numbers, dots, underscores, colons or dashes. Existing cards reopen.</small>
+    <div class="actions"><button>Create or open</button><button type="button" class="secondary cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="edit">
+  <h2 id="editTitle"></h2>
+  <p id="context"></p>
+  <form id="editor">
+    <label>Field<select id="field"></select></label>
+    <small id="previous"></small>
+    <label>Value<input id="value" required maxlength="800"></label>
+    <small>Saved as an owner change, not an agent statement. Edits to a sourced entry remain linked to its evidence.</small>
+    <div class="actions"><button id="save">Save change</button><button type="button" class="secondary cancel">Cancel</button></div>
+  </form>
+</dialog>
+</body></html>

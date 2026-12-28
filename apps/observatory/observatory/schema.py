@@ -52,3 +52,32 @@ CARD_SCHEMA = (
         observer TEXT NOT NULL, subject TEXT NOT NULL, CHECK(observer <> subject))""",
     "CREATE INDEX card_pair ON card_sources(observer,subject)",
 )
+
+# A fresh grant on every assignment prevents old suggestions from resurfacing.
+LIBRARY_SCHEMA = (
+    "ALTER TABLE card_sources RENAME TO old_sources",
+    """CREATE TABLE card_sources (
+        job_id TEXT PRIMARY KEY REFERENCES records(job_id) ON DELETE CASCADE,
+        observer TEXT NOT NULL, subject TEXT NOT NULL,
+        grant_id TEXT UNIQUE NOT NULL DEFAULT (lower(hex(randomblob(16)))))""",
+    "INSERT INTO card_sources(job_id,observer,subject) SELECT * FROM old_sources",
+    "DROP TABLE old_sources",
+    "CREATE INDEX card_pair ON card_sources(observer,subject)",
+    """CREATE TABLE library (
+        id INTEGER PRIMARY KEY, observer TEXT NOT NULL, subject TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('soul','person','relationship')),
+        CHECK((observer=subject)=(kind='soul')), UNIQUE(observer,subject,kind))""",
+    "INSERT OR IGNORE INTO library(observer,subject,kind) SELECT observer,observer,'soul' FROM card_sources",
+    *("INSERT OR IGNORE INTO library(observer,subject,kind) "
+      f"SELECT observer,subject,'{kind}' FROM card_sources" for kind in ('person','relationship')),
+    """CREATE TABLE readings (
+        id INTEGER PRIMARY KEY, card INTEGER NOT NULL REFERENCES library,
+        grant_id TEXT NOT NULL, started TEXT NOT NULL, finished TEXT,
+        revision TEXT, model TEXT NOT NULL, state TEXT NOT NULL, error TEXT,
+        field TEXT, value TEXT, basis TEXT, reason TEXT, reviewed TEXT)""",
+    """CREATE TABLE changes (
+        id INTEGER PRIMARY KEY, card INTEGER NOT NULL REFERENCES library,
+        field TEXT NOT NULL, value TEXT, author TEXT NOT NULL, created TEXT NOT NULL,
+        reading INTEGER REFERENCES readings)""",
+    "CREATE INDEX card_history ON changes(card,field,id)",
+)

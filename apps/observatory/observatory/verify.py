@@ -20,7 +20,7 @@ def verify(store):
         if db.execute('PRAGMA foreign_key_check').fetchall():
             raise RuntimeError("Broken foreign keys")
         revisions=db.execute('SELECT revision FROM activations UNION SELECT active FROM runtime '
-                             'UNION SELECT revision FROM jobs').fetchall()
+                             'UNION SELECT revision FROM jobs UNION SELECT revision FROM readings').fetchall()
     for (revision,) in revisions:
         if revision is not None and revision!=REVISION:
             llama.load(store,revision)

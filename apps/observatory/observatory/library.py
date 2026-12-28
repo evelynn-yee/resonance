@@ -1,0 +1,145 @@
+"""Owner's synthetic card library. No identity resolution or write-through to agents."""
+from typing import Annotated, Literal
+
+from pydantic import Field, model_validator
+
+from .cards import Perspective, _CONDITIONS, _ELIGIBLE, _RECORDS
+from .policy import Identifier, Strict
+from .processor import Reject, now
+
+FIELDS = {
+    "soul": ["identity", "designed_role", "observed_patterns", "values", "likes", "dislikes",
+             "desires", "curiosities", "aspirations", "convictions", "uncertainties", "history"],
+    "person": ["preferred_name", "aliases", "interests", "preferences", "values", "context",
+               "observations", "uncertainties"],
+    "relationship": ["role", "interaction", "boundaries", "shared_history", "changes", "uncertainties"],
+}
+Text = Annotated[str, Field(min_length=1, max_length=800, pattern=r"^[^\x00-\x1f\x7f]+$")]
+Kind = Literal["soul", "person", "relationship"]
+
+
+class NewCard(Perspective):
+    kind: Kind
+
+    @model_validator(mode="after")
+    def direction(self):
+        if (self.observer == self.subject) != (self.kind == "soul"):
+            raise ValueError("Only a Soul Card can point to self")
+        return self
+
+
+class Edit(Strict):
+    field: Identifier
+    value: Text | None
+    previous: int = Field(ge=0)
+    proposal: int | None = Field(default=None, gt=0)
+
+
+def ensure(db, item):
+    for subject, kind in ((item.observer, "soul"), (item.subject, item.kind)):
+        db.execute("INSERT OR IGNORE INTO library(observer,subject,kind) VALUES(?,?,?)",
+                   (item.observer, subject, kind))
+    return db.execute("SELECT id FROM library WHERE observer=? AND subject=? AND kind=?",
+                      (item.observer, item.subject, item.kind)).fetchone()[0]
+
+
+def target(db, key):
+    row = db.execute("SELECT * FROM library WHERE id=?", (key,)).fetchone()
+    if not row:
+        raise Reject(404, "Card not found")
+    return dict(row)
+
+
+def bind(db, key, job):
+    c = target(db, key)
+    row = db.execute("SELECT j.origin " + _ELIGIBLE + " AND j.id=?", (job,)).fetchone()
+    if not row or (row[0] == "self") != (c["kind"] == "soul"):
+        raise Reject(409, "Choose an eligible self record for Soul or user record for another speaker.")
+    if db.execute("SELECT 1 FROM card_sources WHERE job_id=?", (job,)).fetchone():
+        raise Reject(409, "Already assigned. Withdraw the existing grant first.")
+    db.execute("INSERT INTO card_sources(job_id,observer,subject) VALUES(?,?,?)",
+               (job, c["observer"], c["subject"]))
+
+
+def sources(db):
+    return [dict(r) for r in db.execute(
+        "SELECT j.id,j.origin,r.evidence,s.observer,s.subject,s.grant_id "
+        + _RECORDS + "LEFT JOIN card_sources s ON s.job_id=j.id " + _CONDITIONS
+        + " ORDER BY r.seq DESC")]
+
+
+def source(db, c, grant):
+    row = db.execute("SELECT r.evidence " + _ELIGIBLE + """
+        AND j.id IN (SELECT job_id FROM card_sources WHERE observer=? AND subject=? AND grant_id=?)
+        """, (c["observer"], c["subject"], grant)).fetchone()
+    if not row:
+        raise Reject(409, "Source is no longer available for this perspective.")
+    return row[0]
+
+
+def edit(db, key, item, *, agent=None):
+    """Agent identity, when present, must come from trusted host code, never HTTP."""
+    c = target(db, key)
+    if agent is not None and agent != c["observer"]:
+        raise Reject(403, "Wrong steward")
+    if item.field not in FIELDS[c["kind"]]:
+        raise Reject(422, "Invalid field for this card")
+    last = db.execute("SELECT * FROM changes WHERE card=? AND field=? ORDER BY id DESC LIMIT 1",
+                      (key, item.field)).fetchone()
+    if last and last["reading"] and not item.previous:
+        # Version zero means an empty field in a fresh view, not an open editor
+        # holding an obsolete value from before withdrawal.
+        grant = db.execute("SELECT grant_id FROM readings WHERE id=?", (last["reading"],)).fetchone()[0]
+        try:
+            source(db, c, grant)
+        except Reject:
+            last = None
+    if item.previous != (last["id"] if last else 0):
+        raise Reject(409, "Field changed. Refresh and review the latest version.")
+    reading = last["reading"] if last and last["value"] is not None else None
+    if item.proposal is not None:
+        row = pending(db, key, item.proposal)
+        if row["field"] != item.field or not item.value or (last and last["created"] > row["started"]):
+            raise Reject(409, "Mismatched or outdated suggestion. Dismiss and run again.")
+        reading = item.proposal
+        state = "accepted" if item.value == row["value"] else "revised"
+        db.execute("UPDATE readings SET state=?,reviewed=? WHERE id=?", (state, now(), reading))
+    elif reading:
+        grant = db.execute("SELECT grant_id FROM readings WHERE id=?", (reading,)).fetchone()[0]
+        source(db, c, grant)
+    db.execute("INSERT INTO changes(card,field,value,author,created,reading) VALUES(?,?,?,?,?,?)",
+               (key, item.field, item.value, "agent" if agent else "owner", now(), reading))
+
+
+def pending(db, key, rid):
+    row = db.execute("SELECT * FROM readings WHERE id=? AND card=? AND state='pending'",
+                     (rid, key)).fetchone()
+    if not row:
+        raise Reject(409, "Not an open suggestion")
+    source(db, target(db, key), row["grant_id"])
+    return row
+
+
+def snapshot(db):
+    cards = {r["id"]: dict(r, history=[], versions={}, entries={})
+             for r in db.execute("SELECT * FROM library ORDER BY id")}
+    evidence = sources(db)
+    grants = {s["grant_id"] for s in evidence if s["grant_id"]}
+    runs = {}
+    for row in db.execute("SELECT * FROM readings ORDER BY id DESC"):
+        run = dict(row)
+        if run["grant_id"] not in grants:
+            run.update(state="unavailable", field=None, value=None, basis=None, reason=None)
+        runs[row["id"]] = run
+    for row in db.execute("SELECT * FROM changes ORDER BY id DESC"):
+        card = cards[row["card"]]
+        field = row["field"]
+        latest = field not in card["versions"]
+        if row["reading"] and runs[row["reading"]]["state"] == "unavailable":
+            card["versions"].setdefault(field, 0)
+            continue
+        card["versions"].setdefault(field, row["id"])
+        card["history"].append(dict(row))
+        if latest and row["value"] is not None:
+            card["entries"][field] = dict(row)
+    return dict(cards=list(cards.values()), runs=list(runs.values()), sources=evidence, fields=FIELDS)
