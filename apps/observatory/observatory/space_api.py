@@ -1,0 +1,58 @@
+"""Space management is owner-only. A separate capability can only read private reply context."""
+from fastapi import APIRouter, Depends, Request
+
+from . import card_models, context, library, spaces, understanding
+
+
+def install(app, root, guard, shared):
+    base = "/api/v1/spaces"
+    owner = APIRouter(prefix=base, dependencies=[Depends(guard)])
+
+    @app.get(base)
+    def directory():
+        return spaces.registry(root)
+
+    @owner.post("")
+    def create(item: spaces.Agent):
+        return spaces.create(root, item.agent)
+
+    def local(sid: str):
+        return spaces.lookup(root, sid)
+
+    @app.get(base + "/{sid}/cards")
+    def index(store=Depends(local)):
+        with store.connection() as db:
+            db.execute("BEGIN")
+            data = understanding.attach(db, library.snapshot(db))
+            data["sources"] = [s for s in data["sources"] if s["grant_id"]]
+            return dict(data, pipeline=card_models.settings(db), identities=spaces.identities(db),
+                        agent=spaces.agent_id(db), profile=None, blocked="Use space models.")
+
+    @owner.post("/{sid}/cards/identities")
+    def identity(item: spaces.Identity, store=Depends(local)):
+        with store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return spaces.identify(db, item)
+
+    @owner.post("/{sid}/cards/{key}/memory")
+    def memory(key: int, item: spaces.Memory, store=Depends(local)):
+        return spaces.remember(store, key, item)
+
+    @owner.post("/{sid}/cards/{key}/access")
+    def permission(key: int, item: context.Access, store=Depends(local)):
+        with store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return context.access(db, key, item.action)
+
+    @owner.post("/{sid}/cards/preview")
+    def preview(item: context.Query, store=Depends(local)):
+        with store.connection() as db:
+            db.execute("BEGIN")
+            return context.project(db, item)
+
+    @app.post("/api/v1/context")
+    def retrieve(request: Request, item: context.Query):
+        return context.read(root, request.headers.get("Authorization", ""), item)
+
+    owner.include_router(shared(local, scoped=True), prefix="/{sid}/cards")
+    app.include_router(owner)

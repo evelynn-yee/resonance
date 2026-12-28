@@ -93,6 +93,64 @@ const assert = require('node:assert/strict');
     await page.setViewportSize({width:390, height:844});
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     console.log('Card library: review, edit, reload, withdraw, dismiss, approve, create, mobile');
+    await page.goto(process.env.URL + '/spaces');
+    async function createSpace(agent) {
+      await click('+ New space');
+      await page.locator('#agent').fill(agent);
+      await click('Create space');
+      await page.locator('#card h2').filter({hasText:agent}).waitFor();
+    }
+    await createSpace('rook');
+    const firstSpace = await page.locator('#space').inputValue();
+    await click('+ Add person');
+    await page.locator('#localId').fill('kit');
+    await page.locator('#display').fill('Kit');
+    await page.locator('#aliases').fill('Finch, K');
+    await click('Save identity');
+    await page.getByText('Enduring bond').waitFor();
+    await page.locator('#search').fill('finch');
+    assert.equal(await page.locator('#library button').count(), 2);
+    await page.locator('#search').fill('');
+    for (const [field, text, when] of [
+      ['trust', 'I felt safe admitting a mistake.', '2004-01-03'],
+      ['comfort', 'I could disagree without fear.', '2004-02-02']
+    ]) {
+      await click('+ Add memory');
+      await page.locator('#dimension').selectOption(field);
+      await page.locator('#experienced').fill(when);
+      await page.locator('#report').fill(text);
+      await click('Retain for review');
+      await click('Review or revise');
+      await click('Approve value');
+      await page.locator('.fact strong').filter({hasText:text}).waitFor();
+    }
+    await click('Try offline synthesis');
+    await click('Approve understanding');
+    await page.locator('.lens .approved').waitFor();
+    await page.locator('.lens .approved a').first().click();
+    await page.locator('.support:target').waitFor();
+    await page.getByText('Private reply context').click();
+    await click('Preview context');
+    await page.locator('#payload').filter({hasText:'candid'}).waitFor();
+    assert.ok(!await page.locator('#payload').textContent().then(s => s.includes('mistake')));
+    await click('Close');
+    await click('Issue reader');
+    await page.locator('#reply[open]').waitFor();
+    assert.equal((await page.locator('#payload').textContent()).length, 97);
+    await click('Close');
+    await page.getByText('Private reply context').click();
+    await click('Revoke reader');
+    await page.getByText('Reader revoked.').waitFor();
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    await createSpace('owl');
+    assert.equal(await page.locator('#library button').count(), 1);
+    assert.ok(!(await page.locator('body').textContent()).includes('candid'));
+    await page.locator('#space').selectOption(firstSpace);
+    await page.locator('#library button').filter({hasText:'Relationship'}).click();
+    await page.locator('.lens .approved').waitFor();
+    await click('Withdraw');
+    await page.locator('.lens .approved').waitFor({state:'detached'});
+    console.log('Spaces: local identities, review, citations, preview, token rotation, isolation, withdrawal, mobile');
     assert.deepEqual(errors, []);
     console.log('Observatory browser: all 18 fixture decisions matched');
   } finally {

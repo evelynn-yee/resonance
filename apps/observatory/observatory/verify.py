@@ -2,13 +2,16 @@
 import os
 import sqlite3
 from pathlib import Path
-from . import llama
+from . import llama, spaces
 from .fixtures import REVISION
 from .storage import Store, MIGRATIONS
 
 
-def verify(store):
+def verify(store, *, root=True):
     store.settings()
+    if root:
+        for row in spaces.registry(store):
+            verify(spaces.lookup(store, row["id"]), root=False)
     if not store.db.is_file():
         raise RuntimeError("Missing database")
     with store.connection() as db:

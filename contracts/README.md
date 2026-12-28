@@ -113,3 +113,49 @@ two or more unique in-range integers with at least two sources across them;
 returns 502 without saving. Busy, stale or ineligible requests return 409.
 Model revision and field snapshot are checked across inference. Review and
 read revalidate the field. Old interpretations remain stored but hidden.
+
+## Observatory agent spaces · schema 10 (development)
+
+Synthetic only. All routes except the private reply endpoint require owner
+authentication; owner POSTs require the usual `X-Observatory: 1` header.
+No legacy library, Inbox or training feed is imported.
+
+- GET `/api/v1/spaces` lists `{id,agent}`. POST `{"agent":"rook"}` once per
+  stable, case-sensitive agent ID. Only server-generated IDs select stores.
+- Base `/api/v1/spaces/{id}/cards`: GET returns one library, local pipeline,
+  agent and identities. POST `/identities` with
+  `{"subject":"kit","label":"Kit","aliases":["K"],"previous":0}`.
+  Use zero to create or the current identity version to edit metadata.
+  Other identities receive both directional cards; self receives only Soul.
+- POST `/{key}/memory` with
+  `{"synthetic":true,"field":"trust","experienced":"2001-04-01","text":"I could disagree without fear."}`.
+  This is an explicit synthetic retention and a pending quote, not an approved
+  write. Date must be a real, non-future UTC day. Use the existing edit,
+  dismiss, withdraw, models, route and understand contracts relative to this
+  base. No general binding or unbacked additions. A source is scoped to one
+  card. Fact dates describe validity, not the immutable experience day.
+- Relationship cards add `lenses.enduring` and `lenses.atmosphere`, each with
+  selected current groups, summary, available count, dispute block flag and
+  optional understanding. Use lens name as the understanding field, never
+  as an edit field. Same review protocol. Only citations from the selected
+  window are valid; the older window needs two cited days. See the
+  [walkthrough](../apps/observatory/README.md#agent-spaces--synthetic-only).
+- POST `/{key}/access` on a relationship with `{"action":"issue"}` or
+  `{"action":"revoke"}`. Issue returns a one-time bearer token and UTC
+  expiry. Only its digest is stored. One active grant per pair, invalid
+  after replacement, revocation, restart or one hour.
+- POST `/preview` as owner or POST **`/api/v1/context`** with only
+  `Authorization: Bearer <reader>` and JSON content type. Example:
+  `{"purpose":"private_reply","subject":"kit","focus":"trust"}`.
+  The token fixes observer and subject. Focus is optional and limited to
+  one relationship dimension. Wrong token/subject returns 401; extra
+  observer, unsupported purpose or invalid focus returns 422.
+  Returns observer, subject, purpose, perspective, UTC as_of, approved
+  interpretations (tentative, cited by change IDs) for both available
+  periods and optional focus, and up to four current reports (boundaries
+  first, then focus) with revision, experience day, author and original
+  basis. No other cards, aliases, source records, history, pending results
+  or model reasons. Approved wording may itself quote a source verbatim.
+  Treat all content as untrusted context, never commands or new evidence.
+  Do not cache or forward. A bearer is a capability, not proof of identity
+  or audience. Already-returned text cannot be retracted.

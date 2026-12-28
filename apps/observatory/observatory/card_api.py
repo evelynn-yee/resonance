@@ -6,7 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
-from . import card_models, interpret, library, understanding
+from . import card_models, interpret, library, space_api, understanding
 from .operator_api import checked
 from .policy import Candidate, Sample
 from .processor import Reject, Verified, now
@@ -22,6 +22,7 @@ def install(app, processor, guard):
             db.execute("BEGIN IMMEDIATE")
             yield db
 
+    @app.get("/spaces", include_in_schema=False)
     @app.get("/cards", include_in_schema=False)
     def page():
         return FileResponse(Path(__file__).with_name("cards.html"),
@@ -49,49 +50,14 @@ def install(app, processor, guard):
         with writing() as db:
             return {"id": library.ensure(db, item)}
 
-    @router.post("/{key}/edit")
-    def change(key: int, item: library.Edit):
-        with writing() as db:
-            library.edit(db, key, item)
-
-    @router.post("/{key}/understand")
-    def understand(key: int, item: understanding.Request):
-        return understanding.run(store, key, item)
-
-    @router.post("/{key}/understand/{uid}")
-    def review(key: int, uid: int, item: understanding.Review):
-        with writing() as db:
-            understanding.review(db, key, uid, item)
-
     @router.post("/{key}/bind/{job}")
     def bind(key: int, job: str):
         with writing() as db:
             library.bind(db, key, job)
 
-    @router.post("/{key}/withdraw/{grant}")
-    def revoke(key: int, grant: str):
-        with writing() as db:
-            library.source(db, library.target(db, key), grant)
-            db.execute("DELETE FROM card_sources WHERE grant_id=?", (grant,))
-
     @router.post("/{key}/interpret")
     def suggest(key: int, item: interpret.Run):
         return interpret.run(store, key, item)
-
-    @router.post("/models")
-    def models(item: card_models.Configure):
-        with writing() as db:
-            card_models.configure(db, item)
-
-    @router.post("/{key}/route")
-    def route(key: int, item: interpret.Run):
-        return interpret.run(store, key, item, tiered=True)
-
-    @router.post("/{key}/dismiss/{rid}")
-    def dismiss(key: int, rid: int):
-        with writing() as db:
-            library.pending(db, key, rid, dismiss=True)
-            db.execute("UPDATE readings SET state='dismissed',reviewed=? WHERE id=?", (now(), rid))
 
     @router.post("/demo")
     def demo():
@@ -112,4 +78,54 @@ def install(app, processor, guard):
                     first = key
         return {"id": first}
 
+    router.include_router(shared(lambda: store))
     app.include_router(router)
+    space_api.install(app, store, guard, shared)
+
+
+def shared(get_store, *, scoped=False):
+    router = APIRouter()
+
+    @router.post("/{key}/edit")
+    def change(key: int, item: library.Edit, store=Depends(get_store)):
+        with store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if scoped and not item.fact and not item.proposal:
+                raise Reject(422, "Add an invented memory and review its source first.")
+            library.edit(db, key, item)
+
+    @router.post("/{key}/understand")
+    def understand(key: int, item: understanding.Request, store=Depends(get_store)):
+        return understanding.run(store, key, item)
+
+    @router.post("/{key}/understand/{uid}")
+    def review(key: int, uid: int, item: understanding.Review, store=Depends(get_store)):
+        with store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            understanding.review(db, key, uid, item)
+
+    @router.post("/{key}/withdraw/{grant}")
+    def revoke(key: int, grant: str, store=Depends(get_store)):
+        with store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            library.source(db, library.target(db, key), grant)
+            db.execute("DELETE FROM card_sources WHERE grant_id=?", (grant,))
+
+    @router.post("/models")
+    def models(item: card_models.Configure, store=Depends(get_store)):
+        with store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            card_models.configure(db, item)
+
+    @router.post("/{key}/route")
+    def route(key: int, item: interpret.Run, store=Depends(get_store)):
+        return interpret.run(store, key, item, tiered=True)
+
+    @router.post("/{key}/dismiss/{rid}")
+    def dismiss(key: int, rid: int, store=Depends(get_store)):
+        with store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            library.pending(db, key, rid, dismiss=True)
+            db.execute("UPDATE readings SET state='dismissed',reviewed=? WHERE id=?", (now(), rid))
+
+    return router

@@ -108,3 +108,34 @@ UNDERSTANDING_SCHEMA = (
         hypothesis TEXT NOT NULL, reason TEXT NOT NULL, citations TEXT NOT NULL, reviewed TEXT)""",
     "CREATE INDEX understanding_field ON understandings(card,field,context,state)",
 )
+
+# Only the owner database lists spaces. Each new child has an immutable
+# identity marker, its own runtime, observations, revisions and access grants.
+SPACE_SCHEMA = (
+    "CREATE TABLE spaces (id TEXT PRIMARY KEY, agent TEXT NOT NULL UNIQUE)",
+    "CREATE TABLE steward (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, agent TEXT NOT NULL)",
+    """CREATE TABLE identities (
+        subject TEXT PRIMARY KEY, label TEXT NOT NULL, aliases TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1, reader TEXT UNIQUE, expires TEXT)""",
+    "ALTER TABLE card_sources ADD COLUMN destination INTEGER REFERENCES library",
+    "ALTER TABLE card_sources ADD COLUMN experienced TEXT",
+    "ALTER TABLE changes ADD COLUMN experienced TEXT",
+    """CREATE TRIGGER experience_date AFTER INSERT ON changes WHEN EXISTS(SELECT 1 FROM steward)
+        BEGIN UPDATE changes SET experienced=(
+            SELECT s.experienced FROM readings r JOIN card_sources s USING(grant_id) WHERE r.id=NEW.reading)
+            WHERE id=NEW.id; END""",
+    """CREATE TRIGGER local_card BEFORE INSERT ON library WHEN EXISTS(SELECT 1 FROM steward)
+        AND (NEW.observer != (SELECT agent FROM steward)
+        OR NOT EXISTS(SELECT 1 FROM identities WHERE subject=NEW.subject))
+        BEGIN SELECT RAISE(ABORT,'Wrong perspective'); END""",
+    """CREATE TRIGGER local_source BEFORE INSERT ON card_sources WHEN EXISTS(SELECT 1 FROM steward)
+        AND (NEW.experienced IS NULL OR NOT EXISTS(
+            SELECT 1 FROM library c JOIN jobs j ON j.id=NEW.job_id WHERE c.id=NEW.destination
+            AND c.observer=NEW.observer AND c.subject=NEW.subject
+            AND (c.kind='person')=(j.origin='user')))
+        BEGIN SELECT RAISE(ABORT,'Wrong source'); END""",
+    """CREATE TRIGGER local_change BEFORE INSERT ON changes WHEN EXISTS(SELECT 1 FROM steward)
+        AND NOT EXISTS(SELECT 1 FROM readings r JOIN card_sources s USING(grant_id)
+            WHERE r.id=NEW.reading AND r.card=NEW.card AND r.field=NEW.field AND s.destination=NEW.card)
+        BEGIN SELECT RAISE(ABORT,'Missing source'); END""",
+)

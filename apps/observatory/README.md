@@ -38,7 +38,7 @@ Stop the old service and take a cold backup before testing on copies.
    ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
    The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
    Never post the file or the full rendered Compose config.
-4. Follow Start below. This development branch migrates schemas 1–8 to 9 on first boot. Existing
+4. Follow Start below. This development branch migrates schemas 1–9 to 10 on first boot. Existing
    settings, diagnostic IDs and jobs should survive. Check these before use.
    Running old code on the migrated database is not a rollback.
 
@@ -48,7 +48,7 @@ Keep the newer data intact. The old release cannot see changes made after backup
 
 ## Card library · unreleased development version
 
-**Synthetic sandbox only.** Starting this code migrates the database to schema 9.
+**Synthetic sandbox only.** Starting this code migrates the database to schema 10.
 Use empty directories or stopped test copies, never operational mounts. To try it
 from this directory after development setup, in a fresh shell:
 
@@ -90,6 +90,71 @@ to stop. The test data remains in the temporary directory until removed.
    live agent connection, automatic identity matching, multi-source synthesis,
    model training or write to agent instructions. This small test library
    loads the full owner view, not a paginated production data set.
+
+### Agent spaces · synthetic only
+
+Use **Agent spaces** on the dashboard or open `/spaces` in the same test
+instance. The original `/cards` library and dashboard Inbox remain separate
+owner tools. An upgrade never infers ownership or copies existing observations.
+An Observatory agent is configured here, not discovered from another system.
+
+1. **New space** → invent an agent ID like `rook`. It gets one Soul Card,
+   its own database and independent Card model settings. The service owner
+   administers all spaces; issued readers cannot browse them. Provider
+   destinations, credentials and the model lock are service-wide.
+2. **Add person** → choose a stable ID like `kit` and a display name. This
+   creates both Person and Relationship cards. Edit identity to rename or
+   add search aliases. The same label can describe different IDs. Neither
+   labels nor aliases transfer access or link observations.
+3. **Add memory** on a card. Use the date the experience happened, not
+   today's date for a late arrival. On Soul, enter the agent's self-report;
+   on Person, what the person told the agent; on Relationship, the agent's
+   own experience with that person. Retain, then **Review or revise** and
+   **Approve value**. Every entry needs an assigned source. A reviewed
+   correction stays linked to the original. Withdrawal removes card use,
+   not the stored observation or independent copies.
+4. Try these four invented Relationship reports exactly, one per entry:
+   - Trust, 60 days ago: *I felt safe admitting a mistake.*
+   - Comfort, 30 days ago: *I could disagree without fear.*
+   - Tension, yesterday: *I felt tense after our argument.*
+   - Affection, today: *I was relieved when we spoke again.*
+5. **Try offline synthesis** in each period. These are fixed examples,
+   not model predictions. Check the linked evidence. Approve, dismiss,
+   replace or retire a hypothesis. Withdraw the newest report: the recent
+   interpretation disappears while the longer bond stays visible.
+
+**Current atmosphere** uses the last 14 UTC calendar days including today.
+**Enduring bond** uses older, still-valid reports on at least two distinct
+days. This is a pilot cutoff, not a psychological claim. The experience
+date never changes on edit. Optional fact validity dates determine whether
+a report still applies, not which period it belongs to.
+
+Each period selects up to eight distinct approved, non-tentative reports,
+preferring different dimensions then recency. A disputed report blocks
+its period. Duplicate wordings and repeated use of one source cannot count
+twice. Each dimension still has its own timeline and optional interpretation.
+The two periods synthesize reports directly, never those interpretations.
+For non-example synthesis, **Suggest understanding** requires configured
+models and confirmation. In addition to the usual field input, the Tier 2
+interpreter gets dimension and experience date for each selected report.
+It can abstain. Review remains mandatory. No score or reciprocal feeling
+is assumed. A change can invalidate a review; no automatic re-generation.
+
+**Private reply context** previews what a reader can see for this exact
+pair. An optional focus adds one relationship dimension. A reader can select
+any dimension of that relationship, not just the preview selection. **Issue
+reader** replaces any existing token. Treat it like a password: shown once,
+expires in one hour or at service restart; revoke it here sooner if needed.
+Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-10-development).
+No chat integration exists. The service cannot verify that a token holder
+really is in a private conversation or that invented observations are true.
+
+**Backup:** stop the service and copy both full mounts together, including
+both `spaces/` subtrees. The matching verifier checks registered databases
+and their agent markers. Do not mix different backups, serve a child as the
+owner database, or point any experiment at real state. A missing or mismatched
+registered database blocks startup rather than silently creating a replacement.
+Restore the entire matching backup, not individual files.
 
 ### Dated facts and consolidation
 
@@ -198,7 +263,7 @@ From `apps/observatory` with the development environment installed:
 This scripted example creates temporary settings and a temporary database,
 prints three views of the same relationship and removes the temporary files.
 It doesn't use configured mounts, a model or a network. In contrast, **starting
-the application** on this branch upgrades its database to schema 9. Use clean
+the application** on this branch upgrades its database to schema 10. Use clean
 test directories or a stopped copy, not an operational installation.
 
 The trusted fixture binds a retained observation to one observer and one
@@ -344,7 +409,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, this branch for 9):
+copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, this branch for 10):
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify

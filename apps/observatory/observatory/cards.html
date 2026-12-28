@@ -17,6 +17,11 @@
     <div><p class="eyebrow">Owner workspace · Synthetic only</p><h1>Card library</h1></div>
     <div class="actions"><button id="configure" class="secondary">Card models</button><button id="demo" class="secondary">Try example</button><button id="add">+ New card</button></div>
   </div>
+  <div id="switcher" hidden>
+    <label>Active space<select id="space"></select></label>
+    <button id="newSpace">+ New space</button>
+    <a href="/cards">Legacy library ↗</a>
+  </div>
   <p id="notice" role="status">Loading cards…</p>
   <div class="layout">
     <aside>
@@ -75,5 +80,38 @@
     <small>Saved as an owner change, not an agent statement. Edits to a sourced entry remain linked to its evidence.</small>
     <div class="actions"><button id="save">Save change</button><button type="button" class="secondary cancel">Cancel</button></div>
   </form>
+</dialog>
+<dialog id="spaceDialog">
+  <h2>New agent space</h2>
+  <form id="spaceForm">
+    <label>Stable agent ID<input id="agent" maxlength="80" required placeholder="rook"></label>
+    <small>Invented agents only. Starts with one Soul Card, no imported memories and no configured models.</small>
+    <div class="actions"><button>Create space</button><button type="button" class="secondary cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="identityDialog">
+  <h2 id="identityTitle">Local identity</h2>
+  <form id="identityForm">
+    <label>Stable ID<input id="localId" maxlength="80" required></label>
+    <label>Display name<input id="display" maxlength="64" required></label>
+    <label>Search aliases · comma separated<input id="aliases" maxlength="780"></label>
+    <small>Labels are local. Matching names never link people or merge their memories.</small>
+    <div class="actions"><button>Save identity</button><button type="button" class="secondary cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="memoryDialog">
+  <h2 id="memoryTitle">New memory</h2>
+  <form id="memoryForm">
+    <label>Dimension<select id="dimension"></select></label>
+    <label>Experienced on · UTC<input type="date" required id="experienced"></label>
+    <label><span id="speaker"></span><input id="report" required maxlength="800"></label>
+    <small>Invented, authorized material only. Stores a source and proposes its wording for separate review. No model calls.</small>
+    <div class="actions"><button>Retain for review</button><button type="button" class="secondary cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="reply">
+  <h2 id="replyTitle"></h2>
+  <pre id="payload"></pre>
+  <button class="cancel">Close</button>
 </dialog>
 </body></html>

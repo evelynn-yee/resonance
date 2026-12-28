@@ -5,7 +5,9 @@
 - Observatory: local review queue, preset cases and optional model scoring.
   Development cards support per-fact dates, exact-match consolidation,
   manual disputes, current summaries and optional owner-reviewed
-  Tier 2 interpretations with fact citations.
+  Tier 2 interpretations with fact citations. Agent spaces isolate synthetic
+  memories, identities and cards, with separate enduring and recent
+  relationship views and an expiring private-reply reader.
 - Distillery: interpretation, counterexample review and manual dataset export.
 - Forge: controller/worker CPU rehearsal, bundle import and separate GGUF recovery.
 - The upstream change feed is simulated. There is no automatic pipeline.
@@ -34,9 +36,11 @@ permission to collect private experiences or deploy a trained adapter.
   any call, and again on read. Test vetoes without asking a model to detect them.
 - Evaluate reviewer-assisted matching for paraphrases, contextual exceptions
   and contradictory claims. Define erasure for records, derivatives and backups.
-- Add a scoped read interface for approved entries with source and uncertainty.
-  Verify that reverse relationships, other observers and revoked claims stay
-  out of context. Never treat retrieved descriptions as new evidence.
+- Bind scoped private-reply reads to trusted conversation participants and
+  enforce audience changes, especially group handoffs. Test revocation in
+  downstream caches. Never treat retrieved descriptions as new evidence.
+- Evaluate the 14-day split, eight-report selection, missed contradictions,
+  and how accurately interpretations preserve mixed feelings over time.
 - Evaluate on held-out synthetic cases: route, proposed value, false writes,
   missed human reviews, latency and cost. Validate both provider orders,
   budget caps, timeout recovery and cold restores before a limited pilot.

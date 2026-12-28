@@ -56,3 +56,18 @@ A reviewer sees the prior value, basis and source. Withdrawing a grant hides
 its dependent changes rather than silently falling back to a previous belief.
 This is not erasure. Before integrating real agents we still need authenticated
 stewardship, audience and purpose checks, deletion policy and multi-source review.
+
+## 006 · Separate the observer, the other person and the bond
+
+An agent space owns a database, not a filter over the owner's shared library.
+Keep identity metadata local. A person's statement is not evidence of how
+an agent feels. Use direct agent reports for that direction's relationship
+card. Summarize older and recent evidence separately so one difficult day
+does not overwrite the longer bond. Date the experience, not its ingestion.
+A period's interpretation is reviewable and retractable, never an input
+to another interpretation. The time split and selection limit are hypotheses
+to evaluate, not validated measures of relationships.
+
+The owner is trusted across spaces. A temporary reader can see a small
+projection for one pair, not search the library. This tests application
+boundaries, not isolation from a compromised host, administrator or provider.

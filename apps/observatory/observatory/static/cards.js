@@ -2,7 +2,15 @@
 const $ = id => document.getElementById(id);
 const label = key => key[0].toUpperCase() + key.slice(1).replaceAll('_', ' ');
 const date = t => new Date(t).toLocaleString();
-const title = c => c.kind === 'soul' ? c.observer : c.observer + ' → ' + c.subject;
+const scoped = location.pathname === '/spaces';
+const sid = new URLSearchParams(location.search).get('id');
+const directory = '/api/v1/spaces';
+const identity = id => data.identities?.find(i => i.subject === id);
+function display(id) {
+  const name = identity(id)?.label;
+  return name && id !== name ? name + ' (' + id + ')' : id;
+}
+const title = c => c.kind === 'soul' ? display(c.observer) : display(c.observer) + ' → ' + display(c.subject);
 const evidence = grant => data.sources.find(s => s.grant_id === grant)?.evidence;
 const reading = id => data.runs.find(r => r.id === id);
 const notice = text => { $('notice').textContent = text; };
@@ -25,7 +33,11 @@ function group(...children) {
   return row;
 }
 async function api(path = '', body) {
-  const response = await fetch('/api/v1/cards' + path, body === undefined ? {} : {
+  const base = scoped ? directory + '/' + sid + '/cards' : '/api/v1/cards';
+  return request(base + path, body);
+}
+async function request(url, body) {
+  const response = await fetch(url, body === undefined ? {} : {
     method: 'POST', headers: {'X-Observatory': '1', 'Content-Type': 'application/json'},
     body: JSON.stringify(body)
   });
@@ -43,6 +55,7 @@ async function refresh(force = false) {
       $('edit').close();
       notice('Card data changed. Check current entries before editing again.');
     }
+    if ($('reply').open && data && JSON.stringify(data.cards) !== JSON.stringify(next.cards)) $('reply').close();
     data = next;
     selected ??= data.cards[0]?.id;
     render();
@@ -75,7 +88,8 @@ function list() {
   nav.replaceChildren();
   for (const c of data.cards) {
     if ($('filter').value && $('filter').value !== c.kind) continue;
-    if (!title(c).toLowerCase().includes($('search').value.trim().toLowerCase())) continue;
+    const terms = [title(c), ...(identity(c.subject)?.aliases || [])].join(' ');
+    if (!terms.toLowerCase().includes($('search').value.trim().toLowerCase())) continue;
     const b = action('', () => select(c.id), '');
     b.setAttribute('aria-current', String(c.id === selected));
     b.append(el('small', label(c.kind), c.kind), el('span', title(c)));
@@ -162,10 +176,10 @@ function proposal(c, r) {
 function sources(c, pane) {
   const soul = c.kind === 'soul';
   const base = '/' + c.id;
-  pane.append(el('h3', 'Evidence'), el('small', soul ?
+  pane.append(el('h3', 'Evidence'), el('small', scoped ? speaker(c) : soul ?
     'Self reports only. Suggestions never become an agent’s own words.' :
     'Direct reports from this subject. Person and relationship cards share this direction’s evidence.'));
-  for (const s of data.sources.filter(s => s.observer === c.observer && s.subject === c.subject)) {
+  for (const s of data.sources.filter(s => s.observer === c.observer && s.subject === c.subject && (!scoped || s.destination === c.id))) {
     const row = el('div', '', 'piece');
     const run = revision => change(base + '/interpret', {grant:s.grant_id, revision});
     const plan = data.pipeline;
@@ -181,14 +195,16 @@ function sources(c, pane) {
           ' for a ' + c.kind + ' proposal?\n\n' + s.evidence)) run(p.revision);
     }, '');
     model.disabled = !data.profile;
-    row.append(el('small', 'Record · ' + s.id), el('p', s.evidence),
-      group(action('Run example rules', () => route(null)), tiers, model,
+    if (scoped) model.hidden = true;
+    row.append(el('small', scoped ? 'Experienced ' + s.experienced : 'Record · ' + s.id), el('p', s.evidence),
+      group(...(scoped ? [] : [action('Run example rules', () => route(null)), model]), tiers,
         action('Withdraw', () => {
           if (confirm('Remove this source and hide dependent readings and edits across this perspective? The retained record stays.'))
             change(base + '/withdraw/' + s.grant_id);
         })));
     pane.append(row);
   }
+  if (scoped) return;
   const details = el('details');
   details.append(el('summary', 'Assign a retained observation'));
   const available = data.sources.filter(s => !s.grant_id && s.origin === (soul ? 'self' : 'user'));
@@ -214,8 +230,9 @@ function factGroup(c, field, item) {
   for (const f of item.facts) {
     const r = reading(f.reading);
     const line = el('div', '', 'support');
+    line.id = 'support-' + f.id;
     line.append(el('small', period(f) + ' · recorded ' + f.recorded.slice(0, 10) + ' · ' + label(f.author)));
-    if (r) line.append(el('small', 'Source #' + r.id + ' · original proposal: ' + r.basis + ' · ' + evidence(r.grant_id)));
+    if (r) line.append(el('small', (f.experienced ? 'Experienced ' + f.experienced + ' · ' : '') + 'Source #' + r.id + ' · original proposal: ' + r.basis + ' · ' + evidence(r.grant_id)));
     line.append(group(action('Edit', () => editor(c, field, null, f)), action('Clear', () => {
       if (confirm('Clear only this fact? Its edit history stays. Use an end date for a past fact.'))
         change('/' + c.id + '/edit', {field, fact:f.fact, value:null, previous:c.versions[field]});
@@ -228,6 +245,7 @@ function understanding(c, field, view) {
   const info = view.understanding;
   const box = el('div', '', 'understanding');
   box.append(el('strong', 'Understanding'), el('small', 'An interpretation, not a fact.'));
+  const lens = ['atmosphere', 'enduring'].includes(field);
   const facts = view.current.filter(g => !g.tentative);
   const path = '/' + c.id + '/understand';
   for (const draft of [info.approved, info.pending]) {
@@ -240,8 +258,8 @@ function understanding(c, field, view) {
     const links = el('ul');
     for (const ids of draft.citations) {
       const fact = facts.find(g => g.facts[0].id === ids[0]);
-      const a = el('a', fact.value);
-      a.href = '#fact-' + ids[0];
+      const a = el('a', (lens ? label(fact.field) + ' · ' + fact.experienced + ' · ' : '') + fact.value);
+      a.href = (lens ? '#support-' : '#fact-') + ids[0];
       const li = el('li');
       li.append(a);
       links.append(li);
@@ -258,7 +276,7 @@ function understanding(c, field, view) {
     const run = revision => change(path, {field, context:info.context, revision});
     const ask = action('Suggest understanding', () => {
       const model = plan.roles.interpreter;
-      const values = facts.map((g, i) => (i+1) + '. ' + g.value).join('\n');
+      const values = facts.map((g, i) => (i+1) + '. ' + (lens ? g.field + ' · ' + g.experienced + ' · ' : '') + g.value).join('\n');
       if (confirm('Send these invented ' + c.kind + ' facts for ' + label(field) + ' to ' +
           model.model + ' at ' + plan.origins[model.provider] +
           '? One interpreter call. Cloud fees may apply.\n\n' + values)) run(plan.revision);
@@ -266,7 +284,7 @@ function understanding(c, field, view) {
     ask.disabled = !!plan.blocked;
     if (plan.blocked) box.append(el('small', plan.blocked));
     const buttons = group(ask);
-    if (c.kind === 'soul' && field === 'identity' && facts.length === 2 &&
+    if (lens || c.kind === 'soul' && field === 'identity' && facts.length === 2 &&
         ['A lighthouse keeper', 'Chart maker'].every(v => facts.some(g => g.value === v)))
       buttons.append(action('Try offline synthesis', () => run(null)));
     box.append(buttons);
@@ -276,7 +294,7 @@ function understanding(c, field, view) {
 function timeline(c, field, view) {
   const row = el('section', '', 'piece timeline');
   const header = el('div', '', 'bar');
-  header.append(el('strong', label(field)), action('+ Add fact', () => editor(c, field)));
+  header.append(el('strong', label(field)), scoped ? action('+ Memory', () => memory(c, field)) : action('+ Add fact', () => editor(c, field)));
   row.append(header, el('p', view.summary, 'preview'));
   if (view.understanding) row.append(understanding(c, field, view));
   else if (view.current.length >= 2) row.append(el('small',
@@ -307,9 +325,13 @@ function render() {
   pane.append(el('p', label(c.kind) + ' card', 'eyebrow ' + c.kind), el('h2', title(c)),
     el('p', {soul:'Identity, experience and aspirations',person:'What the observer understands about the subject',
       relationship:'How the observer sees their connection'}[c.kind], 'hint'));
+  if (scoped) {
+    pane.append(group(action('Edit identity', () => editIdentity(identity(c.subject)))));
+    if (c.lenses) relationship(c, pane);
+  }
   for (const r of data.runs.filter(r => r.card === c.id && ['pending', 'human'].includes(r.state))) pane.append(proposal(c, r));
   const heading = el('div', '', 'bar');
-  heading.append(el('strong', 'Facts · ' + data.today + ' UTC'), action('+ Add field', () => editor(c)));
+  heading.append(el('strong', 'Facts · ' + data.today + ' UTC'), scoped ? action('+ Add memory', () => memory(c)) : action('+ Add field', () => editor(c)));
   pane.append(heading);
   for (const field of data.fields[c.kind]) {
     if (c.timeline[field]) pane.append(timeline(c, field, c.timeline[field]));
@@ -371,6 +393,116 @@ $('newForm').onsubmit = event => {
 for (const b of document.querySelectorAll('.cancel')) b.onclick = () => b.closest('dialog').close();
 $('filter').onchange = $('search').oninput = () => { if (data) list(); };
 $('reload').onclick = () => { notice(''); refresh(true); };
-notice('');
-refresh();
-setInterval(() => { if (!document.hidden) refresh(); }, 4000);
+function speaker(c) {
+  return {soul:'Agent’s own self-report', person:'What the person told this agent',
+    relationship:'How the agent describes its own experience with this person'}[c.kind];
+}
+function memory(c, field) {
+  $('memoryTitle').textContent = 'New memory · ' + title(c);
+  $('speaker').textContent = speaker(c);
+  $('dimension').replaceChildren(...data.fields[c.kind].map(k => new Option(label(k), k)));
+  if (field) $('dimension').value = field;
+  $('experienced').value = $('experienced').max = data.today;
+  $('report').value = '';
+  $('memoryForm').onsubmit = event => {
+    event.preventDefault();
+    $('memoryDialog').close();
+    change('/' + c.id + '/memory', {synthetic:true, field:$('dimension').value,
+      experienced:$('experienced').value, text:$('report').value});
+  };
+  $('memoryDialog').showModal();
+}
+function editIdentity(person) {
+  $('identityTitle').textContent = person ? 'Edit identity' : 'Add a person · ' + data.agent;
+  $('localId').disabled = !!person;
+  $('localId').value = person?.subject || '';
+  $('display').value = person?.label || '';
+  $('aliases').value = person?.aliases.join(', ') || '';
+  $('identityForm').onsubmit = event => {
+    event.preventDefault();
+    $('identityDialog').close();
+    change('/identities', {subject:$('localId').value, label:$('display').value,
+      aliases:$('aliases').value.split(',').map(v => v.trim()).filter(Boolean),
+      previous:person?.version || 0}, !person);
+  };
+  $('identityDialog').showModal();
+}
+function relationship(c, pane) {
+  for (const [key, name, hint] of [
+    ['enduring', 'Enduring bond', 'Older memories · at least two different days'],
+    ['atmosphere', 'Current atmosphere', 'Today and the previous 13 days · UTC']
+  ]) {
+    const v = c.lenses[key];
+    const section = el('section', '', 'piece lens');
+    section.append(el('h3', name), el('small', hint));
+    if (v.blocked) section.append(el('p', 'Resolve disputed memories before interpreting this period.', 'warning'));
+    else {
+      section.append(el('p', v.current.length ? v.summary : 'No eligible memories in this period.', 'preview'));
+      if (v.understanding) {
+        section.append(el('small', v.current.length + ' selected from ' + v.available +
+          ' eligible reports · offline synthesis recognizes the documented example only.'));
+        section.append(understanding(c, key, v));
+      } else section.append(el('small', 'Needs two distinct approved experiences.'));
+    }
+    pane.append(section);
+  }
+  const controls = el('details');
+  controls.append(el('summary', 'Private reply context'));
+  const focus = el('select');
+  focus.setAttribute('aria-label', 'Reply focus');
+  focus.append(new Option('No extra dimension', ''),
+    ...data.fields.relationship.map(k => new Option(label(k), k)));
+  const expires = identity(c.subject).expires;
+  controls.append(el('small', 'Approved interpretations, boundaries and optional focus only. ' +
+    (expires ? 'Last grant expires ' + date(expires) : 'No grant issued.')), focus);
+  async function manage(mode) {
+    const preview = mode === 'preview';
+    if (!preview && !confirm((mode === 'issue' ? 'Issue a one-hour private reader and replace any existing token' :
+      'Revoke the current reader') + ' for ' + title(c) + '?')) return;
+    try {
+      const result = preview ? await api('/preview', {subject:c.subject, purpose:'private_reply', focus:focus.value || null})
+        : await api('/' + c.id + '/access', {action:mode});
+      if (!preview) await refresh(true);
+      if (mode === 'revoke') return notice('Reader revoked.');
+      $('replyTitle').textContent = preview ? 'Private reply · ' + title(c) : 'One-time display · keep private';
+      $('payload').textContent = preview ? JSON.stringify(result, null, 2) : result.token;
+      $('reply').showModal();
+    } catch (err) { notice(err.message); }
+  }
+  controls.append(group(action('Preview context', () => manage('preview')),
+    action('Issue reader', () => manage('issue')), action('Revoke reader', () => manage('revoke'))));
+  pane.append(controls);
+}
+$('reply').onclose = () => { $('payload').textContent = ''; };
+async function start() {
+  notice('');
+  if (scoped) {
+    document.title = 'Observatory · Agent spaces';
+    document.querySelector('h1').textContent = 'Agent spaces';
+    $('switcher').hidden = false;
+    $('demo').hidden = true;
+    $('add').textContent = '+ Add person';
+    $('add').onclick = () => editIdentity();
+    $('configure').disabled = $('add').disabled = true;
+    document.querySelector('.layout').hidden = true;
+    $('newSpace').onclick = () => $('spaceDialog').showModal();
+    $('spaceForm').onsubmit = async event => {
+      event.preventDefault();
+      $('spaceDialog').close();
+      try {
+        const row = await request(directory, {agent:$('agent').value});
+        location.assign('/spaces?id=' + row.id);
+      } catch (err) { notice(err.message); }
+    };
+    const rows = await request(directory);
+    $('space').replaceChildren(new Option('Choose a space', ''), ...rows.map(r => new Option(r.agent, r.id)));
+    $('space').onchange = () => location.assign('/spaces?id=' + $('space').value);
+    if (!rows.some(r => r.id === sid)) return notice('Choose a space or create one for an invented agent.');
+    $('space').value = sid;
+    document.querySelector('.layout').hidden = false;
+  }
+  await refresh(true);
+  if (scoped && data) $('configure').disabled = $('add').disabled = false;
+  setInterval(() => { if (!document.hidden) refresh(); }, 4000);
+}
+start().catch(err => notice(err.message));

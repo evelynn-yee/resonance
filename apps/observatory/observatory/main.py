@@ -3,7 +3,7 @@ import base64
 import secrets
 import logging
 from . import operator_api as ops
-from . import card_api
+from . import card_api, spaces
 import os
 import sqlite3
 from contextlib import asynccontextmanager
@@ -45,6 +45,7 @@ def create_app(config: Path | None = None, data: Path | None = None):
     async def lifespan(app):
         try:
             store.start()
+            spaces.recover(store)
         except ValidationError:
             raise RuntimeError("Invalid settings.json; fix instance_name before restarting") from None
         except OSError:
@@ -71,7 +72,9 @@ def create_app(config: Path | None = None, data: Path | None = None):
             is_owner=secrets.compare_digest(provided,auth)
             is_client=(ingest and path=='/api/v1/intake' and request.method=='POST'
                        and secrets.compare_digest(provided,('Bearer '+ingest).encode()))
-            if not (is_owner or is_client):
+            # The context handler validates its own pair-specific bearer, never owner/ingest auth.
+            reader = path == '/api/v1/context' and request.method == 'POST'
+            if not (is_owner or is_client or reader):
                 return JSONResponse({'detail':'Owner login required'},401,
                                     headers={'WWW-Authenticate':'Basic realm="Observatory"'})
         response=await call_next(request)

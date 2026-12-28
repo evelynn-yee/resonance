@@ -14,7 +14,8 @@ FIELDS = {
              "desires", "curiosities", "aspirations", "convictions", "uncertainties", "history"],
     "person": ["preferred_name", "aliases", "interests", "preferences", "values", "context",
                "observations", "uncertainties"],
-    "relationship": ["role", "interaction", "boundaries", "shared_history", "changes", "uncertainties"],
+    "relationship": ["affection", "trust", "comfort", "admiration", "playfulness", "mutual_influence",
+                     "tension", "boundaries", "shared_history", "role", "interaction", "changes", "uncertainties"],
 }
 Text = Annotated[str, Field(min_length=1, max_length=800, pattern=r"^[^\x00-\x1f\x7f]+$")]
 Kind = Literal["soul", "person", "relationship"]
@@ -66,15 +67,16 @@ def bind(db, key, job):
 
 def sources(db):
     return [dict(r) for r in db.execute(
-        "SELECT j.id,j.origin,r.evidence,s.observer,s.subject,s.grant_id "
+        "SELECT j.id,j.origin,r.evidence,s.* "
         + _RECORDS + "LEFT JOIN card_sources s ON s.job_id=j.id " + _CONDITIONS
         + " ORDER BY r.seq DESC")]
 
 
 def source(db, c, grant):
     row = db.execute("SELECT r.evidence " + _ELIGIBLE + """
-        AND j.id IN (SELECT job_id FROM card_sources WHERE observer=? AND subject=? AND grant_id=?)
-        """, (c["observer"], c["subject"], grant)).fetchone()
+        AND j.id IN (SELECT job_id FROM card_sources WHERE observer=? AND subject=? AND grant_id=?
+                     AND (destination IS NULL OR destination=?))
+        """, (c["observer"], c["subject"], grant, c["id"])).fetchone()
     if not row:
         raise Reject(409, "Source is no longer available for this perspective.")
     return row[0]
@@ -120,7 +122,9 @@ def edit(db, key, item, *, agent=None):
     reading = last["reading"] if last else None
     if item.proposal is not None:
         row = pending(db, key, item.proposal)
-        if row["field"] != item.field or not item.value or (latest and latest["created"] > row["started"]):
+        # Independent owner quotes still require the field version the reviewer just saw.
+        stale = row["model"] != "owner quote" and latest and latest["created"] > row["started"]
+        if row["field"] != item.field or not item.value or stale:
             raise Reject(409, "Mismatched or outdated suggestion. Dismiss and run again.")
         reading = item.proposal
         state = "accepted" if item.value == row["value"] else "revised"

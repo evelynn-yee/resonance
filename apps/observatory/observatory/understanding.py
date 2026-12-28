@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from . import card_models, library, llama
+from . import card_models, library, llama, relationship
 from .policy import Identifier, Strict, _unique
 from .processor import Reject, now
 
@@ -54,17 +54,26 @@ def attach(db, data):
     latest = {(card, field): head for card, field, head in
               db.execute("SELECT card,field,max(id) FROM changes GROUP BY card,field")}
     grants = {r["id"]: r["grant_id"] for r in data["runs"]}
+    runs = {r["id"]: r for r in data["runs"]}
+    sources = {r["grant_id"]: r for r in data["sources"]}
+    local = db.execute("SELECT 1 FROM steward").fetchone()
+    ledger = relationship.revisions(db, data["today"]) if local else {}
     for card in data["cards"]:
-        for field, view in card["timeline"].items():
+        if local and card["kind"] == "relationship":
+            relationship.attach(card, data["today"], runs, sources, ledger)
+        for field, view in (card["timeline"] | card.get("lenses", {})).items():
             groups = inputs(view)
-            if not 2 <= len(groups) <= 8 or view["disputed"] or not independent(groups, grants):
-                continue
-            # The raw high-water mark prevents reactivation after a newer edit
-            # disappears. Bucket membership also catches UTC date transitions.
             key = card["id"], field
-            ids = {bucket: [[f["id"] for f in g["facts"]] for g in view[bucket]]
-                   for bucket in ("current", "upcoming", "past")}
-            context = hashlib.sha256(json.dumps([key, latest[key], ids]).encode()).hexdigest()
+            if field in relationship.LENSES:
+                context = view.pop("fingerprint", None)
+                if not context:
+                    continue
+            else:
+                if not 2 <= len(groups) <= 8 or view["disputed"] or not independent(groups, grants):
+                    continue
+                ids = {bucket: [[f["id"] for f in g["facts"]] for g in view[bucket]]
+                       for bucket in ("current", "upcoming", "past")}
+                context = hashlib.sha256(json.dumps([key, latest[key], ids]).encode()).hexdigest()
             info = view["understanding"] = dict(context=context, approved=None, pending=None)
             for row in db.execute("""SELECT id,state,model,hypothesis,reason,citations,created,reviewed
                   FROM understandings WHERE card=? AND field=? AND context=?
@@ -76,7 +85,7 @@ def attach(db, data):
 def scope(db, key, field):
     data = attach(db, library.snapshot(db))
     card = next((c for c in data["cards"] if c["id"] == key), None)
-    view = card and card["timeline"].get(field)
+    view = card and (card["timeline"] | card.get("lenses", {})).get(field)
     if not view or not view.get("understanding"):
         raise Reject(409, "No eligible fact set. Refresh and check the field.")
     return card["kind"], view["understanding"], inputs(view), {r["id"]: r["grant_id"] for r in data["runs"]}
@@ -84,17 +93,31 @@ def scope(db, key, field):
 
 def suggest(role, kind, field, groups, grants):
     facts = [g["value"] for g in groups]
+    lens = field in relationship.LENSES
     if not role:
+        if lens:
+            pair, text, reason = relationship.EXAMPLES[field]
+            if set(facts) == pair:
+                return Draft(decision="suggest", hypothesis=text, reason=reason, citations=[1, 2])
+            return None
         if (kind, field) == ("soul", "identity") and set(facts) == {"A lighthouse keeper", "Chart maker"}:
             return Draft(decision="suggest", hypothesis="Navigation may connect these two roles.",
                          reason="Lighthouses and charts both help people find their way.", citations=[1, 2])
         return None
     payload = dict(kind=kind, field=field, facts=[dict(number=i, value=v) for i, v in enumerate(facts, 1)])
+    prompt = PROMPT
+    if lens:
+        prompt = PROMPT.replace("within this field", "across these first-person experiences") + (
+            " The observer is speaking about their own feelings. Never infer the other person's feelings. "
+            "Preserve mixed feelings and boundaries. No affection scores or behavioral commands. "
+            + relationship.PROMPTS[field])
+        for entry, group in zip(payload["facts"], groups):
+            entry.update(dimension=group["field"], experienced=group["experienced"])
     schema = Draft.model_json_schema()
     for name in ("hypothesis", "reason"):
         schema["properties"][name] = {"type": "string", "minLength": 1, "maxLength": 800}
     schema["properties"]["citations"]["items"] = {"type": "integer", "enum": list(range(1, len(facts)+1))}
-    raw = card_models.generate(role, PROMPT, payload, schema)
+    raw = card_models.generate(role, prompt, payload, schema)
     result = Draft.model_validate(json.loads(raw, object_pairs_hook=_unique))
     refs = result.citations
     if result.decision == "skip":
@@ -102,6 +125,7 @@ def suggest(role, kind, field, groups, grants):
             raise ValueError()
         return None
     if (len(set(refs)) != len(refs) or len(refs) < 2 or not all(1 <= i <= len(facts) for i in refs)
+            or (field == "enduring" and len({groups[i-1]["experienced"] for i in refs}) < 2)
             or not independent([groups[i-1] for i in refs], grants)
             or result.hypothesis.strip().casefold() in ("", "none") or not result.reason.strip()):
         raise ValueError()
