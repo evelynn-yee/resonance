@@ -38,7 +38,7 @@ Stop the old service and take a cold backup before testing on copies.
    ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
    The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
    Never post the file or the full rendered Compose config.
-4. Follow Start below. This development branch migrates schemas 1–7 to 8 on first boot. Existing
+4. Follow Start below. This development branch migrates schemas 1–8 to 9 on first boot. Existing
    settings, diagnostic IDs and jobs should survive. Check these before use.
    Running old code on the migrated database is not a rollback.
 
@@ -48,7 +48,7 @@ Keep the newer data intact. The old release cannot see changes made after backup
 
 ## Card library · unreleased development version
 
-**Synthetic sandbox only.** Starting this code migrates the database to schema 8.
+**Synthetic sandbox only.** Starting this code migrates the database to schema 9.
 Use empty directories or stopped test copies, never operational mounts. To try it
 from this directory after development setup, in a fresh shell:
 
@@ -119,6 +119,35 @@ or changing the second fact. Add a future start date for a plan, or check
   separate. Withdrawal removes dependent facts from the next view and
   preview, but cannot retract independent entries or erase storage.
 
+### Understanding · a hypothesis, not another fact
+
+Try it offline: create a Soul card, add **A lighthouse keeper** to Identity,
+then **+ Add fact** → **Chart maker** in that same field. Select **Try
+offline synthesis**. This exact pair has a scripted navigation example.
+Follow the links to check both facts. Approve or dismiss the draft. End
+either fact in the past and the interpretation disappears on refresh.
+Upgrading adds empty storage, not interpretations.
+
+For other examples, configure Card models below. **Suggest understanding**
+asks the Tier 2 interpreter directly, once, after confirmation. It receives
+only the type, field and numbered current wording shown, plus fixed instructions
+and schema. No automatic calls, router, dates, other fields, raw evidence, IDs,
+previous interpretations or history. Wording itself can contain identifying
+details: synthetic inputs only. Both configured providers must be available.
+
+- Requires 2–8 distinct, non-tentative current groups in one field, at least
+  two sources and no active dispute. Manual entries count separately; these
+  checks cannot establish independence or recognize every paraphrase.
+- The interpreter can abstain. It must cite at least two different groups
+  with separate support. Check the meaning and exceptions yourself: valid
+  references do not prove the conclusion.
+- Approval replaces the prior understanding, never the facts or their
+  preview. Dismissing a new draft keeps the approved interpretation. Retire
+  it to stop displaying it. Neither draft nor approval feeds future prompts.
+- Revisions, changes to visible support or crossing a validity boundary in
+  this field hide stale results, including drafts. Request a new review if
+  needed. Hiding is not erasure: old rows and backups can retain text.
+
 ### Two-tier card review
 
 Open **Card library → Card models**. Set each provider and model ID independently.
@@ -169,7 +198,7 @@ From `apps/observatory` with the development environment installed:
 This scripted example creates temporary settings and a temporary database,
 prints three views of the same relationship and removes the temporary files.
 It doesn't use configured mounts, a model or a network. In contrast, **starting
-the application** on this branch upgrades its database to schema 8. Use clean
+the application** on this branch upgrades its database to schema 9. Use clean
 test directories or a stopped copy, not an operational installation.
 
 The trusted fixture binds a retained observation to one observer and one
@@ -315,7 +344,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, this branch for 8):
+copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, this branch for 9):
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify

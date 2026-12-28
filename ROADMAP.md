@@ -4,7 +4,8 @@
 
 - Observatory: local review queue, preset cases and optional model scoring.
   Development cards support per-fact dates, exact-match consolidation,
-  manual disputes and current summaries.
+  manual disputes, current summaries and optional owner-reviewed
+  Tier 2 interpretations with fact citations.
 - Distillery: interpretation, counterexample review and manual dataset export.
 - Forge: controller/worker CPU rehearsal, bundle import and separate GGUF recovery.
 - The upstream change feed is simulated. There is no automatic pipeline.

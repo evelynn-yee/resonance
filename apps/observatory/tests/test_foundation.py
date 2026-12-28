@@ -86,7 +86,7 @@ class Foundation(unittest.TestCase):
         self.assertTrue(self.settings.is_file() and self.db.is_file())
         with sqlite3.connect(self.db) as db:
             self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 8)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 9)
         db.close()
 
     def test_process_recreation(self):

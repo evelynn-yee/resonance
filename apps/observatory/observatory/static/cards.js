@@ -51,7 +51,7 @@ async function refresh(force = false) {
   }
 }
 async function change(path, body = {}, open = false) {
-  notice(path.endsWith('/interpret') || path.endsWith('/route') ? 'Reading evidence…' : 'Saving…');
+  notice(path.endsWith('/understand') ? 'Looking for a shared theme…' : path.endsWith('/interpret') || path.endsWith('/route') ? 'Reading evidence…' : 'Saving…');
   try {
     const result = await api(path, body);
     if (open) {
@@ -209,6 +209,7 @@ function period(f) {
 }
 function factGroup(c, field, item) {
   const block = el('div', '', 'fact');
+  block.id = 'fact-' + item.facts[0].id;
   block.append(el('strong', item.value));
   for (const f of item.facts) {
     const r = reading(f.reading);
@@ -223,11 +224,63 @@ function factGroup(c, field, item) {
   }
   return block;
 }
+function understanding(c, field, view) {
+  const info = view.understanding;
+  const box = el('div', '', 'understanding');
+  box.append(el('strong', 'Understanding'), el('small', 'An interpretation, not a fact.'));
+  const facts = view.current.filter(g => !g.tentative);
+  const path = '/' + c.id + '/understand';
+  for (const draft of [info.approved, info.pending]) {
+    if (!draft) continue;
+    const pending = draft.state === 'pending';
+    const panel = el('div', '', draft.state);
+    panel.append(el('small', (pending ? 'For review' : 'Approved') + ' · ' + draft.model +
+      ' · ' + date(draft.reviewed || draft.created)), el('p', draft.hypothesis),
+      el('small', 'Why: ' + draft.reason));
+    const links = el('ul');
+    for (const ids of draft.citations) {
+      const fact = facts.find(g => g.facts[0].id === ids[0]);
+      const a = el('a', fact.value);
+      a.href = '#fact-' + ids[0];
+      const li = el('li');
+      li.append(a);
+      links.append(li);
+    }
+    const review = action => change(path + '/' + draft.id, {action});
+    panel.append(links, pending ? group(
+      action(info.approved ? 'Replace understanding' : 'Approve understanding', () => review('approve'), ''),
+      action('Dismiss draft', () => review('dismiss'))) :
+      group(action('Retire understanding', () => review('retire'))));
+    box.append(panel);
+  }
+  if (!info.pending) {
+    const plan = data.pipeline;
+    const run = revision => change(path, {field, context:info.context, revision});
+    const ask = action('Suggest understanding', () => {
+      const model = plan.roles.interpreter;
+      const values = facts.map((g, i) => (i+1) + '. ' + g.value).join('\n');
+      if (confirm('Send these invented ' + c.kind + ' facts for ' + label(field) + ' to ' +
+          model.model + ' at ' + plan.origins[model.provider] +
+          '? One interpreter call. Cloud fees may apply.\n\n' + values)) run(plan.revision);
+    });
+    ask.disabled = !!plan.blocked;
+    if (plan.blocked) box.append(el('small', plan.blocked));
+    const buttons = group(ask);
+    if (c.kind === 'soul' && field === 'identity' && facts.length === 2 &&
+        ['A lighthouse keeper', 'Chart maker'].every(v => facts.some(g => g.value === v)))
+      buttons.append(action('Try offline synthesis', () => run(null)));
+    box.append(buttons);
+  }
+  return box;
+}
 function timeline(c, field, view) {
   const row = el('section', '', 'piece timeline');
   const header = el('div', '', 'bar');
   header.append(el('strong', label(field)), action('+ Add fact', () => editor(c, field)));
   row.append(header, el('p', view.summary, 'preview'));
+  if (view.understanding) row.append(understanding(c, field, view));
+  else if (view.current.length >= 2) row.append(el('small',
+    'Understanding needs 2–8 distinct non-tentative facts, separate sources and no open disputes.'));
   if (view.conflict) row.append(el('p', 'Competing names. Review dates or mark the disputed entry.', 'warning'));
   for (const item of view.current) row.append(factGroup(c, field, item));
   for (const state of ['disputed', 'upcoming', 'past']) {

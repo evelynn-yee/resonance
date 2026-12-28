@@ -6,7 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
-from . import card_models, interpret, library
+from . import card_models, interpret, library, understanding
 from .operator_api import checked
 from .policy import Candidate, Sample
 from .processor import Reject, Verified, now
@@ -31,7 +31,7 @@ def install(app, processor, guard):
     def index():
         with store.connection() as db:
             db.execute("BEGIN")
-            data = library.snapshot(db)
+            data = understanding.attach(db, library.snapshot(db))
             data["pipeline"] = card_models.settings(db)
             active, paused = db.execute("SELECT active,paused FROM runtime").fetchone()
             data.update(profile=None, blocked=paused or "Activate a JSON Schema profile on the dashboard.")
@@ -53,6 +53,15 @@ def install(app, processor, guard):
     def change(key: int, item: library.Edit):
         with writing() as db:
             library.edit(db, key, item)
+
+    @router.post("/{key}/understand")
+    def understand(key: int, item: understanding.Request):
+        return understanding.run(store, key, item)
+
+    @router.post("/{key}/understand/{uid}")
+    def review(key: int, uid: int, item: understanding.Review):
+        with writing() as db:
+            understanding.review(db, key, uid, item)
 
     @router.post("/{key}/bind/{job}")
     def bind(key: int, job: str):

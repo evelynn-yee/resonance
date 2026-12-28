@@ -54,3 +54,9 @@ dialog::backdrop{background:#040b18ce}
 #editor{max-height:70vh;overflow:auto}
 @media(max-width:520px){.period{grid-template-columns:1fr}}
 #editor label{margin:0}
+.understanding{margin:14px 0;padding:14px;border-radius:10px;background:#192441;overflow-wrap:anywhere}
+.understanding>strong,.understanding a{color:#c7cbff}
+.understanding .actions{flex-wrap:wrap;margin-top:10px}
+.understanding .approved,.understanding .pending{margin-top:12px;border-top:1px solid #384c69;padding-top:10px}
+.understanding ul{padding-left:20px;font-size:14px}
+.fact:target{border-color:var(--mint);background:#102c36}

@@ -99,3 +99,12 @@ TIMELINE_SCHEMA = (
     "UPDATE changes SET recorded=created",
     "CREATE INDEX fact_history ON changes(card,field,fact,id)",
 )
+
+UNDERSTANDING_SCHEMA = (
+    """CREATE TABLE understandings (
+        id INTEGER PRIMARY KEY, card INTEGER NOT NULL REFERENCES library, field TEXT NOT NULL,
+        context TEXT NOT NULL, model TEXT NOT NULL, created TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('pending','approved','dismissed','retired')),
+        hypothesis TEXT NOT NULL, reason TEXT NOT NULL, citations TEXT NOT NULL, reviewed TEXT)""",
+    "CREATE INDEX understanding_field ON understandings(card,field,context,state)",
+)

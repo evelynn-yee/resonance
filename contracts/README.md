@@ -86,3 +86,30 @@ Clear with value:null. Omitted date/dispute keys preserve the prior metadata
 on edit; null removes a date boundary. Dates are inclusive YYYY-MM-DD.
 Legacy requests without a fact key can revise a single fact, never choose
 among several. Stale or unavailable targets return 409. Reload before retry.
+
+## Observatory field understanding · schema 9 (development)
+
+Owner-only. GET `/api/v1/cards` adds optional `timeline[field].understanding`
+with opaque `context`, nullable `pending` and nullable `approved`. A visible
+draft/approval includes id, model, state, creation/review times, hypothesis,
+reason and citations: one array of supporting change IDs per cited current
+group. Join to `current[].facts[].id` and follow readings to source grants.
+These are hypotheses, never inputs to retention, scoring or another synthesis.
+
+POST under `/api/v1/cards/{key}` with the usual owner action header:
+
+- `/understand`: {field, context, revision}. Use pipeline.revision for one
+  interpreter request, null for the fixed offline fixture only. Returns
+  {state: "pending", id} or {state: "skipped"}. No client-provided facts.
+- `/understand/{id}`: {action: "approve" | "dismiss" | "retire"}. Only an
+  active pending draft may be approved or dismissed. Approval supersedes
+  the previous approval. Retirement applies only to the current approval.
+
+Model input is {kind, field, facts: [{number, value}]} using 1-based local
+numbers for 2–8 distinct non-tentative current groups, no active disputes.
+Closed response: {decision, hypothesis, reason, citations}. "suggest" needs
+two or more unique in-range integers with at least two sources across them;
+"skip" requires "none" and an empty list. Invalid output/provider failure
+returns 502 without saving. Busy, stale or ineligible requests return 409.
+Model revision and field snapshot are checked across inference. Review and
+read revalidate the field. Old interpretations remain stored but hidden.
