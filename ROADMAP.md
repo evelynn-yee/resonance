@@ -6,8 +6,8 @@
   Development cards support per-fact dates, exact-match consolidation,
   manual disputes, current summaries and optional owner-reviewed
   Tier 2 interpretations with fact citations. Agent spaces isolate synthetic
-  memories, identities and cards, with separate enduring and recent
-  relationship views and an expiring private-reply reader.
+  memories, identities and cards, with a review queue, enduring and recent
+  relationship views, developmental history, marked turning points and an expiring private-reply reader.
 - Distillery: interpretation, counterexample review and manual dataset export.
 - Forge: controller/worker CPU rehearsal, bundle import and separate GGUF recovery.
 - The upstream change feed is simulated. There is no automatic pipeline.

@@ -38,7 +38,7 @@ Stop the old service and take a cold backup before testing on copies.
    ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
    The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
    Never post the file or the full rendered Compose config.
-4. Follow Start below. This development branch migrates schemas 1–9 to 10 on first boot. Existing
+4. Follow Start below. This development branch migrates schemas 1–10 to 11 on first boot. Existing
    settings, diagnostic IDs and jobs should survive. Check these before use.
    Running old code on the migrated database is not a rollback.
 
@@ -48,7 +48,7 @@ Keep the newer data intact. The old release cannot see changes made after backup
 
 ## Card library · unreleased development version
 
-**Synthetic sandbox only.** Starting this code migrates the database to schema 10.
+**Synthetic sandbox only.** Starting this code migrates the database to schema 11.
 Use empty directories or stopped test copies, never operational mounts. To try it
 from this directory after development setup, in a fresh shell:
 
@@ -140,13 +140,37 @@ interpreter gets dimension and experience date for each selected report.
 It can abstain. Review remains mandatory. No score or reciprocal feeling
 is assumed. A change can invalidate a review; no automatic re-generation.
 
+**Developmental history** combines current reports from both periods. The
+eight slots prioritize the endpoints, then marked moments, then gaps in
+time. Review the dated list. Changes need two independent days, including
+the first and last selected days. Try *I kept my sketches private.* then
+*I invited them to see a rough draft.* on separate days on a new card.
+
+**Possible turning point** is a separate review of the latest marked report.
+In its editor, mark *I felt profoundly relieved when they defended my work.*
+and try offline synthesis. One moment can matter without proving a pattern.
+A mark is a reviewer's choice, not a model finding. A dispute in either
+period blocks both cross-period views. Older marks remain in the timeline.
+An interpretation can be mistaken even with valid citations. Compare its
+reader-visible sentence to the dates and reports: check for both inflation
+and understatement, missing qualifications, and mistaken reciprocity.
+
+**Reflection queue** updates on refresh. Jump to reports, drafts, eligible
+personal fields (including Soul) and relationship views. Steps are optional;
+choose each call and review separately. A dismissed or retired draft stops
+being suggested for that snapshot; a skipped call leaves no record. Changed
+evidence can prompt a new review. Neither summaries nor generated replies
+become observations. Preview, then **Record next experience** opens a blank
+form for another invented report. Do not paste a model inference back as
+evidence. This is an owner-driven cycle, not background ingestion.
+
 **Private reply context** previews what a reader can see for this exact
 pair. An optional focus adds one relationship dimension. A reader can select
 any dimension of that relationship, not just the preview selection. **Issue
 reader** replaces any existing token. Treat it like a password: shown once,
 expires in one hour or at service restart; revoke it here sooner if needed.
-Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-10-development).
-No chat integration exists. The service cannot verify that a token holder
+Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-11-development).
+No live chat integration exists. The service cannot verify that a token holder
 really is in a private conversation or that invented observations are true.
 
 **Backup:** stop the service and copy both full mounts together, including
@@ -263,7 +287,7 @@ From `apps/observatory` with the development environment installed:
 This scripted example creates temporary settings and a temporary database,
 prints three views of the same relationship and removes the temporary files.
 It doesn't use configured mounts, a model or a network. In contrast, **starting
-the application** on this branch upgrades its database to schema 10. Use clean
+the application** on this branch upgrades its database to schema 11. Use clean
 test directories or a stopped copy, not an operational installation.
 
 The trusted fixture binds a retained observation to one observer and one
@@ -409,7 +433,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, this branch for 10):
+copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, original spaces for 10, this branch for 11):
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify
@@ -440,3 +464,19 @@ conservative UTF-8 estimate plus response allowance, not exact tokenization;
 reduce input or verify server capacity before increasing it. No auto-truncation.
 
 [Licensing](LICENSING.md) · Software: AGPL-3.0-only · Documentation: CC BY-SA 4.0
+
+
+### Optional paired conversation study
+
+The fixed [fictional scenarios](tests/relationships.json) use prewritten
+summaries, not private data or a live reader. From this app's directory
+with its environment active, a configured OpenClaw Gateway and explicit
+permission for the destination and any costs, run:
+
+    PYTHONPATH=. python tests/relationship_study.py --agent AGENT --route PROVIDER/MODEL --output ../../exports/dialogue.jsonl --send-synthetic
+
+Create the ignored exports directory first. Choose an unused output path.
+This makes 32 calls, two turns per case with and without context. Choose a
+configured local provider/model to test locally later. Never assume a local
+endpoint cannot forward requests. A provider/model mismatch stops the run.
+Score both turns together against the fixture key, with labels hidden.

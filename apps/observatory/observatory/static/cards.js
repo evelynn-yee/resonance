@@ -139,6 +139,8 @@ function editor(c, field, r, fact) {
     $('value').value = r?.value || fact?.value || '';
     $('since').value = fact?.valid_from || '';
     $('until').value = fact?.valid_until || '';
+    $('markRow').hidden = !c.lenses;
+    $('mark').checked = !!fact?.turning_point;
     $('disputed').checked = fact?.disputed || false;
     $('until').min = $('since').value;
   };
@@ -154,12 +156,13 @@ function editor(c, field, r, fact) {
     change('/' + c.id + '/edit', {field:key, value:$('value').value.trim(),
       fact:fact?.fact ?? null, valid_from:$('since').value || null,
       valid_until:$('until').value || null, disputed:$('disputed').checked,
-      previous:c.versions[key] || 0, proposal:r?.id});
+      turning_point:!!c.lenses && $('mark').checked, previous:c.versions[key] || 0, proposal:r?.id});
   };
   $('edit').showModal();
 }
 function proposal(c, r) {
   const row = el('div', '', 'proposal');
+  row.id = 'report-' + r.id;
   if (r.state === 'human') {
     row.append(el('strong', 'Human review #' + r.id), el('p', evidence(r.grant_id)),
       el('small', 'No proposed value. Review the source here; withdraw it if inappropriate.'),
@@ -231,6 +234,7 @@ function factGroup(c, field, item) {
     const r = reading(f.reading);
     const line = el('div', '', 'support');
     line.id = 'support-' + f.id;
+    if (f.turning_point) line.append(el('strong', 'Possible turning point'));
     line.append(el('small', period(f) + ' · recorded ' + f.recorded.slice(0, 10) + ' · ' + label(f.author)));
     if (r) line.append(el('small', (f.experienced ? 'Experienced ' + f.experienced + ' · ' : '') + 'Source #' + r.id + ' · original proposal: ' + r.basis + ' · ' + evidence(r.grant_id)));
     line.append(group(action('Edit', () => editor(c, field, null, f)), action('Clear', () => {
@@ -245,16 +249,19 @@ function understanding(c, field, view) {
   const info = view.understanding;
   const box = el('div', '', 'understanding');
   box.append(el('strong', 'Understanding'), el('small', 'An interpretation, not a fact.'));
-  const lens = ['atmosphere', 'enduring'].includes(field);
+  const lens = !!c.lenses?.[field];
   const facts = view.current.filter(g => !g.tentative);
   const path = '/' + c.id + '/understand';
   for (const draft of [info.approved, info.pending]) {
     if (!draft) continue;
     const pending = draft.state === 'pending';
     const panel = el('div', '', draft.state);
+    if (lens) panel.append(el('strong', pending ? 'Proposed reply context' : 'Visible to the reader'));
     panel.append(el('small', (pending ? 'For review' : 'Approved') + ' · ' + draft.model +
       ' · ' + date(draft.reviewed || draft.created)), el('p', draft.hypothesis),
       el('small', 'Why: ' + draft.reason));
+    if (lens && pending) panel.append(el('small',
+      'Check the sentence itself against the dates below. Is anything exaggerated, understated or reversed? The explanation stays private.'));
     const links = el('ul');
     for (const ids of draft.citations) {
       const fact = facts.find(g => g.facts[0].id === ids[0]);
@@ -276,7 +283,7 @@ function understanding(c, field, view) {
     const run = revision => change(path, {field, context:info.context, revision});
     const ask = action('Suggest understanding', () => {
       const model = plan.roles.interpreter;
-      const values = facts.map((g, i) => (i+1) + '. ' + (lens ? g.field + ' · ' + g.experienced + ' · ' : '') + g.value).join('\n');
+      const values = facts.map((g, i) => (i+1) + '. ' + (lens ? g.field + ' · ' + g.experienced + (g.turning_point ? ' · marked · ' : ' · ') : '') + g.value).join('\n');
       if (confirm('Send these invented ' + c.kind + ' facts for ' + label(field) + ' to ' +
           model.model + ' at ' + plan.origins[model.provider] +
           '? One interpreter call. Cloud fees may apply.\n\n' + values)) run(plan.revision);
@@ -293,6 +300,7 @@ function understanding(c, field, view) {
 }
 function timeline(c, field, view) {
   const row = el('section', '', 'piece timeline');
+  row.id = 'field-' + field;
   const header = el('div', '', 'bar');
   header.append(el('strong', label(field)), scoped ? action('+ Memory', () => memory(c, field)) : action('+ Add fact', () => editor(c, field)));
   row.append(header, el('p', view.summary, 'preview'));
@@ -311,7 +319,31 @@ function timeline(c, field, view) {
   }
   return row;
 }
+function inbox() {
+  if (!scoped) return;
+  $('inbox').hidden = false;
+  $('inbox').querySelector('summary').textContent = 'Reflection queue · ' + data.reflection.length;
+  const steps = $('steps');
+  steps.replaceChildren(el('small', 'Review experiences first. Reflections are optional and never become evidence.'));
+  const stages = {experience:'Review report', review:'Review draft', personal:'Reflect on field',
+    relationship:'Reflect on relationship'};
+  for (const task of data.reflection) {
+    const card = data.cards.find(c => c.id === task.card);
+    const where = task.reading ? 'report-' + task.reading :
+      (card.lenses?.[task.field] ? 'lens-' : 'field-') + task.field;
+    const text = stages[task.stage] + ' · ' + title(card) + ' · ' +
+      (task.reading ? '#' + task.reading : label(task.field));
+    steps.append(action(text, () => {
+      select(card.id);
+      const target = $(where);
+      target.tabIndex = -1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'center'});
+    }));
+  }
+}
 function render() {
+  inbox();
   list();
   monitor();
   const pane = $('card');
@@ -430,19 +462,35 @@ function editIdentity(person) {
 function relationship(c, pane) {
   for (const [key, name, hint] of [
     ['enduring', 'Enduring bond', 'Older memories · at least two different days'],
-    ['atmosphere', 'Current atmosphere', 'Today and the previous 13 days · UTC']
+    ['atmosphere', 'Current atmosphere', 'Today and the previous 13 days · UTC'],
+    ['development', 'Developmental history', 'Earlier and later experiences · look for changes and continuities'],
+    ['turning_point', 'Possible turning point', 'Latest marked moment · significance then, not a lasting verdict']
   ]) {
     const v = c.lenses[key];
     const section = el('section', '', 'piece lens');
+    section.id = 'lens-' + key;
     section.append(el('h3', name), el('small', hint));
     if (v.blocked) section.append(el('p', 'Resolve disputed memories before interpreting this period.', 'warning'));
     else {
       section.append(el('p', v.current.length ? v.summary : 'No eligible memories in this period.', 'preview'));
+      if (key === 'development' && v.current.length) {
+        const events = el('ol');
+        for (const g of v.current) {
+          const link = el('a', g.experienced + (g.turning_point ? ' · Marked' : '') + ' · ' + g.value);
+          link.href = '#support-' + g.facts[0].id;
+          const item = el('li');
+          item.append(link);
+          events.append(item);
+        }
+        section.append(events);
+      }
       if (v.understanding) {
         section.append(el('small', v.current.length + ' selected from ' + v.available +
           ' eligible reports · offline synthesis recognizes the documented example only.'));
         section.append(understanding(c, key, v));
-      } else section.append(el('small', 'Needs two distinct approved experiences.'));
+      } else section.append(el('small', key === 'turning_point' ?
+        'Mark an approved experience in its editor.' : key === 'atmosphere' ?
+        'Needs two distinct approved experiences.' : 'Needs distinct reports from at least two days.'));
     }
     pane.append(section);
   }
@@ -464,6 +512,11 @@ function relationship(c, pane) {
         : await api('/' + c.id + '/access', {action:mode});
       if (!preview) await refresh(true);
       if (mode === 'revoke') return notice('Reader revoked.');
+      $('nextExperience').hidden = !preview;
+      $('nextExperience').onclick = preview ? () => {
+        $('reply').close();
+        memory(c);
+      } : null;
       $('replyTitle').textContent = preview ? 'Private reply · ' + title(c) : 'One-time display · keep private';
       $('payload').textContent = preview ? JSON.stringify(result, null, 2) : result.token;
       $('reply').showModal();

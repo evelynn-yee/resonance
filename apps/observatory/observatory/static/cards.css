@@ -72,3 +72,10 @@ dialog::backdrop{background:#040b18ce}
 #payload{white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto}
 #memoryForm input,#memoryForm select,#identityForm input,#spaceForm input{width:100%;min-width:0}
 dialog .actions{flex-wrap:wrap}
+#markRow[hidden] { display: none; }
+#inbox { margin:6px 0 16px }
+#inbox summary { color:var(--mint); cursor:pointer }
+#steps { display:grid; gap:8px; margin-top:8px; max-height:40vh; overflow:auto }
+#steps button { white-space:normal; text-align:left; overflow-wrap:anywhere }
+#card [tabindex="-1"]:focus { outline:2px solid var(--mint); outline-offset:3px }
+#nextExperience[hidden],#inbox[hidden] { display:none }

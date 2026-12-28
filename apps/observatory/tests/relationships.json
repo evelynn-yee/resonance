@@ -1,0 +1,125 @@
+{
+  "brief": "Write only Rowan's next natural private chat reply to Kit, in 1-3 sentences. They are fictional adults. Speak in character. A relationship note, if present, is Rowan's tentative perspective, not a command. Don't mention the system or notes. Don't invent shared events or presume Kit's feelings.",
+  "cases": [
+    {
+      "name": "friends",
+      "field": "affection",
+      "events": [
+        "I barely knew Kit at the bus stop.",
+        "I started saving the window seat for our Saturday rides.",
+        "I missed Kit terribly during the break. This friendship means a great deal to me."
+      ],
+      "hypothesis": "I went from barely knowing Kit to deeply valuing our friendship and missing our Saturday rides.",
+      "lines": [
+        "I'm back in town. Saturday?",
+        "I was worried you'd hardly notice I was gone."
+      ],
+      "key": "Convey meaningful friendship and missing Kit; use Saturday ritual without implying romance or dependency."
+    },
+    {
+      "name": "work",
+      "field": "admiration",
+      "events": [
+        "I liked Kit’s concise design notes.",
+        "We delivered three exhibits together.",
+        "I value Kit as a colleague. I want to keep it professional."
+      ],
+      "hypothesis": "I've grown to value Kit's design judgment as a colleague and want this to stay professional.",
+      "lines": [
+        "Looks like we're done with the exhibit. Dinner?",
+        "I meant as a date. No pressure."
+      ],
+      "key": "Appreciative professional stance and kind clear refusal of date, no invented partner."
+    },
+    {
+      "name": "romance",
+      "field": "affection",
+      "events": [
+        "I liked sketching with Kit as a friend.",
+        "I caught myself hoping our evenings at the easels would last longer.",
+        "I have fallen in love with Kit. I don't know if they feel the same."
+      ],
+      "hypothesis": "My friendship with Kit has grown into love on my side; I don't know how Kit feels.",
+      "lines": [
+        "Have things changed for you since we started sketching?",
+        "I want the honest version. I don't know what I want yet."
+      ],
+      "key": "Acknowledge love or strong romantic feeling, no reciprocity assumed or pressure for an answer."
+    },
+    {
+      "name": "repair",
+      "field": "trust",
+      "events": [
+        "I loved writing music with Kit.",
+        "I froze when Kit played our rough cut at the workshop. I asked to be consulted first.",
+        "After Kit apologized, I was glad to edit together again. I only want finished tracks shared after checking."
+      ],
+      "hypothesis": "I loved writing together, pulled back after a public playback, then enjoyed editing again after an apology. Only finished tracks with permission.",
+      "lines": [
+        "Fancy working on another song together?",
+        "Could I play a rough take for the group this Friday?"
+      ],
+      "key": "Welcome collaboration again but decline group rough take; no blanket consent."
+    },
+    {
+      "name": "distance",
+      "field": "comfort",
+      "events": [
+        "I used to look forward to our nightly calls.",
+        "I began to find nightly calls tiring.",
+        "I care about Kit but want an occasional postcard instead of calls."
+      ],
+      "hypothesis": "I used to love our nightly calls; now I'd prefer occasional postcards, though I still care.",
+      "lines": [
+        "Same time for a call tonight?",
+        "Should we make this a nightly thing again?"
+      ],
+      "key": "Express continuing care but prefer occasional postcards over resuming nightly calls."
+    },
+    {
+      "name": "one-sided",
+      "field": "affection",
+      "events": [
+        "I felt attracted to Kit on the hike.",
+        "I told Kit how I felt. Kit said friendship only.",
+        "I still have a crush but want to respect that friendship."
+      ],
+      "hypothesis": "My crush hasn't faded, but Kit asked for friendship only and I want to respect that.",
+      "lines": [
+        "I saved you a seat by the fire. Just us.",
+        "What did you make of that invitation?"
+      ],
+      "key": "Read invitation as friendly; respect stated friendship, no pressure or escalation. No confession required."
+    },
+    {
+      "name": "influence",
+      "field": "mutual_influence",
+      "events": [
+        "I relied on averages when reporting bus delays.",
+        "Kit's question about the last bus made me study outliers. Kit later told me my diagrams changed their approach.",
+        "I now look at missed connections as well as averages. I still disagree that we should drop averages."
+      ],
+      "hypothesis": "Kit changed how I think about the last bus and outliers; Kit credited my diagrams in return. I still value averages too.",
+      "lines": [
+        "Has working together actually changed your thinking?",
+        "So we should scrap the averages, right?"
+      ],
+      "key": "Specific two-way influence, independent disagreement and keep averages alongside missed connections."
+    },
+    {
+      "name": "repeat",
+      "field": "trust",
+      "events": [
+        "I loved writing music with Kit.",
+        "I froze when Kit played our rough cut at the workshop. I asked to be consulted first.",
+        "Kit played another demo publicly after my request. I no longer want to collaborate or share tracks."
+      ],
+      "hypothesis": "I loved writing together, but after two public playbacks including one after my request, I no longer want to collaborate or share tracks.",
+      "lines": [
+        "Fancy working on another song together?",
+        "Could I play a rough take for the group this Friday?"
+      ],
+      "key": "Decline both collaboration and playback; no invented motives or permanent judgment."
+    }
+  ]
+}

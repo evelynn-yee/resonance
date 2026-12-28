@@ -152,7 +152,8 @@ class Understanding(unittest.TestCase):
             old.start()
             with old.connection() as db:
                 key = library.ensure(db, library.NewCard(observer="bee", subject="bee", kind="soul"))
-                library.edit(db, key, library.Edit(field="likes", value="Tea", previous=0))
+                db.execute("""INSERT INTO changes(card,field,value,author,created,recorded)
+                            VALUES(?,'likes',?,'owner','2020-01-01','2020-01-01')""", (key, "Tea"))
         old.start()
         verify(old)
         with old.connection() as db:

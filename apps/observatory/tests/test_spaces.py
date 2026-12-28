@@ -169,7 +169,7 @@ class Web(unittest.TestCase):
             self.post(self.rel + "/understand/" + str(draft["id"]), dict(action="approve"))
         token = self.post(self.rel + "/access", dict(action="issue"))["token"]
         result = self.bearer(token)
-        self.assertEqual(set(result["interpretations"]), set(relationship.LENSES))
+        self.assertEqual(set(result["interpretations"]), set(relationship.WINDOWS))
         self.assertEqual(result["reports"], [])
         self.assertNotIn("relieved", json.dumps(result))
         data = self.request(self.a)
@@ -233,7 +233,8 @@ class Local(unittest.TestCase):
             old.start()
             with old.connection() as db:
                 key = library.ensure(db, library.NewCard(observer="rook", subject="rook", kind="soul"))
-                library.edit(db, key, library.Edit(field="likes", previous=0, value="Legacy"))
+                db.execute("""INSERT INTO changes(card,field,value,author,created,recorded)
+                            VALUES(?,'likes',?,'owner','2020-01-01','2020-01-01')""", (key, "Legacy"))
         old.start()
         self.assertFalse(spaces.registry(old))
         local = spaces.lookup(old, spaces.create(old, "rook")["id"])
@@ -291,7 +292,7 @@ class Local(unittest.TestCase):
         self.assertNotIn("Old interpretation", json.dumps(self.card()))
 
     def test_withdrawing_later_counterexample_never_restores_old_approval(self):
-        for lens in relationship.LENSES:
+        for lens in relationship.WINDOWS:
             age = 40 if lens == "enduring" else 1
             for index, value in enumerate(relationship.EXAMPLES[lens][0]):
                 self.add(value, age + index)
@@ -349,3 +350,141 @@ class Local(unittest.TestCase):
         with patch.object(card_models, "generate", return_value=reply) as call:
             interpret.interpret(role, "relationship", "A", self_report=True)
             self.assertIn("first person is the observer", call.call_args.args[1])
+
+    def test_history_chronology_backfill_reverse_and_review(self):
+        self.add("I invited them to see a rough draft.", 1)
+        self.add("I kept my sketches private.", 88)
+        view = self.card()["lenses"]["development"]
+        self.assertEqual([g["experienced"] for g in view["current"]], [day(88), day(1)])
+        req = understanding.Request(field="development", context=view["understanding"]["context"], revision=None)
+        uid = understanding.run(self.store, self.key, req)["id"]
+        with self.store.connection() as db:
+            query = context.Query(**QUERY)
+            self.assertFalse(context.project(db, query)["interpretations"])
+            understanding.review(db, self.key, uid, understanding.Review(action="approve"))
+            result = context.project(db, query)["interpretations"]["development"]
+            self.assertEqual(result["citations"], [2, 1])
+            self.assertNotIn("reason", result)
+            db.execute("DELETE FROM card_sources WHERE grant_id=?", (library.sources(db)[0]["grant_id"],))
+            self.assertFalse(context.project(db, query)["interpretations"])
+        self.add("I kept my sketches private.", 0)
+        reverse = self.card()["lenses"]["development"]["understanding"]
+        self.assertIsNone(reverse["approved"])
+        skipped = understanding.run(self.store, self.key, req.model_copy(update={"context": reverse["context"]}))
+        self.assertEqual(skipped["state"], "skipped")
+
+    def test_turning_point_is_not_a_pattern(self):
+        text = next(iter(relationship.EXAMPLES["turning_point"][0]))
+        self.add(text, 30, turning_point=True)
+        lenses = self.card()["lenses"]
+        self.assertEqual([k for k,v in lenses.items() if "understanding" in v], ["turning_point"])
+        info = lenses["turning_point"]["understanding"]
+        req = understanding.Request(field="turning_point", context=info["context"], revision=None)
+        uid = understanding.run(self.store, self.key, req)["id"]
+        with self.store.connection() as db:
+            understanding.review(db, self.key, uid, understanding.Review(action="approve"))
+            query = context.Query(**QUERY)
+            self.assertEqual(context.project(db, query)["interpretations"]["turning_point"]["citations"], [1])
+            fact = library.snapshot(db)["cards"][2]["history"][0]
+            library.edit(db, self.key, library.Edit(field="trust", value=text, fact=fact["fact"],
+                                                    previous=fact["id"], turning_point=False))
+            self.assertFalse(context.project(db, query)["interpretations"])
+        with self.assertRaises(Reject):
+            understanding.run(self.store, self.key, req)
+
+    def test_history_sample_and_endpoint_citations(self):
+        for age in range(0, 100, 9):
+            self.add(f"Moment {age}", age, turning_point=age == 45)
+        v = self.card()["lenses"]["development"]
+        self.assertEqual(len(v["current"]), 8)
+        self.assertEqual(v["available"], 12)
+        self.assertIn("Moment 45", [g["value"] for g in v["current"]])
+        with self.store.connection() as db:
+            _, _, groups, grants = understanding.scope(db, self.key, "development")
+        role = card_models.Role(provider="llama", model="stub")
+        for refs in ([1], [1, 2], [1, 1, 8], [1, 9], [1, 8]):
+            raw = json.dumps(dict(decision="suggest", hypothesis="Example", reason="Why", citations=refs))
+            with patch.object(card_models, "generate", return_value=raw) as call:
+                if refs == [1, 8]:
+                    understanding.suggest(role, "relationship", "development", groups, grants)
+                    prompt, payload = call.call_args.args[1:3]
+                    self.assertIn("Neither exaggerate nor dilute", prompt)
+                    self.assertEqual(payload["facts"][0]["experienced"], day(99))
+                    self.assertEqual(payload["facts"][-1]["experienced"], day())
+                else:
+                    with self.assertRaises(ValueError):
+                        understanding.suggest(role, "relationship", "development", groups, grants)
+        self.add("Unresolved", 51, disputed=True)
+        self.assertTrue(self.card()["lenses"]["development"]["blocked"])
+
+    def test_v10_mark_defaults_off(self):
+        root = storage.Store(self.path/"c10", self.path/"d10")
+        with patch.object(storage, "MIGRATIONS", storage.MIGRATIONS[:10]):
+            root.start()
+            child = spaces.lookup(root, spaces.create(root, "june")["id"])
+            with child.connection() as db:
+                key = spaces.identify(db, spaces.Identity(**person()))["id"]
+            rid = spaces.remember(child, key, spaces.Memory(**memory("Unmarked")))["id"]
+            with child.connection() as db:
+                db.execute("""INSERT INTO changes(card,field,value,author,created,reading,recorded)
+                    VALUES(?,'trust','Unmarked','owner',?,?,?)""", (key, day(), rid, day()))
+        root.start()
+        spaces.recover(root)
+        verify(root)
+        with child.connection() as db:
+            card = understanding.attach(db, library.snapshot(db))["cards"][2]
+            self.assertFalse(card["history"][0]["turning_point"])
+            self.assertFalse(card["lenses"]["turning_point"]["current"])
+
+    def test_continuous_review_changes_only_on_new_evidence(self):
+        def queue():
+            with self.store.connection() as db:
+                data = understanding.attach(db, library.snapshot(db))
+                return understanding.cycle(db, data)
+        self.assertFalse(queue())
+        first = "I kept my sketches private."
+        rid = spaces.remember(self.store, self.key, spaces.Memory(**memory(first, age=50)))["id"]
+        self.assertEqual(queue(), [dict(stage="experience", card=self.key, reading=rid)])
+        with self.store.connection() as db:
+            library.edit(db, self.key, library.Edit(field="trust", value=first, previous=0, proposal=rid))
+        self.assertFalse(queue())
+        self.add("I invited them to see a rough draft.", 3)
+        personal, develop = queue()
+        self.assertEqual(personal["stage"], "personal")
+        self.assertEqual(develop["stage"], "relationship")
+        self.assertEqual(develop["field"], "development")
+        req = understanding.Request(field="development", context=develop["context"], revision=None)
+        uid = understanding.run(self.store, self.key, req)["id"]
+        self.assertEqual(queue()[0]["stage"], "review")
+        with self.store.connection() as db:
+            understanding.review(db, self.key, uid, understanding.Review(action="dismiss"))
+        self.assertEqual(queue(), [personal])
+        self.add("I felt differently today.", 0)
+        fresh = next(t for t in queue() if t["field"] == "development")
+        self.assertNotEqual(fresh["context"], req.context)
+        with self.assertRaises(Reject):
+            understanding.run(self.store, self.key, req)
+
+    def test_date_only_reversal_keeps_prompt_and_wording_fixed(self):
+        from copy import deepcopy
+        self.add("I hid my rough recordings.", 80)
+        self.add("I played a rough recording for Kit.", 2)
+        with self.store.connection() as db:
+            _, _, forward, grants = understanding.scope(db, self.key, "development")
+        backward = deepcopy(forward)
+        backward[0]["experienced"], backward[1]["experienced"] = (
+            forward[1]["experienced"], forward[0]["experienced"])
+        role = card_models.Role(provider="openai", model="stub")
+        skip = json.dumps(dict(decision="skip", hypothesis="none", reason="Fixture", citations=[]))
+        with patch.object(card_models, "generate", return_value=skip) as call:
+            for rows in (forward, backward):
+                understanding.suggest(role, "relationship", "development", rows, grants)
+            a, b = call.call_args_list
+            self.assertEqual(a.args[1], b.args[1])
+            self.assertEqual(a.args[1].count("Compare earlier and later"), 1)
+            first, second = deepcopy(a.args[2]), deepcopy(b.args[2])
+            days = [r.pop("experienced") for r in first["facts"]]
+            reversed_days = [r.pop("experienced") for r in second["facts"]]
+            self.assertNotEqual(days, reversed_days)
+            self.assertEqual(days[::-1], reversed_days)
+            self.assertEqual(first, second)

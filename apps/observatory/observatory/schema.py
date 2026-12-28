@@ -139,3 +139,7 @@ SPACE_SCHEMA = (
             WHERE r.id=NEW.reading AND r.card=NEW.card AND r.field=NEW.field AND s.destination=NEW.card)
         BEGIN SELECT RAISE(ABORT,'Missing source'); END""",
 )
+
+REFLECTION_SCHEMA = (
+    "ALTER TABLE changes ADD COLUMN turning_point INTEGER NOT NULL DEFAULT 0 CHECK(turning_point IN (0,1))",
+)

@@ -32,6 +32,7 @@ class NewCard(Perspective):
 
 
 class Edit(Period):
+    turning_point: bool = False
     fact: Identifier | None = None
     field: Identifier
     value: Text | None
@@ -89,6 +90,9 @@ def edit(db, key, item, *, agent=None):
         raise Reject(403, "Wrong steward")
     if item.field not in FIELDS[c["kind"]]:
         raise Reject(422, "Invalid field for this card")
+    if item.turning_point and (not item.value or c["kind"] != "relationship"
+                               or not db.execute("SELECT 1 FROM steward").fetchone()):
+        raise Reject(422, "Only a space relationship report can be marked.")
     # A field version protects the entire list a reviewer saw. Never fall
     # back to an older revision of the same fact when a grant disappears.
     heads = {}
@@ -134,10 +138,13 @@ def edit(db, key, item, *, agent=None):
               for k in ("valid_from", "valid_until", "disputed")]
     if period[0] and period[1] and period[0] > period[1]:
         raise Reject(422, "End precedes start.")
+    mark = item.turning_point
+    if last and item.value and "turning_point" not in item.model_fields_set:
+        mark = last["turning_point"]
     db.execute("""INSERT INTO changes(card,field,value,author,created,reading,fact,recorded,
-                  valid_from,valid_until,disputed) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                  valid_from,valid_until,disputed,turning_point) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                (key, item.field, item.value, "agent" if agent else "owner", stamp, reading,
-                fact or uuid4().hex, last["recorded"] if last else stamp, *period))
+                fact or uuid4().hex, last["recorded"] if last else stamp, *period, mark))
 
 
 def pending(db, key, rid, *, dismiss=False):
@@ -170,7 +177,7 @@ def snapshot(db):
         seen.add(key)
         if row["reading"] and runs[row["reading"]]["state"] == "unavailable":
             continue
-        change = dict(row, disputed=bool(row["disputed"]))
+        change = dict(row, turning_point=bool(row["turning_point"]), disputed=bool(row["disputed"]))
         card["history"].append(change)
         if latest:
             card["versions"].setdefault(field, row["id"])

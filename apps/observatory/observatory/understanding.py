@@ -97,8 +97,11 @@ def suggest(role, kind, field, groups, grants):
     if not role:
         if lens:
             pair, text, reason = relationship.EXAMPLES[field]
+            if field == "development" and (facts != ["I kept my sketches private.",
+                                                      "I invited them to see a rough draft."]):
+                return None
             if set(facts) == pair:
-                return Draft(decision="suggest", hypothesis=text, reason=reason, citations=[1, 2])
+                return Draft(decision="suggest", hypothesis=text, reason=reason, citations=list(range(1, len(facts) + 1)))
             return None
         if (kind, field) == ("soul", "identity") and set(facts) == {"A lighthouse keeper", "Chart maker"}:
             return Draft(decision="suggest", hypothesis="Navigation may connect these two roles.",
@@ -110,8 +113,14 @@ def suggest(role, kind, field, groups, grants):
         prompt = PROMPT.replace("within this field", "across these first-person experiences") + (
             " The observer is speaking about their own feelings. Never infer the other person's feelings. "
             "Preserve mixed feelings and boundaries. No affection scores or behavioral commands. "
-            + relationship.PROMPTS[field])
+            + relationship.FIDELITY + " " + relationship.PROMPTS[field])
+        if field == "turning_point":
+            prompt = prompt.replace("one possible shared theme across these first-person experiences",
+                                    "the possible significance of this one first-person experience")
+            prompt = prompt.replace("at least two different numbers", "only number 1")
         for entry, group in zip(payload["facts"], groups):
+            if group.get("turning_point"):
+                entry["turning_point"] = True
             entry.update(dimension=group["field"], experienced=group["experienced"])
     schema = Draft.model_json_schema()
     for name in ("hypothesis", "reason"):
@@ -124,10 +133,22 @@ def suggest(role, kind, field, groups, grants):
         if refs or result.hypothesis != "none":
             raise ValueError()
         return None
-    if (len(set(refs)) != len(refs) or len(refs) < 2 or not all(1 <= i <= len(facts) for i in refs)
-            or (field == "enduring" and len({groups[i-1]["experienced"] for i in refs}) < 2)
-            or not independent([groups[i-1] for i in refs], grants)
-            or result.hypothesis.strip().casefold() in ("", "none") or not result.reason.strip()):
+    if len(set(refs)) != len(refs) or not all(1 <= i <= len(facts) for i in refs):
+        raise ValueError()
+    cited = [groups[i-1] for i in refs]
+    if field == "turning_point":
+        if refs != [1] or len(groups) != 1 or not groups[0]["turning_point"]:
+            raise ValueError()
+    elif len(refs) < 2 or not independent(cited, grants):
+        raise ValueError()
+    if field in ("enduring", "development"):
+        days = {g["experienced"] for g in cited}
+        if len(days) < 2:
+            raise ValueError()
+        all_days = [g["experienced"] for g in groups]
+        if field == "development" and not {min(all_days), max(all_days)} <= days:
+            raise ValueError()
+    if (result.hypothesis.strip().casefold() in ("", "none") or not result.reason.strip()):
         raise ValueError()
     return result
 
@@ -184,3 +205,27 @@ def review(db, key, uid, item):
                       WHERE card=? AND field=? AND state='approved'""", (key, field))
     state = {"approve": "approved", "retire": "retired", "dismiss": "dismissed"}[item.action]
     db.execute("UPDATE understandings SET state=?,reviewed=? WHERE id=?", (state, stamp, uid))
+
+
+def cycle(db, data):
+    """Owner inbox, derived on refresh. No scheduler, provider calls or copied evidence."""
+    work = []
+    reviewed = {tuple(r) for r in db.execute(
+        "SELECT card,field,context FROM understandings WHERE state IN ('dismissed','retired')")}
+    for run in data["runs"]:
+        if run["state"] in ("pending", "human"):
+            work.append(dict(stage="experience", card=run["card"], reading=run["id"]))
+    for card in data["cards"]:
+        for field, view in (card["timeline"] | card.get("lenses", {})).items():
+            info = view.get("understanding")
+            if not info:
+                continue
+            if info["pending"]:
+                stage = "review"
+            elif info["approved"] or (card["id"], field, info["context"]) in reviewed:
+                continue
+            else:
+                stage = "relationship" if field in relationship.LENSES else "personal"
+            work.append(dict(stage=stage, card=card["id"], field=field, context=info["context"]))
+    order = ("experience", "review", "personal", "relationship")
+    return sorted(work, key=lambda item: order.index(item["stage"]))

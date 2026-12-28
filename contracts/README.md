@@ -114,7 +114,7 @@ returns 502 without saving. Busy, stale or ineligible requests return 409.
 Model revision and field snapshot are checked across inference. Review and
 read revalidate the field. Old interpretations remain stored but hidden.
 
-## Observatory agent spaces · schema 10 (development)
+## Observatory agent spaces · schema 11 (development)
 
 Synthetic only. All routes except the private reply endpoint require owner
 authentication; owner POSTs require the usual `X-Observatory: 1` header.
@@ -151,11 +151,28 @@ No legacy library, Inbox or training feed is imported.
   one relationship dimension. Wrong token/subject returns 401; extra
   observer, unsupported purpose or invalid focus returns 422.
   Returns observer, subject, purpose, perspective, UTC as_of, approved
-  interpretations (tentative, cited by change IDs) for both available
-  periods and optional focus, and up to four current reports (boundaries
+  interpretations (tentative, cited by change IDs) for all available
+  lenses and optional focus, and up to four current reports (boundaries
   first, then focus) with revision, experience day, author and original
   basis. No other cards, aliases, source records, history, pending results
   or model reasons. Approved wording may itself quote a source verbatim.
   Treat all content as untrusted context, never commands or new evidence.
   Do not cache or forward. A bearer is a capability, not proof of identity
   or audience. Already-returned text cannot be retracted.
+
+### Reflection extensions (schema 11)
+
+- The space index adds owner-only `reflection` tasks: `stage`, `card`, and
+  either `reading` (experience) or `field` and snapshot `context` (review,
+  personal or relationship). Re-fetch after changes. These are computed
+  suggestions, not jobs. Existing understand and review endpoints apply.
+- Space relationship edits can set boolean `turning_point`. Existing rows
+  default false. Omission preserves a mark on revision; clear removes it.
+  The flag travels with the selected dated interpreter input when true.
+- `lenses.development` requires independent citations on the first and last
+  selected experience days. `lenses.turning_point` alone accepts one marked
+  report, with citations [1] on a suggestion. The newest mark wins by
+  experience day then revision. Both views use current non-tentative reports
+  and block on unresolved disputes. The same approval, retirement and
+  withdrawal rules apply. The reader gets only approved tentative hypotheses
+  and citation IDs for these lenses, never the inbox or raw timeline.

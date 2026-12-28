@@ -30,6 +30,7 @@
         <option value="">All cards</option><option value="soul">Soul</option>
         <option value="person">Person</option><option value="relationship">Relationship</option>
       </select>
+      <details id="inbox" hidden><summary></summary><div id="steps"></div></details>
       <nav id="library" aria-label="Card library"></nav>
     </aside>
     <section id="card" aria-label="Selected card"></section>
@@ -76,6 +77,7 @@
       <label>Valid through<input type="date" id="until" max="9999-12-31"></label>
     </div>
     <small>Optional, inclusive UTC dates. Leave the start blank if unknown. For a change of mind, end this fact and add another. Edit wording to correct a mistake.</small>
+    <label class="flag" id="markRow" hidden><input type="checkbox" id="mark"> Possible turning point · review this moment on its own</label>
     <label class="flag"><input type="checkbox" id="disputed"> Disputed · exclude from summary</label>
     <small>Saved as an owner change, not an agent statement. Edits to a sourced entry remain linked to its evidence.</small>
     <div class="actions"><button id="save">Save change</button><button type="button" class="secondary cancel">Cancel</button></div>
@@ -112,6 +114,7 @@
 <dialog id="reply">
   <h2 id="replyTitle"></h2>
   <pre id="payload"></pre>
+  <button id="nextExperience" hidden>Record next experience</button>
   <button class="cancel">Close</button>
 </dialog>
 </body></html>

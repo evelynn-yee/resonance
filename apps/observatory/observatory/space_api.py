@@ -25,7 +25,7 @@ def install(app, root, guard, shared):
             db.execute("BEGIN")
             data = understanding.attach(db, library.snapshot(db))
             data["sources"] = [s for s in data["sources"] if s["grant_id"]]
-            return dict(data, pipeline=card_models.settings(db), identities=spaces.identities(db),
+            return dict(data, reflection=understanding.cycle(db, data), pipeline=card_models.settings(db), identities=spaces.identities(db),
                         agent=spaces.agent_id(db), profile=None, blocked="Use space models.")
 
     @owner.post("/{sid}/cards/identities")
