@@ -63,3 +63,26 @@ strings must be "none" except on propose, which requires a Person field
 uses the one-field interpreter (field/value/basis/reason). Only pending results
 can be approved via edit. Human flags have no field and can only be dismissed
 or hidden through source withdrawal. Skipped and failed runs cannot be applied.
+
+## Observatory card timelines · schema 8 (development)
+
+GET `/api/v1/cards` includes UTC `today` and, per card, `timeline[field]`
+with `summary`, `conflict`, and arrays `current`, `past`, `upcoming`, `disputed`.
+Each group contains the exact value, tentative flag and individual facts.
+Use timeline, not the legacy entries projection (only a single current
+fact with no peers). The preview is a view, never new evidence.
+
+POST `/api/v1/cards/{key}/edit` as owner, with the usual action header.
+For example, to add the first fact to an empty field:
+
+```json
+{"field":"interests","fact":null,"value":"Draws maps","previous":0,"valid_from":"2025-04-01","valid_until":null,"disputed":false}
+```
+
+Use the latest card.versions[field] (or zero if absent) for previous.
+Supply fact:null to append, including when accepting a proposal. For an
+edit or clear supply the existing fact string, NOT its numeric revision id.
+Clear with value:null. Omitted date/dispute keys preserve the prior metadata
+on edit; null removes a date boundary. Dates are inclusive YYYY-MM-DD.
+Legacy requests without a fact key can revise a single fact, never choose
+among several. Stale or unavailable targets return 409. Reload before retry.

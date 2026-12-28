@@ -170,7 +170,9 @@ class Pipeline(unittest.TestCase):
                 rid = db.execute("""INSERT INTO readings(card,grant_id,started,model,state,field,value)
                     VALUES(?,?,'2025-01-01','scripted','pending','preferred_name','Kit')""",
                     (key, grant)).lastrowid
-                library.edit(db, key, library.Edit(field="preferred_name", value="Kit", proposal=rid, previous=0))
+                db.execute("UPDATE readings SET state='accepted' WHERE id=?", (rid,))
+                db.execute("""INSERT INTO changes(card,field,value,author,created,reading)
+                              VALUES(?,'preferred_name','Kit','owner','2025-01-02',?)""", (key, rid))
         old.start()
         verify(old)
         with old.connection() as db:

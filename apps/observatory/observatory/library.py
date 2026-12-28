@@ -1,11 +1,13 @@
 """Owner's synthetic card library. No identity resolution or write-through to agents."""
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from pydantic import Field, model_validator
 
 from .cards import Perspective, _CONDITIONS, _ELIGIBLE, _RECORDS
 from .policy import Identifier, Strict
 from .processor import Reject, now
+from .timeline import Period, consolidate
 
 FIELDS = {
     "soul": ["identity", "designed_role", "observed_patterns", "values", "likes", "dislikes",
@@ -28,7 +30,8 @@ class NewCard(Perspective):
         return self
 
 
-class Edit(Strict):
+class Edit(Period):
+    fact: Identifier | None = None
     field: Identifier
     value: Text | None
     previous: int = Field(ge=0)
@@ -84,31 +87,53 @@ def edit(db, key, item, *, agent=None):
         raise Reject(403, "Wrong steward")
     if item.field not in FIELDS[c["kind"]]:
         raise Reject(422, "Invalid field for this card")
-    last = db.execute("SELECT * FROM changes WHERE card=? AND field=? ORDER BY id DESC LIMIT 1",
-                      (key, item.field)).fetchone()
-    if last and last["reading"] and not item.previous:
-        # Version zero means an empty field in a fresh view, not an open editor
-        # holding an obsolete value from before withdrawal.
-        grant = db.execute("SELECT grant_id FROM readings WHERE id=?", (last["reading"],)).fetchone()[0]
-        try:
-            source(db, c, grant)
-        except Reject:
-            last = None
-    if item.previous != (last["id"] if last else 0):
+    # A field version protects the entire list a reviewer saw. Never fall
+    # back to an older revision of the same fact when a grant disappears.
+    heads = {}
+    for row in db.execute("SELECT * FROM changes WHERE card=? AND field=? ORDER BY id DESC",
+                          (key, item.field)):
+        heads.setdefault(row["fact"], row)
+    visible = {}
+    for fact, row in heads.items():
+        if row["reading"]:
+            grant = db.execute("SELECT grant_id FROM readings WHERE id=?", (row["reading"],)).fetchone()[0]
+            try:
+                source(db, c, grant)
+            except Reject:
+                continue
+        visible[fact] = row
+    latest = next(iter(visible.values()), None)
+    if item.previous != (latest["id"] if latest else 0):
         raise Reject(409, "Field changed. Refresh and review the latest version.")
-    reading = last["reading"] if last and last["value"] is not None else None
+    fact = item.fact
+    if "fact" not in item.model_fields_set and not item.proposal:
+        # Legacy single-value clients cannot safely choose between multiple facts.
+        active = [k for k, row in visible.items() if row["value"] is not None]
+        if len(active) > 1:
+            raise Reject(409, "Choose a specific fact.")
+        fact = active[0] if active else None
+    last = visible.get(fact)
+    if fact and (not last or last["value"] is None or item.proposal):
+        raise Reject(409, "Choose an available fact or add a separate proposal.")
+    if not fact and item.value is None:
+        raise Reject(409, "Choose a fact to clear.")
+    reading = last["reading"] if last else None
     if item.proposal is not None:
         row = pending(db, key, item.proposal)
-        if row["field"] != item.field or not item.value or (last and last["created"] > row["started"]):
+        if row["field"] != item.field or not item.value or (latest and latest["created"] > row["started"]):
             raise Reject(409, "Mismatched or outdated suggestion. Dismiss and run again.")
         reading = item.proposal
         state = "accepted" if item.value == row["value"] else "revised"
         db.execute("UPDATE readings SET state=?,reviewed=? WHERE id=?", (state, now(), reading))
-    elif reading:
-        grant = db.execute("SELECT grant_id FROM readings WHERE id=?", (reading,)).fetchone()[0]
-        source(db, c, grant)
-    db.execute("INSERT INTO changes(card,field,value,author,created,reading) VALUES(?,?,?,?,?,?)",
-               (key, item.field, item.value, "agent" if agent else "owner", now(), reading))
+    stamp = now()
+    period = [getattr(item, k) if k in item.model_fields_set or not last else last[k]
+              for k in ("valid_from", "valid_until", "disputed")]
+    if period[0] and period[1] and period[0] > period[1]:
+        raise Reject(422, "End precedes start.")
+    db.execute("""INSERT INTO changes(card,field,value,author,created,reading,fact,recorded,
+                  valid_from,valid_until,disputed) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+               (key, item.field, item.value, "agent" if agent else "owner", stamp, reading,
+                fact or uuid4().hex, last["recorded"] if last else stamp, *period))
 
 
 def pending(db, key, rid, *, dismiss=False):
@@ -121,7 +146,7 @@ def pending(db, key, rid, *, dismiss=False):
 
 
 def snapshot(db):
-    cards = {r["id"]: dict(r, history=[], versions={}, entries={})
+    cards = {r["id"]: dict(r, history=[], versions={}, entries={}, timeline={})
              for r in db.execute("SELECT * FROM library ORDER BY id")}
     evidence = sources(db)
     grants = {s["grant_id"] for s in evidence if s["grant_id"]}
@@ -131,15 +156,28 @@ def snapshot(db):
         if run["grant_id"] not in grants:
             run.update(state="unavailable", route=None, field=None, value=None, basis=None, reason=None)
         runs[row["id"]] = run
+    today = now()[:10]
+    seen = set()
     for row in db.execute("SELECT * FROM changes ORDER BY id DESC"):
         card = cards[row["card"]]
         field = row["field"]
-        latest = field not in card["versions"]
+        key = row["card"], field, row["fact"]
+        latest = key not in seen
+        seen.add(key)
         if row["reading"] and runs[row["reading"]]["state"] == "unavailable":
-            card["versions"].setdefault(field, 0)
             continue
-        card["versions"].setdefault(field, row["id"])
-        card["history"].append(dict(row))
-        if latest and row["value"] is not None:
-            card["entries"][field] = dict(row)
-    return dict(cards=list(cards.values()), runs=list(runs.values()), sources=evidence, fields=FIELDS)
+        change = dict(row, disputed=bool(row["disputed"]))
+        card["history"].append(change)
+        if latest:
+            card["versions"].setdefault(field, row["id"])
+            if row["value"] is not None:
+                card["timeline"].setdefault(field, []).append(change)
+    for card in cards.values():
+        for field, rows in card["timeline"].items():
+            view = consolidate(field, rows, today, runs)
+            card["timeline"][field] = view
+            # Compatibility projection: never imply one fact wins over others.
+            if len(rows) == 1 and view["current"]:
+                card["entries"][field] = rows[0]
+    return dict(cards=list(cards.values()), runs=list(runs.values()), sources=evidence,
+                fields=FIELDS, today=today)

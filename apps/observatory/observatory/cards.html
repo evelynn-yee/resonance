@@ -66,6 +66,12 @@
     <label>Field<select id="field"></select></label>
     <small id="previous"></small>
     <label>Value<input id="value" required maxlength="800"></label>
+    <div class="period">
+      <label>Valid from<input type="date" id="since" max="9999-12-31"></label>
+      <label>Valid through<input type="date" id="until" max="9999-12-31"></label>
+    </div>
+    <small>Optional, inclusive UTC dates. Leave the start blank if unknown. For a change of mind, end this fact and add another. Edit wording to correct a mistake.</small>
+    <label class="flag"><input type="checkbox" id="disputed"> Disputed · exclude from summary</label>
     <small>Saved as an owner change, not an agent statement. Edits to a sourced entry remain linked to its evidence.</small>
     <div class="actions"><button id="save">Save change</button><button type="button" class="secondary cancel">Cancel</button></div>
   </form>

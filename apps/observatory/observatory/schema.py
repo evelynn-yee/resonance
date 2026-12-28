@@ -88,3 +88,14 @@ TIER_SCHEMA = (
     "ALTER TABLE readings ADD COLUMN router TEXT",
     "ALTER TABLE readings ADD COLUMN route TEXT",
 )
+
+# Legacy changes were replacements within a field, never independent facts.
+TIMELINE_SCHEMA = (
+    "ALTER TABLE changes ADD COLUMN fact TEXT NOT NULL DEFAULT 'legacy'",
+    "ALTER TABLE changes ADD COLUMN valid_from TEXT",
+    "ALTER TABLE changes ADD COLUMN valid_until TEXT",
+    "ALTER TABLE changes ADD COLUMN disputed INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE changes ADD COLUMN recorded TEXT",
+    "UPDATE changes SET recorded=created",
+    "CREATE INDEX fact_history ON changes(card,field,fact,id)",
+)

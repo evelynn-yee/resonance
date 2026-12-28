@@ -41,3 +41,16 @@ dialog::backdrop{background:#040b18ce}
 #runs .human{color:#ffda9d}
 #roles input,#roles select{width:100%;min-width:0}
 .heading .actions,#roles .actions{flex-wrap:wrap}
+.period{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.period input{width:100%;padding:9px}
+.flag{display:flex;align-items:center;gap:8px}
+.flag input{flex:none;width:auto}
+#card .preview{color:var(--mint);background:#102c36;border-radius:8px;padding:9px 12px;font-size:14px}
+#card .warning{color:#ffda9d}
+.fact{padding:4px 0 12px;border-left:2px solid var(--line);padding-left:12px;margin:10px 0}
+.support{margin-top:6px}
+.support+.support{border-top:1px solid var(--line);padding-top:10px}
+#card .timeline details{margin-top:10px}
+#editor{max-height:70vh;overflow:auto}
+@media(max-width:520px){.period{grid-template-columns:1fr}}
+#editor label{margin:0}

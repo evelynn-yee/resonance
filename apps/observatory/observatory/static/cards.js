@@ -38,7 +38,8 @@ async function refresh(force = false) {
   try {
     const next = await api();
     if (request !== generation || (!force && JSON.stringify(data) === JSON.stringify(next))) return;
-    if ($('edit').open && data && JSON.stringify(data.cards) !== JSON.stringify(next.cards)) {
+    if ($('edit').open && data && (JSON.stringify(data.cards) !== JSON.stringify(next.cards) ||
+        JSON.stringify(data.runs) !== JSON.stringify(next.runs))) {
       $('edit').close();
       notice('Card data changed. Check current entries before editing again.');
     }
@@ -109,19 +110,26 @@ function monitor() {
   }
   if (!data.runs.length) $('runs').append(el('small', 'Interpretations will appear here.'));
 }
-function editor(c, field, r) {
+function current(c, field) {
+  return c.timeline[field]?.current.map(group => group.value).join(' · ') || 'Not set';
+}
+function editor(c, field, r, fact) {
   const fields = $('field');
   fields.replaceChildren(...data.fields[c.kind].map(k => new Option(label(k), k)));
   fields.disabled = !!field;
-  fields.value = field || data.fields[c.kind].find(k => !c.entries[k]) || fields.value;
-  $('editTitle').textContent = (r ? 'Review suggestion' : 'Edit card') + ' · ' + title(c);
+  fields.value = field || data.fields[c.kind].find(k => !c.timeline[k]) || fields.value;
+  $('editTitle').textContent = (r ? 'Review suggestion' : fact ? 'Edit fact' : 'Add fact') + ' · ' + title(c);
   $('context').textContent = r ? 'Evidence: ' + evidence(r.grant_id) + ' · ' + r.reason : '';
   const update = () => {
-    const current = c.entries[fields.value]?.value;
-    $('previous').textContent = 'Current: ' + (current || 'Not set');
-    $('value').value = r?.value || current || '';
+    $('previous').textContent = 'Current: ' + current(c, fields.value);
+    $('value').value = r?.value || fact?.value || '';
+    $('since').value = fact?.valid_from || '';
+    $('until').value = fact?.valid_until || '';
+    $('disputed').checked = fact?.disputed || false;
+    $('until').min = $('since').value;
   };
   fields.onchange = update;
+  $('since').oninput = () => { $('until').min = $('since').value; };
   update();
   $('save').textContent = r ? 'Approve value' : 'Save change';
   $('editor').onsubmit = event => {
@@ -130,6 +138,8 @@ function editor(c, field, r) {
     if (!$('value').value.trim()) return;
     $('edit').close();
     change('/' + c.id + '/edit', {field:key, value:$('value').value.trim(),
+      fact:fact?.fact ?? null, valid_from:$('since').value || null,
+      valid_until:$('until').value || null, disputed:$('disputed').checked,
       previous:c.versions[key] || 0, proposal:r?.id});
   };
   $('edit').showModal();
@@ -143,7 +153,7 @@ function proposal(c, r) {
     return row;
   }
   row.append(el('strong', 'Review #' + r.id + ' · ' + label(r.field) + ' · ' + r.basis),
-    el('p', r.value), el('small', 'Current: ' + (c.entries[r.field]?.value || 'Not set')),
+    el('p', r.value), el('small', 'Current: ' + current(c, r.field)),
     el('p', '“' + evidence(r.grant_id) + '”'), el('small', trace(r) + ': ' + r.reason),
     group(action('Review or revise', () => editor(c, r.field, r), ''),
       action('Dismiss', () => change('/' + c.id + '/dismiss/' + r.id))));
@@ -193,6 +203,43 @@ function sources(c, pane) {
   }
   pane.append(details);
 }
+function period(f) {
+  const start = f.valid_from ? 'From ' + f.valid_from : 'Start unknown';
+  return start + (f.valid_until ? ' through ' + f.valid_until : '') + (f.disputed ? ' · disputed' : '');
+}
+function factGroup(c, field, item) {
+  const block = el('div', '', 'fact');
+  block.append(el('strong', item.value));
+  for (const f of item.facts) {
+    const r = reading(f.reading);
+    const line = el('div', '', 'support');
+    line.append(el('small', period(f) + ' · recorded ' + f.recorded.slice(0, 10) + ' · ' + label(f.author)));
+    if (r) line.append(el('small', 'Source #' + r.id + ' · original proposal: ' + r.basis + ' · ' + evidence(r.grant_id)));
+    line.append(group(action('Edit', () => editor(c, field, null, f)), action('Clear', () => {
+      if (confirm('Clear only this fact? Its edit history stays. Use an end date for a past fact.'))
+        change('/' + c.id + '/edit', {field, fact:f.fact, value:null, previous:c.versions[field]});
+    })));
+    block.append(line);
+  }
+  return block;
+}
+function timeline(c, field, view) {
+  const row = el('section', '', 'piece timeline');
+  const header = el('div', '', 'bar');
+  header.append(el('strong', label(field)), action('+ Add fact', () => editor(c, field)));
+  row.append(header, el('p', view.summary, 'preview'));
+  if (view.conflict) row.append(el('p', 'Competing names. Review dates or mark the disputed entry.', 'warning'));
+  for (const item of view.current) row.append(factGroup(c, field, item));
+  for (const state of ['disputed', 'upcoming', 'past']) {
+    if (!view[state].length) continue;
+    const details = el('details');
+    details.open = state === 'disputed';
+    details.append(el('summary', label(state) + ' · ' + view[state].length));
+    for (const item of view[state]) details.append(factGroup(c, field, item));
+    row.append(details);
+  }
+  return row;
+}
 function render() {
   list();
   monitor();
@@ -209,27 +256,18 @@ function render() {
       relationship:'How the observer sees their connection'}[c.kind], 'hint'));
   for (const r of data.runs.filter(r => r.card === c.id && ['pending', 'human'].includes(r.state))) pane.append(proposal(c, r));
   const heading = el('div', '', 'bar');
-  heading.append(el('strong', 'Current entries'), action('+ Add field', () => editor(c)));
+  heading.append(el('strong', 'Facts · ' + data.today + ' UTC'), action('+ Add field', () => editor(c)));
   pane.append(heading);
-  for (const [field, item] of Object.entries(c.entries)) {
-    const row = el('div', '', 'piece');
-    const r = reading(item.reading);
-    row.append(el('strong', label(field)), el('p', item.value),
-      el('small', label(item.author) + ' · ' + date(item.created)));
-    if (r) row.append(el('small', 'From #' + r.id + ' · original proposal: ' + r.basis + ' · ' + evidence(r.grant_id)));
-    row.append(group(action('Edit', () => editor(c, field)), action('Clear', () => {
-      if (confirm('Clear this entry? History is retained.'))
-        change('/' + c.id + '/edit', {field, value:null, previous:item.id});
-    })));
-    pane.append(row);
+  for (const field of data.fields[c.kind]) {
+    if (c.timeline[field]) pane.append(timeline(c, field, c.timeline[field]));
   }
-  if (!Object.keys(c.entries).length) pane.append(el('small', 'No approved entries yet.'));
+  if (!Object.keys(c.timeline).length) pane.append(el('small', 'No approved entries yet.'));
   sources(c, pane);
   const history = el('details');
   history.append(el('summary', 'Change history · ' + c.history.length));
   for (const h of c.history) {
     history.append(el('p', label(h.field) + ': ' + (h.value || 'Cleared')),
-      el('small', h.author + ' · ' + date(h.created) + (h.reading ? ' · proposal #' + h.reading : '')));
+      el('small', period(h) + ' · ' + h.author + ' · ' + date(h.created) + (h.reading ? ' · proposal #' + h.reading : '')));
   }
   pane.append(history);
   const log = el('details');

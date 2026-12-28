@@ -3,6 +3,8 @@
 ## Working with synthetic data
 
 - Observatory: local review queue, preset cases and optional model scoring.
+  Development cards support per-fact dates, exact-match consolidation,
+  manual disputes and current summaries.
 - Distillery: interpretation, counterexample review and manual dataset export.
 - Forge: controller/worker CPU rehearsal, bundle import and separate GGUF recovery.
 - The upstream change feed is simulated. There is no automatic pipeline.
@@ -29,9 +31,8 @@ permission to collect private experiences or deploy a trained adapter.
 - Establish trusted speaker, subject, observer and steward IDs. Resolve aliases
   explicitly. Enforce consent, audience, purpose and allowed providers before
   any call, and again on read. Test vetoes without asking a model to detect them.
-- Support multiple sourced claims per field, dates, exceptions and competing
-  accounts. Distinguish corrections from changes over time. Rebuild after
-  withdrawal and define erasure for records, derivatives and backups.
+- Evaluate reviewer-assisted matching for paraphrases, contextual exceptions
+  and contradictory claims. Define erasure for records, derivatives and backups.
 - Add a scoped read interface for approved entries with source and uncertainty.
   Verify that reverse relationships, other observers and revoked claims stay
   out of context. Never treat retrieved descriptions as new evidence.
