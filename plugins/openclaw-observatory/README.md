@@ -61,5 +61,11 @@ request are checked against a loopback responder. It chooses a color from a
 reviewed synthetic preference. The normal reader remains unchanged and does
 not infer origin from missing fields. This is not a live configuration option.
 
+`TEST_WEBCHAT=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
+starts a temporary loopback Gateway on a trusted test host. It compares two
+proxy-backed profiles, shared Owner UI and CLI sends, and an isolated scheduled
+turn. No memory grant is connected. Account authentication alone does not prove
+human presence. See the isolation notes before running this test.
+
 See docs/openclaw-connector.md in Resonance for results and remaining tests.
 Software: AGPL-3.0-only. Original documentation: CC BY-SA 4.0.

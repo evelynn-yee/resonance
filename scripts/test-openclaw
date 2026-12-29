@@ -32,6 +32,12 @@ if [ "${TEST_SIGNED_TURN:-}" = 1 ]; then
     OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
     "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/channel_rehearsal.py)
 fi
+if [ "${TEST_WEBCHAT:-}" = 1 ]; then
+  mkdir -m 700 "$tmp/webchat"
+  (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/webchat" PROBE_ROOT="$tmp" \
+    OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
+    "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/webchat_rehearsal.py)
+fi
 if [ "${TEST_EMBEDDED:-}" = 1 ]; then
   mkdir -m 700 "$tmp/embedded"
   (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/embedded" PROBE_ROOT="$tmp" \

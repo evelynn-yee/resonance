@@ -219,6 +219,48 @@ endpoint, a fresh key and a single process. It does not establish trusted
 signing on WebChat, safety under mixed turns or restarts, or consent to disclose
 real memories. Keep the production path off until those are resolved.
 
+### WebChat: a verified account is not proof of a human action
+
+`TEST_WEBCHAT=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw` starts
+an **additional disposable Gateway** on a random loopback port. Run only on a
+trusted, isolated host. The fixture enables loopback proxy trust **only in its
+temporary configuration**, with random allowlisted identities, an ephemeral
+password, a status-only tool policy and a scripted loopback provider. Never copy
+this proxy configuration into a service. It simulates the authenticated side of
+a proxy, not an external identity provider. There is no real browser, remote
+login, memory grant, live Gateway request or model inference. The client uses
+pinned internal build artifacts; revalidate on upgrade.
+
+The [client](../plugins/openclaw-observatory/tests/webchat-client.js) submitted
+`Paper bird?` to separate dashboard sessions on 2026.12.14. It checked
+`users.self`, confirmed user and assistant history, and compared the profile
+against the [hook observations](../plugins/openclaw-observatory/tests/webchat-observer.js).
+The [runner](../apps/observatory/tests/webchat_rehearsal.py) also counted title
+generation separately from message replies and checked shutdown.
+
+- Two simulated proxy sign-ins got distinct personal profiles. Both had
+  `conversation` at both hooks. A send with the other profile's
+  `expectedProfileId` failed with `EXPECTED_PROFILE_MISMATCH` / `not_started`.
+- A device client using the Control UI protocol and a scripted CLI client, both
+  authenticated with the shared Owner password, got `owner-private` at both
+  hooks. All four chat sends had a final `external_user` source. The sender,
+  profile identity and requester operator profile matched `users.self` on each
+  one. Neither hook context had explicit input provenance for these sends.
+- A forced isolated cron run with delivery disabled had `internal_system` at
+  prompt build and on the final source, a job ID and no memory audience.
+  This distinguishes this scheduled route, **not** all software-driven input.
+- The custom completions payloads again omitted `store`. Separate automatic
+  title calls are not turn calls and must not receive request-only cards.
+
+**Decision: no WebChat card release.** Distinct accounts and a scheduled job
+can be identified, but an Owner-authenticated program can make a valid chat
+submission. Even the UI-shaped client here is software. Neither a client label,
+`external_user`, a profile match nor an owner flag demonstrates a specific
+person's presence. If the policy requires personal consent, test an independent,
+short-lived, single-use approval bound to the intended account, turn, audience
+and reviewed scope. Recheck the recipient and explicit request storage policy
+at dispatch. Do not reuse a shared password as that additional approval.
+
 ### OpenClaw Default: offline CLI dispatch
 
 The [embedded rehearsal](../apps/observatory/tests/embedded_rehearsal.py) starts
