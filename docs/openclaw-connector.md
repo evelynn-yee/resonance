@@ -73,7 +73,7 @@ the rest of the exchange is mundane.
 
 ## Offline observations and limits
 
-Run `scripts/test observatory` and both [plugin checks](../plugins/openclaw-observatory/README.md).
+Run `scripts/test observatory` and the [plugin checks](../plugins/openclaw-observatory/README.md).
 The [bridge](../plugins/openclaw-observatory/tests/bridge.test.js) exercises
 review, correction and withdrawal using a temporary Observatory space.
 A corrected preference replaced the old one in the request. Removing its
@@ -122,6 +122,53 @@ In the [grouping experiment](../apps/observatory/tests/test_connector_rehearsal.
 flag, even on replay. A change of session, participant, agent, task or opt-in
 window separated episodes. Labels were supplied, not inferred. This tests
 bookkeeping, not topic recognition, salience, or production delivery.
+
+### Native Codex: conditional compatibility, not enabled
+
+On OpenClaw 2026.12.14, the installed native attempt uses the harness prompt
+builder, then Codex app-server `turn/start`. Inspection of the native attempt
+and inference relay found no dispatch of the embedded/CLI
+`before_model_request` hook. Enabling its permission alone is insufficient.
+See [native runtime](https://docs.openclaw.ai/plugins/codex-harness-runtime)
+and the distributed modules for `run-attempt`, `thread-lifecycle-run`,
+`inference-context` and `side-question`.
+
+Unlike `prependContext`, `appendSystemContext` leaves the SDK user prompt
+unchanged. The harness splits out `turnDeveloperInstructions`. With a managed
+parent inference relay the native attempt registers those separately;
+without one the thread lifecycle can include them in refreshable developer
+instructions. The prompt hook has no verified relay-only switch. The native
+hook context can carry provenance and an audience when provided, but the
+observed construction omits the explicit clean-turn flag. With that input
+the SDK supplies `unknown`, not the required `false`.
+
+The [opt-in probe](../plugins/openclaw-observatory/tests/native.js) uses
+Codex 0.178.0 over stdio with a loopback-only scripted Responses endpoint.
+It manually connects the real SDK build result to the real relay transform
+using native request metadata. The marker hook is test-only. This does not
+exercise Gateway route selection, authority checks, upstream inference or
+automatic transcript mirroring.
+
+- One marker reached prepared instructions, never user input. A warm
+  correction replaced it. Withdrawal removed both on the next request and
+  after restarting the app-server. Neither appeared in thread reads or the
+  saved native rollout. The initial prompt and scripted reply also passed
+  the simulated OpenClaw recorder and real Lossless checks above as a fourth
+  session, retaining visible controls through compaction and restart.
+- Negative control: sending combined developer instructions at thread
+  creation left the marker in a saved developer item even though
+  `thread/read` did not show it. This models the unsafe carrier, not a
+  forced outage of a running Gateway.
+- Simulated compaction and ordinary child metadata skipped injection.
+  A prepared side-question fork could reuse the previous instructions even
+  after turn release. Diagnostics such as `llm_input` may also see registered
+  context. No claim of total erasure or provider-side privacy.
+
+Keep the connector off on native Codex until the host can require a
+request-only route with no persistent fallback, prove current authority and
+skip unauthorized side forks. Prefer a host-owned data field: do not
+promote real card content to developer instructions. Do not change the
+context engine or exclude an entire chat to solve a per-request problem.
 
 ## Remaining acceptance tests before a pilot
 

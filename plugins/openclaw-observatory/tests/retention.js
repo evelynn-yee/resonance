@@ -2,7 +2,7 @@
 // Real SDK transcript and Lossless engine. No Gateway, model or live session.
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setRuntimeConfigSnapshot } from "openclaw/plugin-sdk/runtime-config-snapshot";
 import { resolveStorePath, upsertSessionEntry } from "openclaw/plugin-sdk/session-store-runtime";
@@ -41,6 +41,9 @@ const stage = process.argv[2];
 assert.ok(["write", "compact", "resume"].includes(stage));
 const contains = (object, marker) => JSON.stringify(object).includes(marker);
 const markers = ["One question", "Two options", "Paper gears", "Keep sketches private", "Observatory ·"];
+const nativePath = join(HOME, "native.json");
+const native = existsSync(nativePath) ? JSON.parse(readFileSync(nativePath, "utf8")) : null;
+if (native) markers.push(native.card, native.correction);
 function clean(object) {
   for (const marker of markers) assert.ok(!contains(object, marker), "retained: " + marker);
 }
@@ -89,11 +92,15 @@ async function scenario(name, suffix) {
   const session = { sessionKey, sessionId, sessionTarget };
   if (stage === "write") {
     await upsertSessionEntry({ ...sessionTarget, entry: { sessionId, updatedAt: Date.now(), chatType: "direct" } });
-    const first = await prepare(binding, legacy, 1, []);
+    const first = name === "native" ? {
+      role: "user", content: native.prompt, timestamp: Date.now(),
+      __openclaw: { modelPromptProjection: { version: 1, text: native.prompt } },
+    } : await prepare(binding, legacy, 1, []);
     // Deliberately repeat one card marker in a visible assistant reply.
     const messages = [first, ...Array.from({ length: 23 }, (_, i) => ({
       role: i % 2 ? "user" : "assistant", timestamp: first.timestamp + i + 1,
-      content: (i ? "" : "echo-canary ") + i + " " + "fold the violet paper into a bird. ".repeat(10),
+      content: name === "native" && !i ? native.reply :
+        (i ? "" : "echo-canary ") + i + " " + "fold the violet paper into a bird. ".repeat(10),
     }))];
     await append({ ...sessionTarget, messages: messages.map(message => ({ message })) });
     const result = await engine.ingest({ ...session, message: first });
@@ -103,20 +110,21 @@ async function scenario(name, suffix) {
   assert.equal(rows.length, 24);
   assert.equal(contains(rows, "One question"), legacy);
   if (!legacy) clean(rows);
-  assert.ok(contains(rows, "echo-canary"));
+  const controls = name === "native" ? [native.prompt, native.reply] : ["visible-canary", "echo-canary"];
+  for (const value of controls) assert.ok(contains(rows, value));
   if (name === "excluded") return;
   const assemble = async () => (await engine.assemble({ ...session, messages: [],
     availableTools: new Set(), prompt: "Again?", tokenBudget: 12000 })).messages;
   const history = await assemble();
   assert.equal(contains(history, "One question"), legacy && stage !== "resume");
   clean(history.map(m => m.content));
-  assert.ok(contains(history, "visible-canary") && contains(history, "echo-canary"));
+  for (const value of controls) assert.ok(contains(history, value));
   if (stage === "compact") {
     let calls = 0;
     const summarize = async text => {
       calls++;
       clean(text);
-      return "Paper craft: " + (text.match(/\w+-canary/g) ?? []).join(" ");
+      return "Paper craft: " + controls.filter(value => text.includes(value)).join(" ");
     };
     const result = await engine.compact({ ...session, tokenBudget: 1400, force: true,
       reason: "manual", legacyParams: { summarize }, runtimeContext: { summarize } });
@@ -125,30 +133,33 @@ async function scenario(name, suffix) {
     assert.ok(after.length < history.length);
     clean(after);
   }
-  if (!legacy && stage !== "write") await prepare(binding, false, stage === "compact" ? 2 : 3, history);
+  if (name === "late" && stage !== "write") await prepare(binding, false, stage === "compact" ? 2 : 3, history);
 }
 
 try {
   await scenario("late", 1);
   await scenario("early", 2);
   await scenario("excluded", 3);
+  if (native) await scenario("native", 4);
   const db = new DatabaseSync(databasePath, { readOnly: true });
   try {
     const rows = table => db.prepare("SELECT * FROM " + table).all();
-    assert.equal(rows("conversations").length, 2);
+    const count = native ? 3 : 2;
+    assert.equal(rows("conversations").length, count);
     assert.ok(!contains(rows("conversations"), ignored));
-    assert.equal(rows("messages").length, 48);
+    assert.equal(rows("messages").length, 24 * count);
     for (const table of ["messages", "message_parts", "summaries", "pending_summary_nodes"]) {
       clean(rows(table));
     }
     if (stage !== "write") {
-      assert.ok(rows("summaries").length >= 2);
+      assert.ok(rows("summaries").length >= count);
+      if (native) assert.ok(contains(rows("summaries"), native.reply));
       assert.ok(contains(rows("summaries"), "echo-canary"));
     }
   } finally {
     db.close();
   }
-  console.log("Lossless retention · " + stage + " passed: early, late, excluded");
+  console.log("Lossless retention · " + stage + " passed: early, late, excluded" + (native ? ", native" : ""));
 } finally {
   await engine.dispose();
 }
