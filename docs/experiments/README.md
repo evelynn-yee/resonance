@@ -1,5 +1,10 @@
 # Research journal
 
+## 2026-12-28 · [When does the same sentence mean something different?](semantic-review/README.md)
+
+Blind language-model selections versus phrase matching, including six pairs
+where the preceding line changes whether a statement is personal.
+
 ## 2026-12-28 · [Can a single change survive 100 routine steps?](episode-fidelity.md)
 
 Separate exact preservation from noticing which turns matter. Offline results

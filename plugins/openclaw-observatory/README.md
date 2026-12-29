@@ -38,5 +38,12 @@ recorder. The test adapter is not packaged. It supplies synthetic channel and
 audience facts for the positive cases and accepts only scripted inputs to
 this recorder. No private Gateway data, paid API or live configuration needed.
 
+Run `TEST_AUTHORITY=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
+for the separate host-permission matrix. It creates eight disposable CLI
+homes, including a no-data native memory registration in test state only.
+It never calls the card service or sets audience fields. A fixed public marker
+checks actual hook permission at a loopback recorder. This diagnostic is not
+part of the packaged plugin.
+
 See docs/openclaw-connector.md in Resonance for results and remaining tests.
 Software: AGPL-3.0-only. Original documentation: CC BY-SA 4.0.

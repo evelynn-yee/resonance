@@ -80,12 +80,52 @@ A corrected preference replaced the old one in the request. Removing its
 source dropped both versions without removing unrelated fields. A deliberately
 stale copy in supplied history was **not** erased.
 
+### Can OpenClaw supply authority without a test adapter?
+
+**Yes for a memory audience and hook permission, not for the complete read.**
+The [authority rehearsal](../apps/observatory/tests/authority_rehearsal.py) on
+OpenClaw 2026.12.14 runs eight fresh CLI homes against a loopback recorder.
+The [diagnostic entry](../plugins/openclaw-observatory/tests/authority.js)
+passes host contexts unchanged to the real reader checks. No card store,
+token or simulated audience is used. A separate, public test marker checks
+whether the host applies a returned request change. It never contains memory.
+
+With a disposable native `providerRuntime` registration (its `open` returns
+no reader), `agent exec` gave both hooks `owner-private` for the test agent.
+`assertMemoryAudienceCurrent()` succeeded before and after a short async wait.
+With `memory-core` allowed instead, the same command exposed no audience at
+these hooks. The pinned embedded runtime consults the loaded provider kind
+when resolving an audience from a session entry. This is a test of those two
+configurations, not a recommendation to replace a deployed memory provider.
+
+For `agent --local`, holding a direct-looking session key and owner marker
+constant with the native fixture yielded three different results:
+
+- New session, no durable chat type: no audience.
+- SDK-seeded direct root: `owner-private`.
+- SDK-seeded group root: `conversation`, **despite** `senderIsOwner: true`.
+
+Both private cases delivered the public marker exactly once. For `agent exec`,
+omitting `allowModelRequest` left only the build hook. Denying either
+`allowConversationAccess` or `allowPromptModification` blocked both hooks.
+Each negative control still completed the ordinary model request without a
+marker. The native fixture cannot grant access; OpenClaw supplies the checks.
+
+**Zero card reads across all eight cases.** Even in the positive controls,
+neither hook attested both a direct channel context and `external_user`
+provenance. A host permission to modify a request does not authenticate a
+participant or authorize disclosure to a provider. The strict payload selector
+also remains in force. Test an actual authenticated channel ingress in isolation
+before considering any read. Do not substitute an owner flag, a session-key
+pattern, or a previous hook's audience for missing proof. These CLI tests do
+not establish the behavior of a live dashboard, child run or Codex relay.
+
 ### OpenClaw Default: offline CLI dispatch
 
 The [embedded rehearsal](../apps/observatory/tests/embedded_rehearsal.py) starts
 six fresh `agent --local` processes on the same synthetic session and observes
 requests at a scripted loopback Chat Completions server. Each run reports
-`agentHarnessId: openclaw`. The real CLI invokes both hooks but supplies no
+`agentHarnessId: openclaw`. In this `--local` setup the CLI invokes both hooks but supplies no
 owner-private audience or external-user provenance. **It receives nothing.**
 For the positive control only, a [test entry](../plugins/openclaw-observatory/tests/embedded.js)
 supplies those channel facts and a selector for the known stamped fixture text.
