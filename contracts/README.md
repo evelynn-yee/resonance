@@ -48,7 +48,7 @@ Separate local Unix socket, `POST /local/v1/linked`, bearer token, JSON,
 no-store. Send `{observer,sender,cue}` with the account keys below and the
 last 2,000 UTF-16 units of the current text. The cue is not persisted. Response:
 `{scope:{observer,sender},expiresAt,facts}`. Expiry is Unix milliseconds,
-under one second. Facts are at most four `{kind,field,value}` rows, current
+under one second. Facts are at most four `{kind,field,value}` rows, optionally `basis:"correction"` for owner edits, current
 stated reports only, optionally one with `mention` (a unique explicit handle,
 not the speaker). No Soul, disputed, tentative or withdrawn content. Unknown
 pair: empty facts. Invalid namespace or credentials: 403. No writes or
@@ -276,7 +276,7 @@ returns 502 without saving. Busy, stale or ineligible requests return 409.
 Model revision and field snapshot are checked across inference. Review and
 read revalidate the field. Old interpretations remain stored but hidden.
 
-## Observatory agent spaces · schema 12 (development)
+## Observatory agent spaces · schema 13 (development)
 
 All routes except the private reply endpoint require owner
 authentication; owner POSTs require the usual `X-Observatory: 1` header.
@@ -305,7 +305,21 @@ No legacy library, Inbox or training feed is imported.
   base. No general binding or unbacked additions. A source is scoped to one
   card. Fact dates describe validity, not the immutable experience day.
 - Owner POST `/{key}/observations`: same report plus `event_id`, `authorized`,
-  `veto` and `score` (strict existing seven ratings, three flags and `why`).
+  `veto`, `source_kind` and `score` (strict existing seven ratings, three flags and `why`).
+  **Breaking change for scored clients:** attest the contribution at capture,
+  not from a model's guess. `user` for a direct Person report, `self` for a
+  first-person Relationship or Soul report. `profile`, `summary`, `assistant`,
+  `retrieval` and `reflection` return `{decision:"DERIVED",state:"ignored"}`
+  without a job or evidence. A storage veto still takes precedence. Missing or
+  unknown kinds and wrong speakers fail. Use the source-bound interpretation
+  workflow instead of resubmitting reflections. Neither endpoint sets instructions.
+  Both routes accept optional `stimulus` (`unknown`, `spontaneous`, `reminder`,
+  `prompted`); `/memory` also accepts an optional event ID. Without that ID each
+  manual report attests a new experience. Reuse IDs across dimensions, never
+  across unrelated occurrences. Scope plus event ID, not the grant, identifies
+  a root. Saved readings expose `event` as that pair; revisions keep it. A
+  changed score, day, stimulus or text cannot replace a scored event in place.
+  Resubmitting a pre-v13 scored key can conflict; do not mint a new ID to retry.
   Use a stable event ID with one observation per scope/card/field/event. A
   trusted caller supplies the report, field and precomputed scores; not a chat
   hook. No recurrence proof or prior: F must be zero, challenges go to REVIEW.
@@ -318,6 +332,15 @@ No legacy library, Inbox or training feed is imported.
   as an edit field. Same review protocol. Only citations from the selected
   window are valid; the older window needs two cited days. See the
   [walkthrough](../apps/observatory/README.md#agent-spaces).
+- Space GET also returns `reconsider` for approved interpretations whose
+  original citations are still available. Owner POST `/{key}/reconsider/{prior}`
+  with `{snapshot,revision}` from that review and its current model plan. Up to
+  two requests: first only the original reports, then the two readings. Compare
+  `consistent`, `different` or `insufficient`; return 409 for a stale snapshot,
+  changed plan, busy model or repeat. Invalid output: 502 and no comparison.
+  POST `/{key}/reconsider/{prior}/resolve` with `{snapshot,action:"keep"}` or
+  `retire`. No automatic approval. Non-consistent results suspend that approved
+  interpretation in the reply reader pending resolution, not the source facts.
 - POST `/{key}/access` on a relationship with `{"action":"issue"}` or
   `{"action":"revoke"}`. Issue returns a one-time bearer token and UTC
   expiry. Only its digest is stored. One active grant per pair, invalid
@@ -332,7 +355,7 @@ No legacy library, Inbox or training feed is imported.
   interpretations (tentative, cited by change IDs) for all available
   lenses and optional focus, and up to four current reports (boundaries
   first, then focus) with revision, experience day, author and original
-  basis. No other cards, aliases, source records, history, pending results
+  basis plus effective `basis` (e.g. `correction`). No other cards, aliases, source records, history, pending results
   or model reasons. Approved wording may itself quote a source verbatim.
   Treat all content as untrusted context, never commands or new evidence.
   Do not cache or forward. A bearer is a capability, not proof of identity

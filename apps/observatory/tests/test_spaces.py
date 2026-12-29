@@ -12,7 +12,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import test_foundation
-from observatory import (card_models, context, interpret, library, relationship, spaces,
+from observatory import (card_models, context, interpret, library, reconsider, relationship, spaces,
                          storage, understanding)
 from observatory.processor import Reject
 from observatory.verify import verify
@@ -99,7 +99,7 @@ class Web(unittest.TestCase):
         score = dict(E=2, R=0, P=0, D=0, N=0, V=0, F=0, challenge=False,
                      seed=False, uncertain=False, why='A memorable occasion.')
         body = dict(scope='synthetic', experienced=day(), field='trust', text='I felt at ease.',
-                    event_id='scene', authorized=True, veto=False, score=score)
+                    event_id='scene', source_kind='self', authorized=True, veto=False, score=score)
         self.post(url, dict(body, veto=True), 403)
         self.post(url, dict(body, authorized=False), 403)
         self.assertFalse(self.request(self.a)['sources'])
@@ -110,6 +110,23 @@ class Web(unittest.TestCase):
         self.assertEqual(len(self.request(self.a)['sources']), 1)
         self.assertFalse(self.request(self.b)['sources'])
         self.assertEqual(self.post(url, dict(body, event_id='two', field='boundaries'))['state'], 'pending')
+
+    def test_reconsideration_http(self):
+        for i, text in enumerate(sorted(relationship.EXAMPLES['enduring'][0])):
+            self.approve(self.rel, memory(text, ('trust','comfort')[i], 60 + i))
+        info = self.request(self.a)['cards'][2]['lenses']['enduring']['understanding']
+        uid = self.post(self.rel + '/understand', dict(field='enduring',context=info['context'],revision=None))['id']
+        self.post(self.rel + '/understand/' + str(uid), dict(action='approve'))
+        prior, = self.request(self.a)['reconsider']
+        url = self.rel + '/reconsider/' + str(uid)
+        self.post(url, dict(snapshot=prior['snapshot'], revision='missing'), 409)
+        self.post(url + '/resolve', dict(snapshot=prior['snapshot'], action='keep'), 409)
+        self.assertFalse(self.request(self.b)['reconsider'])
+        self.post(self.rel + '/memory', memory('A new counterexample', 'comfort'))
+        data = self.request(self.a)
+        self.assertIn('reconsider', [step['stage'] for step in data['reflection']])
+        self.assertNotEqual(prior['snapshot'], data['reconsider'][0]['snapshot'])
+        self.post(url, dict(snapshot=prior['snapshot'], revision='missing'), 409)
 
     def test_direction_settings_and_restart(self):
         self.post(self.rel + "/edit", dict(field="trust", value="No source", previous=0), 422)
@@ -287,6 +304,30 @@ class Local(unittest.TestCase):
         with self.assertRaises(sqlite3.Error):
             spaces.recover(restored)
         self.assertFalse(copy.db.exists())
+
+    def test_hold_interpretation_until_resolved(self):
+        for i, text in enumerate(sorted(relationship.EXAMPLES['enduring'][0])):
+            self.add(text, 45+i)
+        info = self.card()['lenses']['enduring']['understanding']
+        req = understanding.Request(field='enduring', context=info['context'], revision=None)
+        uid = understanding.run(self.store, self.key, req)['id']
+        self.enterContext(patch.dict(os.environ, LLAMA_ORIGIN='http://example.invalid'))
+        role = card_models.Role(provider='llama', model='paper')
+        with self.store.connection() as db:
+            understanding.review(db, self.key, uid, understanding.Review(action='approve'))
+            card_models.configure(db, card_models.Configure(revision=card_models.settings(db)['revision'],
+                                  roles=card_models.Pair(router=role,interpreter=role)))
+            rev = card_models.settings(db)['revision']
+            item, = reconsider.reviews(db, understanding.attach(db, library.snapshot(db)))
+            self.assertIn('enduring', context.project(db, context.Query(**QUERY))['interpretations'])
+        with patch.object(card_models, 'generate', side_effect=[
+                json.dumps(dict(reading='Unclear.', citations=[1,2])),
+                json.dumps(dict(verdict='insufficient', reason='Too broad.'))]):
+            reconsider.run(self.store, self.key, uid, reconsider.Request(revision=rev, snapshot=item['snapshot']))
+        with self.store.connection() as db:
+            self.assertFalse(context.project(db, context.Query(**QUERY))['interpretations'])
+            reconsider.resolve(db, self.key, uid, reconsider.Resolve(snapshot=item['snapshot'],action='keep'))
+            self.assertIn('enduring', context.project(db, context.Query(**QUERY))['interpretations'])
 
     def test_live_shape_race_and_no_recursive_evidence(self):
         self.add("I could say no.", 28)

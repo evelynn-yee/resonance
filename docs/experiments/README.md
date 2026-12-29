@@ -1,6 +1,10 @@
 # Research journal
 
-## Can repeated interpretations become policy? · regression protocol, not yet evaluated
+## 2026-12-29 · [Can repeated interpretations become policy?](feedback.md)
+
+Luna scored 42/48 with echoes and 48/48 with only linked recall. A host that
+still injects a false profile can bypass this protection. See the report for
+the separate writeback check, false-alarm controls and limitations.
 
 Run `python3 apps/observatory/tests/feedback_loop.py packets` for eight fictional
 conditions. Replay each independently with fixed model settings and fresh memory.

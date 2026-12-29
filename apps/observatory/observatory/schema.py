@@ -156,3 +156,13 @@ EXTERNAL_SCHEMA = (
     """CREATE UNIQUE INDEX external_observer ON external_links(harness,instance,kind,external_id)
         WHERE is_self=1""",
 )
+
+# Comparisons are review artifacts, never jobs, facts or future model inputs.
+EVIDENCE_SCHEMA = (
+    "ALTER TABLE card_sources ADD COLUMN stimulus TEXT NOT NULL DEFAULT 'unknown'",
+    """CREATE TABLE reconsiderations (
+        id INTEGER PRIMARY KEY, prior INTEGER NOT NULL REFERENCES understandings,
+        snapshot TEXT NOT NULL, created TEXT NOT NULL, model TEXT NOT NULL,
+        reading TEXT NOT NULL, citations TEXT NOT NULL, verdict TEXT NOT NULL, reason TEXT NOT NULL,
+        resolved TEXT, UNIQUE(prior, snapshot))""",
+)

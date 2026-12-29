@@ -19,8 +19,17 @@ Only enable it for spaces and model destinations appropriate for that audience.
 
 The SDK rehearsal checks actual outgoing payloads against a loopback recorder,
 not what a model would say. No claim of native Codex support, retention guarantees,
-feedback suppression or automatic live capture. The remaining sections describe
+host-wide feedback suppression or automatic live capture. The remaining sections describe
 the earlier experiments.
+
+Before injection the adapter checks the visible text of this request, not a
+session-wide seen list. It skips an already quoted value or a matching long
+passage, except on explicit English recall cues. It can resend missing context
+following compaction. This is not semantic deduplication. Short strings embedded
+in prose, other languages and paraphrases can escape it. It never sends history
+back to the socket and does not change retention or the host's standing profile.
+The current cue cannot contain the adapter's own background marker. Edits are
+labelled as corrections, not new statements.
 
 ## Rehearsal modes
 

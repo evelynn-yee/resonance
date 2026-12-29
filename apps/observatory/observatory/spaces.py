@@ -41,6 +41,8 @@ class Memory(Strict):
     experienced: Day
     text: library.Text
     review: bool = False
+    event_id: Identifier | None = None  # owner may reuse an original across dimensions
+    stimulus: Literal['unknown', 'spontaneous', 'reminder', 'prompted'] = 'unknown'
 
     @model_validator(mode="before")
     @classmethod
@@ -147,6 +149,8 @@ def identify(db, item):
 class Observation(Memory):
     """Trusted intake: upstream scorer supplies ratings, not a retention decision."""
     event_id: Identifier
+    # Attested by the trusted capture adapter, never inferred from a quotation.
+    source_kind: Literal['user', 'self', 'profile', 'retrieval', 'assistant', 'summary', 'reflection']
     authorized: bool
     veto: bool
     score: Score
@@ -161,18 +165,27 @@ def remember(store, key, item):
         if item.field not in library.FIELDS[card["kind"]] or item.experienced > now()[:10]:
             raise Reject(422, "Choose a valid field and a non-future memory date.")
         origin = "user" if card["kind"] == "person" else "self"
+        if scored:
+            if item.veto or not item.authorized:
+                raise Reject(403, 'Not authorized for storage')
+            if item.source_kind not in ('user', 'self'):
+                # Recollection is not a new event. Reflections use source-bound readings instead.
+                return dict(state='ignored', decision='DERIVED')
+            if item.source_kind != origin:
+                raise Reject(422, 'Report does not match the speaker on this card')
         candidate = Candidate(scope=item.scope, authorized=item.authorized if scored else True,
                               veto=item.veto if scored else False, case=None, origin=origin,
-                              event_id=item.event_id if scored else uuid4().hex,
-                              candidate_id=f"card:{key}:{item.field}" if scored else "memory")
+                              event_id=item.event_id or uuid4().hex,
+                              candidate_id=f"card:{key}:{item.field}" if item.event_id else "memory")
         sample = Sample(evidence=item.text, mock_response=item.score.model_dump_json() if scored else "")
         job = Processor(store).submit(candidate, sample=sample, transaction=db, scored=scored,
+                                      provenance=(item.experienced, item.stimulus) if item.event_id else None,
                                       verified=None if scored else Verified.REMEMBER)
         decision = db.execute("SELECT decision FROM jobs WHERE id=?", (job,)).fetchone()[0]
         if decision != "KEEP" or (scored and item.score.seed):
             return dict(job=job, decision=decision, state="unassigned")
         # Replays must not restore a withdrawn grant or create a second fact.
-        grant = job if scored else uuid4().hex
+        grant = job if item.event_id else uuid4().hex
         prior = db.execute("SELECT id,state FROM readings WHERE grant_id=? ORDER BY id LIMIT 1", (grant,)).fetchone()
         if prior:
             if not db.execute("SELECT 1 FROM card_sources WHERE grant_id=?", (grant,)).fetchone():
@@ -180,6 +193,8 @@ def remember(store, key, item):
             return dict(job=job, decision=decision, **prior)
         db.execute("""INSERT INTO card_sources(job_id,observer,subject,grant_id,destination,experienced)
                       VALUES(?,?,?,?,?,?)""", (job, card["observer"], card["subject"], grant, key, item.experienced))
+        if item.stimulus != 'unknown':
+            db.execute('UPDATE card_sources SET stimulus=? WHERE grant_id=?', (item.stimulus, grant))
         stamp = now()
         rid = db.execute("""INSERT INTO readings(card,grant_id,started,finished,model,state,field,value,basis,reason)
             VALUES(?,?,?,?,?,'pending',?,?,'stated','Direct report; preserve the full wording.')""",

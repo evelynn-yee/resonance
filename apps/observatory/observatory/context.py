@@ -72,6 +72,12 @@ def project(db, query):
         view = card["timeline"].get(query.focus)
         if view and not view["disputed"]:
             include(result, query.focus, view)
+    # Never restore a challenged interpretation merely because its comparison
+    # is temporarily hidden (e.g. a new pending report changed the snapshot).
+    for row in db.execute("""SELECT u.field FROM understandings u JOIN reconsiderations r ON r.prior=u.id
+                           WHERE u.card=? AND u.state='approved' AND r.resolved IS NULL
+                           AND r.verdict != 'consistent'""", (card['id'],)):
+        result['interpretations'].pop(row[0], None)
     # Always include applicable boundaries before any requested focus.
     runs = {r["id"]: r for r in data["runs"]}
     sources = {s["grant_id"]: s for s in data["sources"]}
@@ -87,7 +93,7 @@ def project(db, query):
             source = sources[run["grant_id"]]
             result["reports"].append(dict(field=field, value=group["value"], revision=fact["id"],
                                           experienced=source["experienced"], author=fact["author"],
-                                          original_basis=run["basis"]))
+                                          original_basis=run["basis"], basis=fact["basis"]))
             if len(result["reports"]) == 4:
                 return result
     return result

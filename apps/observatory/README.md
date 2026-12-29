@@ -44,7 +44,7 @@ Stop the old service and take a cold backup before testing on copies.
    ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
    The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
    Never post the file or the full rendered Compose config.
-4. Follow Start below. This development branch migrates schemas 1–11 to 12 on first boot. Existing
+4. Follow Start below. This development branch migrates schemas 1–12 to 13 on first boot. Existing
    settings, diagnostic IDs and jobs should survive. Check these before use.
    Running old code on the migrated database is not a rollback.
 
@@ -54,7 +54,7 @@ Keep the newer data intact. The old release cannot see changes made after backup
 
 ## Card library · unreleased development version
 
-**Local experiment.** Starting this code migrates the database to schema 12.
+**Local experiment.** Starting this code migrates the database to schema 13.
 Use empty directories or stopped test copies, never operational mounts. To try it
 from this directory after development setup, in a fresh shell:
 
@@ -96,6 +96,30 @@ to stop. The test data remains in the temporary directory until removed.
    live agent connection, automatic identity matching, multi-source synthesis,
    model training or write to agent instructions. This small test library
    loads the full owner view, not a paginated production data set.
+
+## Evidence and blind review (schema 13)
+
+Submit only direct reports in **Add memory**. Record whether a choice was
+spontaneous, suggested or followed a reminder, if known. The label does not
+change its importance. A card entry, edited wording and subsequent readings
+of the same event share the same original. Distinct IDs alone cannot prove
+independence; the trusted caller must not relabel a retelling as a fresh report.
+Existing reports keep their original IDs; no speculative historical merges.
+
+In a space, open **Reconsider** on an approved understanding. Review the
+reports before **Blind second opinion**. Changed evidence, pending direct reports,
+disputes and a 30-day check are surfaced in the reflection queue on refresh.
+Use the manual option before broader or consequential use. No timer or automatic
+provider call. The interpreter sees original active reports for this dimension
+or time window, including pending or disputed evidence labelled as such. It
+never sees the old interpretation in pass one. The second request compares
+readings; it cannot change a card. Read both and check the sources before
+keeping or retiring the earlier interpretation. A previous approval cannot
+be revived after a correction or withdrawal via this panel. Resolved snapshots
+are not re-run. Missing cited reports hide the review. Over 12 events or 5,500
+UTF-8 input bytes, the review stops instead of silently dropping counterexamples.
+A disagreement is held out of reply context, not erased. A fresh reading can
+still be wrong. Use normal synthesis to propose a replacement.
 
 ### Agent spaces
 
@@ -213,7 +237,7 @@ pair. An optional focus adds one relationship dimension. A reader can select
 any dimension of that relationship, not just the preview selection. **Issue
 reader** replaces any existing token. Treat it like a password: shown once,
 expires in one hour or at service restart; revoke it here sooner if needed.
-Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-12-development).
+Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-13-development).
 The offline [study protocol](tests/influence.md) exercises hypothetical
 transfer with fixed notes. The synthetic host rehearsal in
 `observatory/rehearsal.py` tests explicit channel, conversation, sender, agent,
@@ -342,7 +366,7 @@ From `apps/observatory` with the development environment installed:
 This scripted example creates temporary settings and a temporary database,
 prints three views of the same relationship and removes the temporary files.
 It doesn't use configured mounts, a model or a network. In contrast, **starting
-the application** on this branch upgrades its database to schema 12. Use clean
+the application** on this branch upgrades its database to schema 13. Use clean
 test directories or a stopped copy, not an operational installation.
 
 The trusted fixture binds a retained observation to one observer and one
@@ -488,7 +512,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, original spaces for 10, reflection for 11, this branch for 12):
+copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, original spaces for 10, reflection for 11, identity links for 12, this branch for 13):
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify

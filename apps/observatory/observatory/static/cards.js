@@ -71,7 +71,7 @@ async function change(path, body = {}, open = false) {
       selected = result.id;
       $('search').value = $('filter').value = '';
     }
-    notice(({accepted: 'Added to the card.', pending: 'Suggestion ready for review.', skipped: 'No supported interpretation.',
+    notice(({compare: 'Comparison ready. Check the two readings.', accepted: 'Added to the card.', pending: 'Suggestion ready for review.', skipped: 'No supported interpretation.',
       human: 'Needs human review. No proposal generated.', failed: 'Interpretation failed. See Activity.'})[result?.state] || 'Saved.');
   } catch (err) {
     notice(err.message);
@@ -326,22 +326,57 @@ function inbox() {
   $('inbox').querySelector('summary').textContent = 'Reflection queue · ' + data.reflection.length;
   const steps = $('steps');
   steps.replaceChildren(el('small', 'Review experiences first. Reflections are optional and never become evidence.'));
-  const stages = {experience:'Review report', review:'Review draft', personal:'Reflect on field',
+  const stages = {reconsider:'Reconsider', experience:'Review report', review:'Review draft', personal:'Reflect on field',
     relationship:'Reflect on relationship'};
   for (const task of data.reflection) {
     const card = data.cards.find(c => c.id === task.card);
-    const where = task.reading ? 'report-' + task.reading :
+    const where = task.prior ? 'prior-' + task.prior : task.reading ? 'report-' + task.reading :
       (card.lenses?.[task.field] ? 'lens-' : 'field-') + task.field;
     const text = stages[task.stage] + ' · ' + title(card) + ' · ' +
       (task.reading ? '#' + task.reading : label(task.field));
     steps.append(action(text, () => {
       select(card.id);
       const target = $(where);
+      if (task.prior) target.open = true;
       target.tabIndex = -1;
       target.focus({preventScroll:true});
       target.scrollIntoView({block:'center'});
     }));
   }
+}
+function blindReview(c, item) {
+  const box = el('details', '', 'piece');
+  box.id = 'prior-' + item.prior;
+  const result = item.comparison;
+  const title = result ? 'Compare · ' + label(result.verdict) : 'Reconsider · ' + label(item.reason);
+  box.append(el('summary', title + ' · ' + label(item.field)),
+    el('p', 'Earlier interpretation: ' + item.hypothesis),
+    el('small', 'Only original reports enter the first request. The second compares the two readings. Neither is new evidence.'));
+  const path = '/' + c.id + '/reconsider/' + item.prior;
+  const body = {snapshot:item.snapshot};
+  const inputs = JSON.stringify(item.evidence, null, 2);
+  if (result) {
+    box.open = true;
+    box.append(el('p', 'Fresh reading: ' + result.reading), el('small', 'Cites: ' + result.citations.join(', ')),
+      el('p', result.reason, result.verdict === 'consistent' ? '' : 'warning'),
+      el('small', 'Keeping closes this comparison. It cannot restore an expired or superseded reading.'),
+      group(...['keep','retire'].map(choice => action(label(choice) + ' prior', () =>
+        change(path + '/resolve', {...body, action:choice})))));
+  } else {
+    const plan = data.pipeline;
+    const run = action('Blind second opinion', () => {
+      const model = plan.roles.interpreter;
+      if (confirm('Two calls to ' + model.model + ' at ' + plan.origins[model.provider] +
+          '. Cloud fees may apply. First send these reports; then send the earlier interpretation and fresh reading.\n\n' +
+          inputs + '\n\nEarlier interpretation: ' + item.hypothesis)) change(path, {...body, revision:plan.revision});
+    });
+    run.disabled = !!plan.blocked || item.blocked;
+    box.append(run);
+    if (run.disabled) box.append(el('small', item.blocked ? 'Too much evidence for a complete review.' : plan.blocked));
+  }
+  for (const entry of item.evidence.reports) for (const o of entry.observations)
+    box.append(el('p', '#' + entry.number + ' · ' + o.experienced + ' · ' + o.status + ' · ' + o.stimulus + ': ' + o.value));
+  return box;
 }
 function render() {
   inbox();
@@ -362,6 +397,7 @@ function render() {
     pane.append(group(action('Edit identity', () => editIdentity(identity(c.subject))),
       action('External identities', () => externalIdentities(c.subject))));
     perspectives(c, pane);
+    for (const item of data.reconsider.filter(r => r.card === c.id)) pane.append(blindReview(c, item));
     if (c.lenses) lenses(c, pane);
   }
   for (const r of data.runs.filter(r => r.card === c.id && ['pending', 'human'].includes(r.state))) pane.append(proposal(c, r));
@@ -440,10 +476,11 @@ function memory(c, field) {
   $('experienced').value = $('experienced').max = data.today;
   $('report').value = '';
   $('reviewReport').checked = false;
+  $('stimulus').value = 'unknown';
   $('memoryForm').onsubmit = event => {
     event.preventDefault();
     $('memoryDialog').close();
-    change('/' + c.id + '/memory', {scope:$('memoryScope').value, field:$('dimension').value, review:$('reviewReport').checked,
+    change('/' + c.id + '/memory', {scope:$('memoryScope').value, field:$('dimension').value, review:$('reviewReport').checked, stimulus:$('stimulus').value,
       experienced:$('experienced').value, text:$('report').value});
   };
   $('memoryDialog').showModal();

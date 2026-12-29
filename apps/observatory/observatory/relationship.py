@@ -111,7 +111,7 @@ def attach(card, today, runs, sources, ledger):
                     if state == "disputed":
                         blocked.add(key)
                     elif run["basis"] in ("stated", "observed"):
-                        pools[key].append((day, fact["id"], field, run["grant_id"], fact))
+                        pools[key].append((day, fact["id"], field, (source["scope"], source["event_id"]), fact))
     pools["development"] = pools["enduring"] + pools["atmosphere"]
     pools["turning_point"] = [row for row in pools["development"] if row[-1]["turning_point"]]
     if card["kind"] == "soul":
@@ -122,7 +122,7 @@ def attach(card, today, runs, sources, ledger):
     for key, rows in pools.items():
         groups = select(key, rows)
         view = card["lenses"][key] = dict(current=groups, summary=preview(groups),
-                                         available=len(rows), blocked=key in blocked)
+                                         available=len({r[3] for r in rows}), blocked=key in blocked)
         if key in blocked or len(groups) < (1 if key == "turning_point" else 2):
             continue
         if key in ("enduring", "development") and len({g["experienced"] for g in groups}) < 2:

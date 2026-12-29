@@ -19,7 +19,7 @@ async function run(t, mutate = () => {}) {
   let calls = 0;
   const hooks = linkedHooks('studio', async ({ cue, ...scope }) => {
     calls++;
-    assert.equal(cue, 'Trip maps?');
+    assert.equal(cue, t.source.content);
     const reply = { scope: structuredClone(scope), expiresAt: Date.now() + 900,
       facts: [{ kind: 'person', field: 'interests', value: 'paper maps' }] };
     mutate(t, reply);
@@ -57,4 +57,21 @@ test('linked: no lookup for projected, mismatched, retained, unbound or unrelate
     const t = turn(); change(t);
     assert.deepEqual(await run(t), { result: undefined, calls: 0 }, String(change));
   }
+});
+
+test('linked: suppress what is visible, not what used to be visible; allow explicit recall and corrections', async () => {
+  const t = turn();
+  t.event.payload.messages.unshift({ role:'assistant', content:'We talked about "paper maps".' });
+  assert.equal((await run(t)).result, undefined);
+  t.wire.content = t.source.content = 'Remind me about my maps';
+  assert.ok((await run(t)).result);
+  t.wire.content = t.source.content = 'Trip maps?';
+  const changed = await run(t, (_, r) => { r.facts[0].value = 'paper atlases'; r.facts[0].basis = 'correction'; });
+  assert.match(changed.result.payload.messages.at(-1).content, /owner correction.*paper atlases/);
+  t.event.payload.messages.shift();
+  assert.ok((await run(t)).result);
+  t.event.payload.instructions = 'paper maps';
+  assert.equal((await run(t)).result, undefined);
+  t.wire.content = t.source.content = 'Observatory · recalled text';
+  assert.equal((await run(t)).calls, 0);
 });

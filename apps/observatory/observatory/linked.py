@@ -65,10 +65,13 @@ def select(snapshot, match, cue, people):
                 overlap = len(terms & (words(value) | words(field)))
                 if not overlap and field != 'preferred_name':
                     continue
-                ranked.append((overlap, max(f['id'] for f in facts), card['kind'], field, value, extra))
+                corrected = all(f['basis'] == 'correction' for f in facts)
+                ranked.append((overlap, max(f['id'] for f in facts), card['kind'], field, value, extra, corrected))
     primary, secondary = [], []
-    for _, _, kind, field, value, extra in sorted(ranked, reverse=True):
+    for _, _, kind, field, value, extra, corrected in sorted(ranked, reverse=True):
         fact = dict(kind=kind, field=field, value=value)
+        if corrected:
+            fact['basis'] = 'correction'
         if extra:
             secondary.append(dict(fact, mention=handle))
         else:
@@ -94,6 +97,8 @@ class LinkedReader:
         if (a.harness != 'openclaw' or a.instance != self.instance or b.instance != self.instance or
                 not (b.harness == 'openclaw' or b.harness == 'discord' and b.kind == 'human')):
             return None
+        if 'Observatory ·' in item.cue:
+            return None  # do not search using our own injected block
         pair = identities.Conversation(observer=a, sender=b)
         match = identities.resolve(self.root, pair)
         facts = []

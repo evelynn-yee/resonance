@@ -61,7 +61,7 @@ class Processor:
 
     def submit(self, item: Candidate, *, verified: Verified | None = None,
                sample: Sample | llama.Evidence | None = None, _reference=False, revision=None, retry_of=None,
-               transaction=None, scored=False):
+               transaction=None, scored=False, provenance=None):
         # Commit an already scored observation and its card update atomically.
         if scored and (not isinstance(sample, Sample) or verified or item.duplicate_of):
             raise Reject(422, "Expected one scored observation")
@@ -88,6 +88,8 @@ class Processor:
         key = (item.scope, item.event_id, item.candidate_id)
         payload = sample.model_dump_json() if sample else ""
         fingerprint = hashlib.sha256((item.model_dump_json() + str(verified) + payload).encode()).hexdigest()
+        if provenance:
+            fingerprint = hashlib.sha256((fingerprint + json.dumps(provenance)).encode()).hexdigest()
         with (self.store.connection() if transaction is None else nullcontext(transaction)) as db:
             if transaction is None:
                 db.execute("BEGIN IMMEDIATE")

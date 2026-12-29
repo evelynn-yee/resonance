@@ -111,3 +111,17 @@ turn, whether an unlinked same-name speaker inherits a fact, and whether the
 reply uses the preference naturally without reciting an irrelevant backstory.
 Measure useful recall, wrong-person recall, stale facts, latency and prompt
 size. A successful identity lookup alone is not success on this test.
+
+## 008 · Memory must not corroborate itself
+
+**Memory may influence the acquisition of new experiences, but memory must
+not manufacture its own corroboration.**
+
+Remembering an earlier conversation might inspire a new experiment. Its
+result is new evidence. Recalling the conversation, paraphrasing it in a
+profile, or finding the paraphrase in a design document is not independent
+support for the original claim. A new interpretation may be worth keeping
+without making its premises any better supported.
+
+This is a design requirement, not a claim of enforcement. See the
+[repetition experiment](../experiments/README.md) for the behavioral test.

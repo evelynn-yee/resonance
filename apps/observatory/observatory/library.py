@@ -69,7 +69,7 @@ def bind(db, key, job):
 
 def sources(db):
     return [dict(r) for r in db.execute(
-        "SELECT j.id,j.scope,j.origin,r.evidence,s.* "
+        "SELECT j.id,j.scope,j.event_id,j.origin,r.evidence,s.* "
         + _RECORDS + "LEFT JOIN card_sources s ON s.job_id=j.id " + _CONDITIONS
         + " ORDER BY r.seq DESC")]
 
@@ -186,12 +186,18 @@ def snapshot(db):
     cards = {r["id"]: dict(r, history=[], versions={}, entries={}, timeline={})
              for r in db.execute("SELECT * FROM library ORDER BY id")}
     evidence = sources(db)
-    grants = {s["grant_id"] for s in evidence if s["grant_id"]}
+    grants = {s["grant_id"]: s for s in evidence if s["grant_id"]}
     runs = {}
     for row in db.execute("SELECT * FROM readings ORDER BY id DESC"):
         run = dict(row)
         if run["grant_id"] not in grants:
             run.update(state="unavailable", route=None, field=None, value=None, basis=None, reason=None)
+        else:
+            original = grants[run['grant_id']]
+            run['event'] = (original['scope'], original['event_id'])
+            name = run['field'] == 'preferred_name' and original['evidence'] == f"Call me {run['value']}."
+            if run['basis'] == 'stated' and run['value'] != original['evidence'] and not name:
+                run['basis'] = 'inferred'  # a shortened or rewritten proposal is not a direct report
         runs[row["id"]] = run
     today = now()[:10]
     seen = set()
@@ -204,6 +210,11 @@ def snapshot(db):
         if row["reading"] and runs[row["reading"]]["state"] == "unavailable":
             continue
         change = dict(row, turning_point=bool(row["turning_point"]), disputed=bool(row["disputed"]))
+        if row['reading']:
+            run = runs[row['reading']]
+            change['event'] = run['event']
+            change['basis'] = ('correction' if run['basis'] == 'stated' and row['value'] != run['value']
+                               else run['basis'])
         card["history"].append(change)
         if latest:
             card["versions"].setdefault(field, row["id"])

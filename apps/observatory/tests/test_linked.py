@@ -46,6 +46,7 @@ class Linked(unittest.TestCase):
             f = db.execute('SELECT id,fact FROM changes').fetchone()
             library.edit(db, self.key, library.Edit(fact=f['fact'], field='preferences', previous=f['id'], value='paper birds'))
         self.assertEqual(self.facts(sender=self.chat)[0]['value'], 'paper birds')
+        self.assertEqual(self.facts(sender=self.chat)[0]['basis'], 'correction')
         link = next(x for x in identities.listing(self.root, self.sid) if x['account'] == self.chat)
         identities.unlink(self.root, self.sid, identities.Unlink(subject='fern', id=link['id']))
         self.assertFalse(self.facts(sender=self.chat))
@@ -88,7 +89,7 @@ class Linked(unittest.TestCase):
     def test_scored_retention_and_replay(self):
         def submit(event, veto=False, **ratings):
             score = dict(E=0, R=0, P=0, D=0, N=0, V=0, F=0, challenge=False, seed=False, uncertain=False, why='example')
-            return spaces.remember(self.store, self.key, spaces.Observation(event_id=event, score=score | ratings,
+            return spaces.remember(self.store, self.key, spaces.Observation(event_id=event, source_kind='user', score=score | ratings,
                 text='paper maps', scope='synthetic', experienced='2004-04-02', field='interests', authorized=True, veto=veto))
         with self.assertRaises(Reject):
             submit('denied', veto=True, R=2)

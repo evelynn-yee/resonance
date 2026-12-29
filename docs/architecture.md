@@ -46,6 +46,16 @@ the room does not create a new relationship. The opt-in `linked` mode uses
 one socket request. The earlier identity-only and two-request modes remain
 as experimental controls. SDK tests use disposable hosts, not a deployment.
 
+## Original experiences versus feedback
+
+[Decision 008](decisions/README.md#008--memory-must-not-corroborate-itself)
+uses the existing scoped event key to count support. An interpretation is a
+review artifact, never a new event or standing instruction. Automation must
+label generated context before intake. A read does not touch a score, timestamp
+or revision. The owner can request a blind comparison on original reports
+without using the previous belief to select matching text. This does not
+control external profile files, other memory plugins, or the model's own habits.
+
 ## Where the boundaries are
 
 A correction in one application doesn't erase a previously exported file.

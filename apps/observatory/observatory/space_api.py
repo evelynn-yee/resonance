@@ -1,7 +1,7 @@
 """Space management is owner-only. A separate capability can only read private reply context."""
 from fastapi import APIRouter, Depends, Request
 
-from . import card_models, context, identities, library, spaces, understanding
+from . import card_models, context, identities, library, reconsider, spaces, understanding
 
 
 def install(app, root, guard, shared):
@@ -25,6 +25,7 @@ def install(app, root, guard, shared):
             db.execute("BEGIN")
             data = understanding.attach(db, library.snapshot(db))
             data["sources"] = [s for s in data["sources"] if s["grant_id"]]
+            data['reconsider'] = reconsider.reviews(db, data)
             return dict(data, reflection=understanding.cycle(db, data), pipeline=card_models.settings(db), identities=spaces.identities(db),
                         agent=spaces.agent_id(db), profile=None, blocked="Use space models.")
 
@@ -58,6 +59,16 @@ def install(app, root, guard, shared):
     @owner.post("/{sid}/cards/{key}/observations")
     def observe(key: int, item: spaces.Observation, store=Depends(local)):
         return spaces.remember(store, key, item)
+
+    @owner.post("/{sid}/cards/{key}/reconsider/{uid}")
+    def reconsider_prior(key: int, uid: int, item: reconsider.Request, store=Depends(local)):
+        return reconsider.run(store, key, uid, item)
+
+    @owner.post("/{sid}/cards/{key}/reconsider/{uid}/resolve")
+    def resolve_prior(key: int, uid: int, item: reconsider.Resolve, store=Depends(local)):
+        with store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            reconsider.resolve(db, key, uid, item)
 
     @owner.post("/{sid}/cards/{key}/access")
     def permission(key: int, item: context.Access, store=Depends(local)):
