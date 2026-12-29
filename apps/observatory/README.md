@@ -115,8 +115,11 @@ An Observatory agent is configured here, not discovered from another system.
 3. **Add memory** on a card. Choose Invented example or Personal observation. Use the date the experience happened, not
    today's date for a late arrival. On Soul, enter the agent's self-report;
    on Person, what the person told the agent; on Relationship, the agent's
-   own experience with that person. Retain, then **Review or revise** and
-   **Approve value**. Every entry needs an assigned source. A reviewed
+   own experience with that person. **Save report** adds routine reports
+   directly. Tick **Review before adding to card** to hold a report. When
+   held, use **Review or revise** and **Approve value**. Boundaries, uncertain
+   fields and competing preferences wait for review. No model calls on save.
+   Every entry needs an assigned source. A reviewed
    correction stays linked to the original. Withdrawal removes card use,
    not the stored observation or independent copies.
 4. Try these four invented Relationship reports exactly, one per entry:

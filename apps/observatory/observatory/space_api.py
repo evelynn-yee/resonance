@@ -55,6 +55,10 @@ def install(app, root, guard, shared):
     def memory(key: int, item: spaces.Memory, store=Depends(local)):
         return spaces.remember(store, key, item)
 
+    @owner.post("/{sid}/cards/{key}/observations")
+    def observe(key: int, item: spaces.Observation, store=Depends(local)):
+        return spaces.remember(store, key, item)
+
     @owner.post("/{sid}/cards/{key}/access")
     def permission(key: int, item: context.Access, store=Depends(local)):
         with store.connection() as db:

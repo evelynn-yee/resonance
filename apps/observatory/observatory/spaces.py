@@ -9,7 +9,7 @@ from uuid import uuid4
 from pydantic import Field, field_validator, model_validator
 
 from . import library
-from .policy import Candidate, Identifier, Sample, Strict
+from .policy import Candidate, Identifier, Sample, Score, Strict
 from .processor import Processor, Reject, Verified, now
 from .storage import Store
 from .timeline import Day
@@ -40,6 +40,7 @@ class Memory(Strict):
     field: Identifier
     experienced: Day
     text: library.Text
+    review: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -48,6 +49,7 @@ class Memory(Strict):
             data = dict(data)
             del data["synthetic"]
             data["scope"] = "synthetic"
+            data.setdefault("review", True)
         return data
 
     @field_validator("experienced")
@@ -142,24 +144,45 @@ def identify(db, item):
     return {"id": key}
 
 
+class Observation(Memory):
+    """Trusted intake: upstream scorer supplies ratings, not a retention decision."""
+    event_id: Identifier
+    authorized: bool
+    veto: bool
+    score: Score
+
+
 def remember(store, key, item):
-    """Owner attestation, not automatic retention or an agent write."""
-    with store.connection() as db:
-        card = library.target(db, key)
-    if item.field not in library.FIELDS[card["kind"]] or item.experienced > now()[:10]:
-        raise Reject(422, "Choose a valid field and a non-future memory date.")
-    origin = "user" if card["kind"] == "person" else "self"
-    candidate = Candidate(scope=item.scope, authorized=True, veto=False, case=None,
-                          origin=origin, event_id=uuid4().hex, candidate_id="memory")
-    job = Processor(store).submit(candidate, sample=Sample(evidence=item.text, mock_response=""),
-                                  verified=Verified.REMEMBER)
+    """A direct owner report or pre-scored event. No model or network calls."""
+    scored = isinstance(item, Observation)
     with store.connection() as db:
         db.execute("BEGIN IMMEDIATE")
-        grant = uuid4().hex
+        card = library.target(db, key)
+        if item.field not in library.FIELDS[card["kind"]] or item.experienced > now()[:10]:
+            raise Reject(422, "Choose a valid field and a non-future memory date.")
+        origin = "user" if card["kind"] == "person" else "self"
+        candidate = Candidate(scope=item.scope, authorized=item.authorized if scored else True,
+                              veto=item.veto if scored else False, case=None, origin=origin,
+                              event_id=item.event_id if scored else uuid4().hex,
+                              candidate_id=f"card:{key}:{item.field}" if scored else "memory")
+        sample = Sample(evidence=item.text, mock_response=item.score.model_dump_json() if scored else "")
+        job = Processor(store).submit(candidate, sample=sample, transaction=db, scored=scored,
+                                      verified=None if scored else Verified.REMEMBER)
+        decision = db.execute("SELECT decision FROM jobs WHERE id=?", (job,)).fetchone()[0]
+        if decision != "KEEP" or (scored and item.score.seed):
+            return dict(job=job, decision=decision, state="unassigned")
+        # Replays must not restore a withdrawn grant or create a second fact.
+        grant = job if scored else uuid4().hex
+        prior = db.execute("SELECT id,state FROM readings WHERE grant_id=? ORDER BY id LIMIT 1", (grant,)).fetchone()
+        if prior:
+            if not db.execute("SELECT 1 FROM card_sources WHERE grant_id=?", (grant,)).fetchone():
+                return dict(job=job, decision=decision, state="withdrawn")
+            return dict(job=job, decision=decision, **prior)
         db.execute("""INSERT INTO card_sources(job_id,observer,subject,grant_id,destination,experienced)
                       VALUES(?,?,?,?,?,?)""", (job, card["observer"], card["subject"], grant, key, item.experienced))
         stamp = now()
         rid = db.execute("""INSERT INTO readings(card,grant_id,started,finished,model,state,field,value,basis,reason)
-            VALUES(?,?,?,?,'owner quote','pending',?,?,'stated','Check this report before approval.')""",
-                         (key, grant, stamp, stamp, item.field, item.text)).lastrowid
-    return {"id": rid, "state": "pending"}
+            VALUES(?,?,?,?,?,'pending',?,?,'stated','Direct report; preserve the full wording.')""",
+            (key, grant, stamp, stamp, "scored quote" if scored else "owner quote", item.field, item.text)).lastrowid
+        state = "pending" if item.review else library.incorporate(db, card, rid)
+        return dict(id=rid, state=state, job=job, decision=decision)

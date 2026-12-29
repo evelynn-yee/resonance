@@ -34,15 +34,17 @@ examples and settings, not the Distillery owner password or the source lineage.
 Forge also has an independent CPU experiment for recovering weight differences
 after GGUF quantization. Lower weight error is not evidence of better behaviour.
 
-The [OpenClaw connector prototype](openclaw-connector.md) tests read-only
-prompt assembly offline. It does not collect sessions or call a live service.
+The development [OpenClaw connector](openclaw-connector.md) can read local
+cards for a linked speaker. It never captures conversations into Observatory.
+The owner can submit direct reports or pre-scored observations separately.
 
 ## Single-user target
 
 [Decision 007](decisions/README.md#007--carry-context-across-channels) separates
 continuity from delivery. The account pair selects the current perspective;
-the room does not create a new relationship. The identity and recall prototypes
-are still separate. This is a design decision, not a deployed connector.
+the room does not create a new relationship. The opt-in `linked` mode uses
+one socket request. The earlier identity-only and two-request modes remain
+as experimental controls. SDK tests use disposable hosts, not a deployment.
 
 ## Where the boundaries are
 

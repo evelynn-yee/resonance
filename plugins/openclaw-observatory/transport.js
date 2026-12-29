@@ -1,10 +1,14 @@
 import { request } from "node:http";
 import { isAbsolute } from "node:path";
 
-// Fixed request endpoint, no DNS, redirects, cookies, retries, caching or prompt.
+// Fixed local endpoints; no redirects, retries or caching. Only linked mode sends a cue.
 export function socketReader(socketPath, token) {
   return socketPost(socketPath, token, "/synthetic/v1/read", 4096, 300, reply =>
     !Object.keys(reply.cards).some(k => k !== "person"));
+}
+
+export function linkedSocket(socketPath, token) {
+  return socketPost(socketPath, token, "/local/v1/linked", 8192, 300, () => true);
 }
 
 export function identitySocket(socketPath, token) {
@@ -16,7 +20,7 @@ export function activeSocket(socketPath, token) {
 }
 
 function socketPost(socketPath, token, path, limit, timeout, accept) {
-  if (!isAbsolute(socketPath) || !/^[a-f0-9]{64}$/.test(token)) throw Error("Invalid rehearsal grant");
+  if (!isAbsolute(socketPath) || !/^[a-f0-9]{64}$/.test(token)) throw Error("Invalid Observatory socket or token");
   return scope => new Promise(resolve => {
     const body = JSON.stringify(scope);
     const req = request({ socketPath, path, method: "POST", agent: false,

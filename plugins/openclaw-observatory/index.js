@@ -3,10 +3,11 @@ import manifest from "./openclaw.plugin.json" with { type: "json" };
 import { rehearsal } from "./fixture.js";
 import { activeHooks } from "./active.js";
 import { identityHooks } from "./identity.js";
-import { activeSocket, identitySocket, socketReader } from "./transport.js";
+import { linkedHooks } from "./linked.js";
+import { linkedSocket, activeSocket, identitySocket, socketReader } from "./transport.js";
 import { makeHooks } from "./reader.js";
 
-const schema = buildJsonPluginConfigSchema(manifest.configSchema, { cacheKey: "observatory:pilot5" });
+const schema = buildJsonPluginConfigSchema(manifest.configSchema, { cacheKey: "observatory:pilot6" });
 
 export default definePluginEntry({
   id: manifest.id,
@@ -15,13 +16,16 @@ export default definePluginEntry({
   configSchema: () => schema,
   register(api) {
     const config = schema.safeParse(api.pluginConfig ?? {});
-    if (!config.success || !["synthetic", "synthetic-active", "synthetic-identity"].includes(config.data.mode)) return;
-    const { OBSERVATORY_REHEARSAL_SOCKET: path, OBSERVATORY_REHEARSAL_TOKEN: token } = process.env;
-    if (!path || !token) return;
+    if (!config.success || !config.data.mode || config.data.mode === "off") return;
     const { mode, instance, discord } = config.data;
-    if ((mode === "synthetic-identity") !== (instance !== undefined)) return;
-    if (discord !== undefined && mode !== "synthetic-identity") return;
-    const hooks = mode === "synthetic-identity"
+    const mapped = mode === "synthetic-identity" || mode === "linked";
+    if (mapped !== (instance !== undefined) || (discord !== undefined && !mapped)) return;
+    const prefix = mode === "linked" ? "OBSERVATORY_LINK" : "OBSERVATORY_REHEARSAL";
+    const path = process.env[prefix + "_SOCKET"], token = process.env[prefix + "_TOKEN"];
+    if (!path || !token) return;
+    const hooks = mode === "linked"
+      ? linkedHooks(instance, linkedSocket(path, token), { discord })
+      : mode === "synthetic-identity"
       ? identityHooks(instance, identitySocket(path, token), match =>
           api.logger?.debug?.(match ? "Observatory identity linked" : "Observatory identity unlinked"), { discord })
       : mode === "synthetic-active"

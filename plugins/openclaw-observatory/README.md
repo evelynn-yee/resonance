@@ -1,4 +1,30 @@
-# Observatory · offline OpenClaw prototype
+# Observatory · development OpenClaw connector
+
+Disabled by default. In an isolated local installation, link the OpenClaw agent
+and partner accounts once in the space editor. Use the same instance name for
+Discord and WebChat. The private reader shares the existing Observatory mounts;
+it does not start a queue, initialize a database or call a provider. Use a socket
+in a directory accessible only to the two trusted processes.
+
+1. Set `OBSERVATORY_CONFIG`, `OBSERVATORY_DATA`, `OBSERVATORY_INSTANCE` on the
+   reader and share `OBSERVATORY_LINK_SOCKET` (absolute path) and a fresh
+   `OBSERVATORY_LINK_TOKEN` (32 random bytes in lowercase hex) with the adapter.
+   Never reuse the owner password. From `apps/observatory`, with its environment:
+   `python -m uvicorn observatory.linked:factory --factory --uds "$OBSERVATORY_LINK_SOCKET" --no-access-log`.
+2. Use plugin config `{"mode":"linked","instance":"studio","discord":"direct-and-guild"}`
+   with the matching instance. Omit `discord` for WebChat and peer agents only;
+   `direct` accepts DMs without guilds. This is one trusted local instance, not
+   an isolation boundary for multiple owners. Stop the reader or rotate the
+   token to disable installation access. Unlink specific accounts in the UI.
+3. The current text cue goes to the socket. Selected facts enter the configured
+   model request and may influence visible answers. Check the destination and
+   participants. The adapter never saves a transcript or modifies stored messages;
+   the host, provider and model output can still retain information. Text-only
+   embedded requests are supported, not CLI or native app-server dispatch.
+   Run `TEST_LINKED=1 OPENCLAW_ROOT=... scripts/test-openclaw` from the repository
+   root for an offline exercise. No live server or credentials required for tests.
+
+## Original offline controls
 
 Disabled by default. Do not install on a live Gateway. The `synthetic` mode
 only accepts one invented direct conversation and a fictitious embedded
@@ -7,7 +33,7 @@ reflection. It does not own the memory or context engine slot.
 
 The prompt hook checks eligibility but contributes no content. The final
 request hook can add a reviewed synthetic preference to a copy of a matching
-request. All modes require `OBSERVATORY_REHEARSAL_SOCKET` and
+request. The three synthetic modes require `OBSERVATORY_REHEARSAL_SOCKET` and
 `OBSERVATORY_REHEARSAL_TOKEN` in the disposable process. No default reader. There is no fallback to early injection. This is not a working
 native Codex route or a claim that a provider retains nothing.
 

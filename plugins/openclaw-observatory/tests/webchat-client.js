@@ -31,12 +31,15 @@ async function send(rpc, profile, kind) {
     let result;
     try { result = await rpc("chat.history", { sessionKey }); }
     catch (err) {
-      if (/SessionMutationFactsUnavailable|Session access facts/.test(err.message)) continue;
+      // A just-created session can still be unavailable during a history read.
+      // Never repeat chat.send or treat a missing final reply as success.
+      if (err.code === 'UNAVAILABLE' || /SessionMutationFactsUnavailable|Session access facts/.test(err.message)) continue;
       throw err;
     }
     if (!result.messages.some(m => m.role === "assistant")) continue;
     assert.deepEqual(result.messages.map(m => m.role), ["user", "assistant"]);
     assert.ok(JSON.stringify(result.messages[0]).includes(message));
+    assert.ok(!JSON.stringify(result.messages).includes('paper lapwing'));
     assert.ok(JSON.stringify(result.messages[1]).includes("Fold-"));
     cases.push({ kind, sessionKey, profile });
     return;
@@ -64,7 +67,12 @@ async function personal(index) {
         clearTimeout(timer);
         pending.delete(id);
         if (res.ok) resolve(res.payload);
-        else reject(Object.assign(Error(res.error.message), { details: res.error.details }));
+        else {
+          const code = /^[A-Z_]{1,48}$/.test(res.error.code) ? res.error.code : 'UNKNOWN';
+          const transient = /SessionMutationFactsUnavailable|Session access facts/.test(res.error.message);
+          reject(Object.assign(Error(`RPC ${method}: ${code}` + (transient ? ' Session access facts' : '')),
+            { code, details: res.error.details }));
+        }
       });
       ws.send(JSON.stringify({ type: "req", id, method, params, expectedProfileId }));
     });
@@ -144,9 +152,9 @@ await shared(true);
 const all = readFileSync(join(HOME, "facts"), "utf8").trim().split("\n").map(s => JSON.parse(s));
 const facts = all.filter(f => !f.status);
 assert.equal(facts.length, 15);
-assert.deepEqual(all.filter(f => f.status).map(f => f.status), ["unlinked", "unlinked", "linked", "linked", "linked"]
+if (!process.env.OBSERVATORY_LINK_SOCKET) assert.deepEqual(all.filter(f => f.status).map(f => f.status), ["unlinked", "unlinked", "linked", "linked", "linked"]
   .map(s => "Observatory identity " + s));
-console.log("identity adapter: 2 unknown profiles, 2 owner UI turns, 1 agent turn; conflicting CLI, cron and tool skipped");
+if (!process.env.OBSERVATORY_LINK_SOCKET) console.log("identity adapter: 2 unknown profiles, 2 owner UI turns, 1 agent turn; conflicting CLI, cron and tool skipped");
 for (const { kind, sessionKey, profile } of cases) {
   const pair = facts.filter(f => f.key === sessionKey);
   const owner = profile === "gateway-owner";

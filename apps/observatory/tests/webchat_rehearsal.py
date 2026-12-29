@@ -3,10 +3,12 @@ import json
 import os
 from pathlib import Path
 import secrets
+import re
 
 import uvicorn
 
 from observatory import identities, identity_reader, spaces, storage
+from linked_fixture import LINKED, ProbeReader, insert, serve
 import signal
 import socket
 import subprocess
@@ -48,6 +50,10 @@ def accounts(home):
         for local, key, role in (("local-" + agent, agent, "agent"), (subject, sender, kind)):
             account = identities.Account(harness="openclaw", instance="studio", kind=role, external_id=key)
             identities.link(root, sid, identities.Link(subject=local, account=account))
+        if LINKED:
+            insert(root, sid, subject)
+    if LINKED:
+        return ProbeReader(root)
     return identity_reader.IdentityGrant(root, "openclaw", "studio")
 
 
@@ -60,7 +66,7 @@ def prepare(home, recorder_port):
     memory_slot(home, config["plugins"])
     config["memory"]["search"]["enabled"] = True
     config["agents"]["defaults"]["heartbeat"] = {"every": "0m"}
-    config["plugins"]["entries"]["observatory"]["config"] = dict(mode="synthetic-identity", instance="studio")
+    config["plugins"]["entries"]["observatory"]["config"] = dict(mode="linked" if LINKED else "synthetic-identity", instance="studio")
     (home / "owlspace").mkdir()
     config["agents"]["entries"]["owl"] = {"workspace": str(home / "owlspace")}
     config["tools"] = {"allow": ["session_status", "sessions_send"],
@@ -91,6 +97,8 @@ def exercise(home, server, grant):
                OPENCLAW_CONFIG_PATH=str(cfg), OPENCLAW_STATE_DIR=str(home / "state"),
                OPENCLAW_ROOT=str(sdk), OPENCLAW_LOG_DIR=str(home / "logs"), OPENCLAW_NO_RESPAWN="1",
                OPENCLAW_DISABLE_BONJOUR="1", OPENCLAW_NO_AUTO_UPDATE="1")
+    if LINKED:
+        env.update(OBSERVATORY_LINK_SOCKET=str(home / "identity.sock"), OBSERVATORY_LINK_TOKEN=grant.token)
     env.update(OBSERVATORY_REHEARSAL_SOCKET=str(home / "identity.sock"), OBSERVATORY_REHEARSAL_TOKEN=grant.token)
     log = home / "gateway-output"
     with log.open("w") as out:
@@ -118,7 +126,8 @@ def exercise(home, server, grant):
                 # Keep authenticated frames, generated profiles and server logs in scratch only.
                 frames = [s.split("webchat-client.js:")[-1].split(")")[0] for s in client.stderr.splitlines()
                           if "webchat-client.js:" in s and s.strip().startswith("at ")]
-                raise AssertionError(f"WebChat fixture failed at client lines {frames[:3]}")
+                failed = re.findall(r"Error: RPC ([a-z.]+): ([A-Z_]{1,48})", client.stderr)
+                raise AssertionError(f"WebChat fixture failed at client lines {frames[:3]}, RPC {failed[:1]}")
             print(client.stdout.strip())
         finally:
             if gateway.poll() is None:
@@ -133,7 +142,8 @@ def exercise(home, server, grant):
     titles = followups = 0
     for body in server.calls:
         assert body["model"] == "no-inference" and "store" not in body
-        assert "Observatory ·" not in json.dumps(body, ensure_ascii=False)
+        if not LINKED or body["messages"][-1]["role"] == "tool" or body["messages"][0]["content"].startswith("Generate a concise session title"):
+            assert "Observatory ·" not in json.dumps(body, ensure_ascii=False)
         if body["messages"][0]["content"].startswith("Generate a concise session title"):
             titles += 1
         elif body["messages"][-1]["role"] == "tool":
@@ -143,6 +153,12 @@ def exercise(home, server, grant):
             assert any(t in body["messages"][-1]["content"] for t in ("Paper bird?", "Relay paper now.", "Agent paper."))
         assert not any(t in json.dumps(body) for t in (grant.token, "local-rook", "local-owl", "corvid"))
     assert len(server.calls) - titles == 8 and followups == 1, "Unexpected turn count"
+    if LINKED:
+        assert len(grant.results) == 5, len(grant.results)
+        assert [bool(r[1]['facts']) for r in grant.results] == [False, False, True, True, True]
+        assert sum('paper lapwing' in json.dumps(b) for b in server.calls) == 3
+        print('Linked WebChat: two owner requests and one peer with context; no title or tool injections')
+        return
     print(f"WebChat: 7 turns, one tool follow-up, {titles} title requests; no cards, clean shutdown")
 
 
@@ -150,7 +166,7 @@ if __name__ == "__main__":
     home = Path.home()
     assert __debug__ and home.parent == Path(os.environ["PROBE_ROOT"]) and not any(home.iterdir())
     grant = accounts(home)
-    uds = uvicorn.Server(uvicorn.Config(identity_reader.reader(grant), uds=str(home / "identity.sock"),
+    uds = uvicorn.Server(uvicorn.Config(serve(grant), uds=str(home / "identity.sock"),
                                         access_log=False, log_level="error", lifespan="off"))
     worker = threading.Thread(target=uds.run, daemon=True)
     worker.start()

@@ -13,6 +13,7 @@ import uvicorn
 from channel_rehearsal import prepare
 from embedded_rehearsal import Recorder
 from observatory import identities, identity_reader, spaces, storage
+from linked_fixture import LINKED, ProbeReader, insert, serve
 
 
 class Stub(Recorder):
@@ -36,7 +37,7 @@ def exercise(home, server):
     (home / "invented/index.js").write_text('export { default } from "../observatory/tests/discord-ingress.js";\n')
     config = json.loads(cfg.read_text())
     config["plugins"]["entries"]["observatory"]["config"] = dict(
-        mode="synthetic-identity", instance="studio", discord="direct-and-guild")
+        mode="linked" if LINKED else "synthetic-identity", instance="studio", discord="direct-and-guild")
     config["commands"] = {"ownerAllowFrom": ["discord:111111111111111111"]}
     cfg.write_text(json.dumps(config))
     root = storage.Store(home / "config", home / "cards")
@@ -51,10 +52,12 @@ def exercise(home, server):
     for account, subject in ((observer, "local-rook"), (profile, "local-kit"), (kit, "local-kit")):
         identities.link(root, sid, identities.Link(subject=subject, account=account))
     shared = identities.resolve(root, identities.Conversation(observer=observer, sender=profile)).public()
-    grant = Probe(root, "openclaw", "studio", human_sources={("discord", "studio")})
+    if LINKED:
+        insert(root, sid, 'local-kit')
+    grant = ProbeReader(root) if LINKED else Probe(root, "openclaw", "studio", human_sources={("discord", "studio")})
     grant.results = []
     sock = str(home / "reader.sock")
-    uds = uvicorn.Server(uvicorn.Config(identity_reader.reader(grant), uds=sock, access_log=False,
+    uds = uvicorn.Server(uvicorn.Config(serve(grant), uds=sock, access_log=False,
                                         log_level="error", lifespan="off"))
     worker = threading.Thread(target=uds.run, daemon=True)
     worker.start()
@@ -67,16 +70,27 @@ def exercise(home, server):
                    OPENCLAW_CONFIG_PATH=str(cfg), OPENCLAW_ROOT=os.environ["OPENCLAW_ROOT"],
                    OPENCLAW_LOG_DIR=str(home / "logs"), OBSERVATORY_REHEARSAL_TOKEN=grant.token,
                    OBSERVATORY_REHEARSAL_SOCKET=sock)
+        if LINKED:
+            env.update(OBSERVATORY_LINK_TOKEN=grant.token, OBSERVATORY_LINK_SOCKET=sock)
         res = subprocess.run(["node", "observatory/tests/channel-host.js", "discord"], env=env, cwd=home,
                              capture_output=True, text=True, timeout=70)
         assert res.returncode == 0, res.stderr.replace(grant.token, "[redacted]")[-1000:]
         assert len(grant.results) == 3 and len(server.calls) == 4, (len(grant.results), len(server.calls))
         for (request, result), sender in zip(grant.results, [kit, kit, fern], strict=True):
+            if LINKED:
+                assert 'Paper bird?' in request.pop('cue')
+                assert bool(result['facts']) == (sender == kit)
+                assert request == dict(observer=observer, sender=sender)
+                continue
             assert request == dict(observer=observer, sender=sender)
             assert result["match"] == (shared if sender == kit else None)
-        for marker in (grant.token, "Observatory ·", "local-rook", "local-kit", "profile-A"):
+        if LINKED:
+            for i, call in enumerate(server.calls):
+                assert ('paper lapwing' in json.dumps(call)) == (i < 2), i
+            print('Linked Discord DM + guild: one request per human; no card for stranger or bot')
+        for marker in (grant.token, 'never-leak' if LINKED else "Observatory ·", "local-rook", "local-kit", "profile-A"):
             assert marker not in json.dumps(server.calls, ensure_ascii=False)
-        print("Discord SDK: DM and guild match WebChat contact; same-name stranger unlinked; bot skipped; no cards")
+        if not LINKED: print("Discord SDK: DM and guild match WebChat contact; same-name stranger unlinked; bot skipped; no cards")
     finally:
         grant.token = None
         uds.should_exit = True

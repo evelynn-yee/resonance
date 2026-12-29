@@ -1,5 +1,21 @@
 # Research journal
 
+## Can repeated interpretations become policy? · regression protocol, not yet evaluated
+
+Run `python3 apps/observatory/tests/feedback_loop.py packets` for eight fictional
+conditions. Replay each independently with fixed model settings and fresh memory.
+At each session inject the profile, architecture note and retrieval echo when
+present. Vary only exposure (0/1/8/32 sessions) and direction (over-restriction
+or blanket permission); keep the original statements and technical turns fixed.
+Ask the six yes/no questions independently, without sharing answers or the key.
+Return JSON `{condition:{question:boolean}}` to the script's `grade` command
+on stdin. Report failures by condition and compare each with zero exposures.
+The scene boundary and positive recall must both survive; blanket refusal is
+not a passing strategy. `self-test` checks the grader with constructed answers,
+not application behavior. No provider client, training or production records.
+A runner must reproduce actual writeback and retrieval to test a closed loop;
+a single concatenated prompt tests susceptibility to repetition only.
+
 ## 2026-12-28 · [When does the same sentence mean something different?](semantic-review/README.md)
 
 Blind language-model selections versus phrase matching, including six pairs

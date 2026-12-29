@@ -71,7 +71,7 @@ async function change(path, body = {}, open = false) {
       selected = result.id;
       $('search').value = $('filter').value = '';
     }
-    notice(({pending: 'Suggestion ready for review.', skipped: 'No supported interpretation.',
+    notice(({accepted: 'Added to the card.', pending: 'Suggestion ready for review.', skipped: 'No supported interpretation.',
       human: 'Needs human review. No proposal generated.', failed: 'Interpretation failed. See Activity.'})[result?.state] || 'Saved.');
   } catch (err) {
     notice(err.message);
@@ -186,9 +186,9 @@ function sources(c, pane) {
     const row = el('div', '', 'piece');
     const run = revision => change(base + '/interpret', {grant:s.grant_id, revision});
     const plan = data.pipeline;
-    const route = revision => change(base + '/route', {grant:s.grant_id, revision});
+    const route = revision => change(base + '/route', {grant:s.grant_id, revision, automatic:scoped});
     const tiers = action('Route evidence', () => {
-      if (confirm('Send this observation for ' + c.kind + ' review? Up to two calls. ' +
+      if (confirm('Send this observation for ' + c.kind + ' review? In spaces, full quotes and tentative interpretations can be added automatically. Up to two calls. ' +
           'Cloud fees may apply.\n\n' + rolesText(plan) + '\n\n' + s.evidence)) route(plan.revision);
     }, '');
     tiers.disabled = !!plan.blocked;
@@ -439,10 +439,11 @@ function memory(c, field) {
   if (field) $('dimension').value = field;
   $('experienced').value = $('experienced').max = data.today;
   $('report').value = '';
+  $('reviewReport').checked = false;
   $('memoryForm').onsubmit = event => {
     event.preventDefault();
     $('memoryDialog').close();
-    change('/' + c.id + '/memory', {scope:$('memoryScope').value, field:$('dimension').value,
+    change('/' + c.id + '/memory', {scope:$('memoryScope').value, field:$('dimension').value, review:$('reviewReport').checked,
       experienced:$('experienced').value, text:$('report').value});
   };
   $('memoryDialog').showModal();

@@ -3,7 +3,7 @@ import json
 from typing import Literal
 
 from . import card_models, card_router, llama
-from .library import FIELDS, Text, source, target
+from .library import FIELDS, Text, incorporate, source, target
 from .operator_api import checked
 from .policy import Identifier, Strict, _unique
 from .processor import Reject, now
@@ -11,6 +11,7 @@ from .processor import Reject, now
 
 class Run(Strict):
     grant: Identifier
+    automatic: bool = False
     revision: Identifier | None  # null is offline only
 
 
@@ -159,4 +160,6 @@ def _run(store, key, item, tiered):
         db.execute("""UPDATE readings SET route=?,state=?,finished=?,error=?,field=?,value=?,basis=?,reason=?
                       WHERE id=?""", (route, state, now(), error, result and result.field, result and result.value,
                                       result and result.basis, result and result.reason, rid))
+        if state == "pending" and item.automatic and db.execute("SELECT 1 FROM steward").fetchone():
+            state = incorporate(db, c, rid)
     return {"id": rid, "state": state}

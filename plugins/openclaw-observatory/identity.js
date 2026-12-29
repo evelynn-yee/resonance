@@ -110,7 +110,21 @@ export function conversation(instance, event, ctx, buildOrigin, policy = "off") 
 
 // One matching build per lookup. No transcript, prompt, session key, run ID or
 // channel metadata goes to Observatory. The result is not a hook return value.
-export function identityHooks(instance, post, report, { now = () => performance.now(), discord = "off" } = {}) {
+export function identityHooks(instance, post, report, options) {
+  return boundHooks(instance, {
+    current: () => true,
+    lookup: pair => post(pair),
+    finish(result) {
+      if (!exact(result, ["scope", "expiresAt", "match"])) return;
+      const m = result.match;
+      if (m !== null && (!exact(m, ["space", "observer", "subject"]) || typeof m.space !== "string" ||
+          !/^[0-9a-f]{32}$/.test(m.space) || !id(m.observer) || !id(m.subject) || m.observer === m.subject)) return;
+      report(m);
+    },
+  }, options);
+}
+
+export function boundHooks(instance, handler, { now = () => performance.now(), discord = "off" } = {}) {
   const pending = new Map();
   function check(_event, ctx) {
     pending.delete(ctx?.runId);
@@ -139,16 +153,15 @@ export function identityHooks(instance, post, report, { now = () => performance.
       const pair = conversation(instance, event, ctx, origin, discord);
       if (!pair) return;
       const messageId = binding.discord && event.messages.at(-1).__openclaw.transport.messageId;
-      const result = await post(pair);
+      const input = handler.current(event, ctx);
+      if (!input) return;
+      const result = await handler.lookup(pair, input);
       if (!valid() || (binding.discord && event.messages.at(-1)?.__openclaw?.transport?.messageId !== messageId) ||
           !equal(pair, conversation(instance, event, ctx, origin, discord)) ||
-          !exact(result, ["scope", "expiresAt", "match"]) || !equal(result.scope, pair) ||
+          !equal(input, handler.current(event, ctx)) || !equal(result?.scope, pair) ||
           !Number.isSafeInteger(result.expiresAt) || result.expiresAt <= Date.now() ||
           result.expiresAt > Date.now() + 1000) return;
-      const m = result.match;
-      if (m !== null && (!exact(m, ["space", "observer", "subject"]) || typeof m.space !== "string" ||
-          !/^[0-9a-f]{32}$/.test(m.space) || !id(m.observer) || !id(m.subject) || m.observer === m.subject)) return;
-      report(m);
+      return handler.finish(result, event, input);
     } catch { /* No fallback, no exceptions into model dispatch. */ }
     finally { if (pending.get(binding.runId) === item) pending.delete(binding.runId); }
   }

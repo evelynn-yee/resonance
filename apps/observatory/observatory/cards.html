@@ -124,8 +124,9 @@
     <label>Experienced on · UTC<input type="date" required id="experienced"></label>
     <label><span id="speaker"></span><input id="report" required maxlength="800"></label>
     <label>Data type<select id="memoryScope"><option value="synthetic">Invented example</option><option value="personal">Personal observation</option></select></label>
-    <small>Stores a source and proposes its wording for separate review. No model calls.</small>
-    <div class="actions"><button>Retain for review</button><button type="button" class="secondary cancel">Cancel</button></div>
+    <label><input type="checkbox" id="reviewReport"> Review before adding to card</label>
+    <small>Save a direct report in full. Conflicts and boundaries wait for review. No model calls.</small>
+    <div class="actions"><button>Save report</button><button type="button" class="secondary cancel">Cancel</button></div>
   </form>
 </dialog>
 <dialog id="reply">

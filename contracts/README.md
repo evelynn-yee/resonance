@@ -42,6 +42,20 @@ across awaits. Resolve afresh, skip absent links and never pass external
 account metadata into card text. A lookup doesn't prove a caller's identity
 or provide an atomic guarantee after it returns.
 
+## Linked recall (development)
+
+Separate local Unix socket, `POST /local/v1/linked`, bearer token, JSON,
+no-store. Send `{observer,sender,cue}` with the account keys below and the
+last 2,000 UTF-16 units of the current text. The cue is not persisted. Response:
+`{scope:{observer,sender},expiresAt,facts}`. Expiry is Unix milliseconds,
+under one second. Facts are at most four `{kind,field,value}` rows, current
+stated reports only, optionally one with `mention` (a unique explicit handle,
+not the speaker). No Soul, disputed, tentative or withdrawn content. Unknown
+pair: empty facts. Invalid namespace or credentials: 403. No writes or
+other endpoints. The single-instance token authorizes this reader, not the
+old rehearsal or private-reply routes. A credential holder can query linked
+pairs within that installation. Keep it with the trusted host, not a model.
+
 ## OpenClaw identity probe
 
 `synthetic-identity` requires a configured `instance` and its own disposable
@@ -278,12 +292,26 @@ No legacy library, Inbox or training feed is imported.
 - POST `/{key}/memory` with
   `{"synthetic":true,"field":"trust","experienced":"2001-04-01","text":"I could disagree without fear."}`.
   New clients send `"scope":"personal"` or `"scope":"synthetic"` instead of
-  the legacy `"synthetic":true`. Do not send both. This stores a source and
-  a pending quote, not an approved
-  write. Date must be a real, non-future UTC day. Use the existing edit,
+  the legacy `"synthetic":true`. Do not send both. New clients default to
+  automatic full-quote incorporation; `review:true` (legacy default) holds it.
+  Returns `{job,decision,id,state}`. Boundaries, aliases, uncertainties,
+  designed roles, disputes, future entries and competing single-choice values
+  or preferences remain pending. This is not semantic contradiction detection.
+  On `/route`, `automatic:true` also allows full statements and tentative
+  inferences in spaces. Shortened quotes and uncertain readings stay pending.
+  Tentative readings are never presented as statements in linked recall.
+  Date must be a real, non-future UTC day. Use the existing edit,
   dismiss, withdraw, models, route and understand contracts relative to this
   base. No general binding or unbacked additions. A source is scoped to one
   card. Fact dates describe validity, not the immutable experience day.
+- Owner POST `/{key}/observations`: same report plus `event_id`, `authorized`,
+  `veto` and `score` (strict existing seven ratings, three flags and `why`).
+  Use a stable event ID with one observation per scope/card/field/event. A
+  trusted caller supplies the report, field and precomputed scores; not a chat
+  hook. No recurrence proof or prior: F must be zero, challenges go to REVIEW.
+  Only a non-seed KEEP can create a source. Other results return `{job,decision,
+  state:"unassigned"}`; the caller must surface REVIEW. Identical replay cannot
+  reinstate a withdrawn source. The operator Inbox is separate from agent spaces.
 - Relationship cards add `lenses.enduring` and `lenses.atmosphere`, each with
   selected current groups, summary, available count, dispute block flag and
   optional understanding. Use lens name as the understanding field, never

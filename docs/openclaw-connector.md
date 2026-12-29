@@ -1,4 +1,28 @@
-# OpenClaw and Observatory: offline connector prototype
+# OpenClaw and Observatory: local connector
+
+## Linked mode (development)
+
+One authenticated local request resolves observer and speaker, selects current
+reports in that observer's space and rechecks both links before returning.
+WebChat profiles, Discord DMs and server channels can point to the same person.
+A direct agent message uses the responding agent's perspective. No fixture
+routes, model IDs, per-contact token ceremony, directory fetch or alias-based
+speaker recognition. See [configuration](../plugins/openclaw-observatory/README.md)
+and the [contract](../contracts/README.md#linked-recall-development).
+
+This is a lexical baseline, not semantic understanding. Except for preferred name,
+require a word in common with the current turn. A unique explicit `@handle` and
+another matching topic may retrieve one extra interest or preference, labelled
+separately. Misses, incidental word overlap and ambiguous references are possible.
+Never treat this selection as enforcement of natural-language sharing restrictions.
+Only enable it for spaces and model destinations appropriate for that audience.
+
+The SDK rehearsal checks actual outgoing payloads against a loopback recorder,
+not what a model would say. No claim of native Codex support, retention guarantees,
+feedback suppression or automatic live capture. The remaining sections describe
+the earlier experiments.
+
+## Rehearsal modes
 
 The [plugin](../plugins/openclaw-observatory/README.md) is off by default.
 The original `synthetic` mode requests one reviewed preference over a private
@@ -22,8 +46,8 @@ The controls and release decisions below describe the experiments as run, not
 standing user preferences. Today `identity.js` resolves accounts and reports a
 match without requesting cards. `active.js` and `observatory/active.py` accept
 only their paired fictional routes. Removing the direct-message check alone
-would not connect them. The next implementation should reuse the resolved
-account pair and the current card snapshot in one operation.
+would not connect them. The separate `linked` implementation reuses the
+account checks with the current card snapshot in one operation.
 
 ## Active recall (offline)
 

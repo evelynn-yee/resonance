@@ -157,6 +157,31 @@ def pending(db, key, rid, *, dismiss=False):
     return row
 
 
+def incorporate(db, card, rid):
+    """Apply a source once, under the existing field version and withdrawal checks."""
+    key = card['id']
+    row = pending(db, key, rid)
+    field, basis, value = row['field'], row['basis'], row['value']
+    if basis not in ('stated', 'inferred') or field in ('boundaries', 'uncertainties', 'aliases', 'designed_role'):
+        return 'pending'
+    if basis == 'stated' and value != source(db, card, row['grant_id']):
+        return 'pending'  # A shorter quote can omit a condition.
+    if db.execute("""SELECT 1 FROM readings WHERE card=? AND grant_id=? AND field=?
+                     AND state IN ('accepted','revised')""", (key, row['grant_id'], field)).fetchone():
+        return 'pending'
+    current = next(c for c in snapshot(db)['cards'] if c['id'] == key)
+    view = current['timeline'].get(field)
+    if view and (view['disputed'] or view['upcoming'] or
+                 (field in ('preferred_name', 'preferences', 'interaction', 'identity', 'role') and
+                  any(g['value'] != value for g in view['current']))):
+        return 'pending'
+    if any(h['field'] == field and h['created'] > row['started'] for h in current['history']):
+        return 'pending'
+    edit(db, key, Edit(proposal=rid, field=field, value=value, previous=current['versions'].get(field, 0)),
+         agent=card['observer'])
+    return 'accepted'
+
+
 def snapshot(db):
     cards = {r["id"]: dict(r, history=[], versions={}, entries={}, timeline={})
              for r in db.execute("SELECT * FROM library ORDER BY id")}

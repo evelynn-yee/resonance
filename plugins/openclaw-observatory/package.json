@@ -1,11 +1,11 @@
 {
   "name": "@binary-star-labs/openclaw-observatory",
   "version": "0.1.0-alpha.2",
-  "description": "Offline synthetic Observatory prompt rehearsal for OpenClaw",
+  "description": "Local Observatory recall and offline rehearsals for OpenClaw",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "files": ["index.js", "identity.js", "active.js", "reader.js", "transport.js", "fixture.js", "openclaw.plugin.json", "LICENSE"],
+  "files": ["index.js", "linked.js", "identity.js", "active.js", "reader.js", "transport.js", "fixture.js", "openclaw.plugin.json", "LICENSE"],
   "scripts": { "test": "node --test tests/*.test.js" },
   "engines": { "node": ">=24.22.1" },
   "peerDependencies": { "openclaw": "2026.12.14" },

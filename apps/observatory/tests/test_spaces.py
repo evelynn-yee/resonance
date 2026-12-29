@@ -87,12 +87,29 @@ class Web(unittest.TestCase):
     def test_personal_memory_origin(self):
         report = dict(scope="personal", text="My invented report", field="trust", experienced=day(3))
         self.post(self.rel + "/memory", dict(report, synthetic=True), 422)
-        self.approve(self.rel, report)
+        self.assertEqual(self.post(self.rel + "/memory", report)["state"], "accepted")
         data = self.request(self.a)
         self.assertEqual(data["sources"][0]["scope"], "personal")
         self.assertEqual(data["runs"][0]["state"], "accepted")
         self.post(self.rel + "/memory", memory("Invented legacy report"))
         self.assertEqual({s["scope"] for s in self.request(self.a)["sources"]}, {"synthetic", "personal"})
+
+    def test_scored_space_intake(self):
+        url = self.rel + '/observations'
+        score = dict(E=2, R=0, P=0, D=0, N=0, V=0, F=0, challenge=False,
+                     seed=False, uncertain=False, why='A memorable occasion.')
+        body = dict(scope='synthetic', experienced=day(), field='trust', text='I felt at ease.',
+                    event_id='scene', authorized=True, veto=False, score=score)
+        self.post(url, dict(body, veto=True), 403)
+        self.post(url, dict(body, authorized=False), 403)
+        self.assertFalse(self.request(self.a)['sources'])
+        result = self.post(url, body)
+        self.assertEqual(result['state'], 'accepted')
+        self.assertEqual(result, self.post(url, body))
+        self.post(url, dict(body, text='Different report.'), 409)
+        self.assertEqual(len(self.request(self.a)['sources']), 1)
+        self.assertFalse(self.request(self.b)['sources'])
+        self.assertEqual(self.post(url, dict(body, event_id='two', field='boundaries'))['state'], 'pending')
 
     def test_direction_settings_and_restart(self):
         self.post(self.rel + "/edit", dict(field="trust", value="No source", previous=0), 422)
