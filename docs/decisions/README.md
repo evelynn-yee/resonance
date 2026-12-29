@@ -125,3 +125,11 @@ without making its premises any better supported.
 
 This is a design requirement, not a claim of enforcement. See the
 [repetition experiment](../experiments/README.md) for the behavioral test.
+
+## 009 · Standing instructions require a separate decision
+
+A direct statement can establish what someone said without establishing a
+rule for all future situations. An observer's report, a correction or a
+reviewed interpretation is still not a standing directive. Neither importance
+nor repetition can promote it. The [profile experiment](experiments/feedback.md#profile-authority-follow-up)
+uses exact operator-reviewed wording as a small, explicit test of this distinction.

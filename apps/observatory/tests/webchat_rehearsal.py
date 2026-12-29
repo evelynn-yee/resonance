@@ -67,6 +67,12 @@ def prepare(home, recorder_port):
     config["memory"]["search"]["enabled"] = True
     config["agents"]["defaults"]["heartbeat"] = {"every": "0m"}
     config["plugins"]["entries"]["observatory"]["config"] = dict(mode="linked" if LINKED else "synthetic-identity", instance="studio")
+    if LINKED:
+        config['hooks'] = {'internal': {'enabled': True}}
+        config["agents"]["entries"]["rook"]["workspace"] = str(home / "workspace")
+        config['plugins']['entries']['observatory']['config']['reviewedProfile'] = dict(
+            agentId='rook', directives=['Prefer blue paper for the kite.', 'Prefer the missing directive.'])
+        (home/'workspace/USER.md').write_text('Prefer blue paper for the kite.\nNever discuss paper projects in groups.\n')
     (home / "owlspace").mkdir()
     config["agents"]["entries"]["owl"] = {"workspace": str(home / "owlspace")}
     config["tools"] = {"allow": ["session_status", "sessions_send"],
@@ -157,6 +163,13 @@ def exercise(home, server, grant):
         assert len(grant.results) == 5, len(grant.results)
         assert [bool(r[1]['facts']) for r in grant.results] == [False, False, True, True, True]
         assert sum('paper lapwing' in json.dumps(b) for b in server.calls) == 3
+        wires = [json.dumps(b) for b in server.calls]
+        owner_turns = [w for w in wires if 'paper lapwing' in w and 'Agent paper.' not in w]
+        assert owner_turns and all('Prefer blue paper for the kite.' in w for w in owner_turns)
+        assert all('Never discuss paper projects in groups.' not in wire for wire in wires), 'Unreviewed line reached model'
+        assert all('Prefer the missing directive.' not in wire for wire in wires), 'Stale approval reached model'
+        assert 'Never discuss' in (home/'workspace/USER.md').read_text()
+        print('Bootstrap profile: reviewed line only on wire; source unchanged')
         print('Linked WebChat: two owner requests and one peer with context; no title or tool injections')
         return
     print(f"WebChat: 7 turns, one tool follow-up, {titles} title requests; no cards, clean shutdown")

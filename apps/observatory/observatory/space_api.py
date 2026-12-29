@@ -1,7 +1,7 @@
 """Space management is owner-only. A separate capability can only read private reply context."""
 from fastapi import APIRouter, Depends, Request
 
-from . import card_models, context, identities, library, reconsider, spaces, understanding
+from . import card_models, context, identities, library, reconsider, rejections, spaces, understanding
 
 
 def install(app, root, guard, shared):
@@ -28,6 +28,18 @@ def install(app, root, guard, shared):
             data['reconsider'] = reconsider.reviews(db, data)
             return dict(data, reflection=understanding.cycle(db, data), pipeline=card_models.settings(db), identities=spaces.identities(db),
                         agent=spaces.agent_id(db), profile=None, blocked="Use space models.")
+
+    @app.get(base + "/{sid}/cards/rejections")
+    def rejected(store=Depends(local)):
+        with store.connection() as db:
+            db.execute('BEGIN')
+            return dict(limit=rejections.LIMIT, groups=rejections.listing(db, library.snapshot(db)))
+
+    @owner.post("/{sid}/cards/rejections/clear")
+    def clear_rejected(store=Depends(local)):
+        with store.connection() as db:
+            db.execute('DELETE FROM rejected_inputs')
+        return dict(state='cleared')
 
     @owner.post("/{sid}/cards/identities")
     def identity(item: spaces.Identity, store=Depends(local)):

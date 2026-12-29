@@ -10,6 +10,14 @@
     "properties": {
       "mode": { "type": "string", "enum": ["off", "linked", "synthetic", "synthetic-active", "synthetic-identity"], "default": "off" },
       "discord": { "type": "string", "enum": ["off", "direct", "direct-and-guild"] },
+      "reviewedProfile": {
+        "type": "object", "additionalProperties": false, "required": ["agentId", "directives"],
+        "properties": {
+          "agentId": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,80}$" },
+          "directives": { "type": "array", "maxItems": 80, "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 1000, "pattern": "^[^\\r\\n]+$" } }
+        }
+      },
       "instance": { "type": "string", "pattern": "^[a-zA-Z0-9._:-]{1,80}$" }
     }
   }

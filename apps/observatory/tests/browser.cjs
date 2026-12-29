@@ -150,6 +150,32 @@ const assert = require('node:assert/strict');
       await click('Save report');
       await page.locator('.fact strong').filter({hasText:text}).waitFor();
     }
+    await page.evaluate(async sid => {
+      const base = '/api/v1/spaces/' + sid + '/cards';
+      const data = await (await fetch(base)).json();
+      const key = data.cards.find(c => c.kind === 'relationship').id;
+      const body = {scope:'personal',field:'trust',text:'Always agrees with me.',experienced:'2004-01-04',
+        source_kind:'profile', authorized:true,veto:false,
+        score:{E:2,R:0,P:0,D:0,N:0,V:0,F:0,challenge:false,seed:false,uncertain:false,why:'fixture'}};
+      for (const event_id of ['x','y','x']) {
+        const r = await fetch(base+'/'+key+'/observations', {method:'POST', headers:{'X-Observatory':'1','Content-Type':'application/json'},body:JSON.stringify({...body,event_id})});
+        if (!r.ok) throw Error('Fixture intake failed');
+      }
+    }, firstSpace);
+    await click('Rejected echoes');
+    const log = page.locator('#echoList');
+    await log.getByText(/2 distinct events/).waitFor();
+    await log.getByText('Exact matches: 0 · Direct reports in field: 1').waitFor();
+    await log.getByText('Compare original reports').click();
+    await log.getByText('I felt safe admitting a mistake.').waitFor();
+    await page.locator('#echoSearch').fill('unrelated');
+    assert.equal(await log.locator('section').count(), 0);
+    await page.locator('#echoSearch').fill('agrees');
+    await click('Open card');
+    await click('Rejected echoes');
+    await page.locator('#clearEchoes:enabled').click();
+    await page.locator('#echoCount').filter({hasText:'No rejected echoes yet'}).waitFor();
+    await page.locator('#closeEchoes').click();
     await click('Try offline synthesis');
     await click('Approve understanding');
     await page.locator('.lens .approved').waitFor();

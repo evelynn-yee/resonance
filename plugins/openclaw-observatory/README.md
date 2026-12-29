@@ -137,3 +137,9 @@ human presence. See the isolation notes before running this test.
 
 See docs/openclaw-connector.md in Resonance for results and remaining tests.
 Software: AGPL-3.0-only. Original documentation: CC BY-SA 4.0.
+
+Optional [reviewed workspace profile](../../docs/openclaw-connector.md#reviewed-workspace-profile-optional):
+`reviewedProfile` in linked mode projects only explicitly approved, still-present
+one-line directives before bootstrap injection for one agent. Off by default.
+This changes the prompt for **all bootstrap runs** of that agent, independently
+of account linkage. It does not edit files or approve memories.

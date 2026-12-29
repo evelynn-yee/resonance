@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from pydantic import Field, field_validator, model_validator
 
-from . import library
+from . import library, rejections
 from .policy import Candidate, Identifier, Sample, Score, Strict
 from .processor import Processor, Reject, Verified, now
 from .storage import Store
@@ -170,6 +170,7 @@ def remember(store, key, item):
                 raise Reject(403, 'Not authorized for storage')
             if item.source_kind not in ('user', 'self'):
                 # Recollection is not a new event. Reflections use source-bound readings instead.
+                rejections.record(db, key, item)
                 return dict(state='ignored', decision='DERIVED')
             if item.source_kind != origin:
                 raise Reject(422, 'Report does not match the speaker on this card')

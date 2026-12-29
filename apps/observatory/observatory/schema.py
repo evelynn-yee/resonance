@@ -166,3 +166,11 @@ EVIDENCE_SCHEMA = (
         reading TEXT NOT NULL, citations TEXT NOT NULL, verdict TEXT NOT NULL, reason TEXT NOT NULL,
         resolved TEXT, UNIQUE(prior, snapshot))""",
 )
+
+# Rolling operator diagnostics. This table cannot serve as an intake source.
+REJECTION_SCHEMA = (
+    '''CREATE TABLE rejected_inputs (
+        id INTEGER PRIMARY KEY, card INTEGER NOT NULL REFERENCES library(id),
+        field TEXT NOT NULL, scope TEXT NOT NULL, event TEXT NOT NULL, kind TEXT NOT NULL,
+        value TEXT NOT NULL, created TEXT NOT NULL, UNIQUE(card,field,scope,event,kind))''',
+)

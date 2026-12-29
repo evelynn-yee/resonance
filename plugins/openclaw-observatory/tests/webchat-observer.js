@@ -10,7 +10,7 @@ export default {
   register(api) {
     const record = data => appendFileSync(join(process.env.HOME, "facts"), JSON.stringify(data) + "\n");
     // Register the packaged adapter beside this test-only metadata observer.
-    adapter.register({ pluginConfig: api.pluginConfig, on: (...args) => api.on(...args),
+    adapter.register({ registerHook: (...args) => api.registerHook(...args), pluginConfig: api.pluginConfig, on: (...args) => api.on(...args),
       logger: { debug: status => record({ status }) } });
     const hooks = makeHooks(rehearsal, () => record({ unexpectedRead: true }));
     for (const hook of ["before_prompt_build", "before_model_request"]) {

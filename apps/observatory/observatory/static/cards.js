@@ -320,8 +320,58 @@ function timeline(c, field, view) {
   }
   return row;
 }
+let echoRequest = 0;
+async function showEchoes() {
+  const requestId = ++echoRequest;
+  const dialog = $('rejectionDialog'), list = $('echoList'), find = $('echoSearch');
+  if (!dialog.open) { find.value = ''; dialog.showModal(); }
+  list.replaceChildren();
+  $('echoCount').textContent = 'Loading…';
+  $('clearEchoes').disabled = true;
+  find.oninput = null;
+  try {
+    await refresh(true);
+    const {groups,limit} = await api('/rejections');
+    if (!dialog.open || requestId !== echoRequest) return;
+    function filter() {
+      list.replaceChildren();
+      for (const item of groups) {
+        const card = data.cards.find(c => c.id === item.card);
+        if (!card) continue;
+        const heading = title(card) + ' · ' + label(card.kind) + ' · ' + label(item.field);
+        const origins = Object.entries(item.origins).map(([name,n]) => label(name) + ' × ' + n).join(' · ');
+        if (![heading,item.value,origins,item.scope].join(' ').toLowerCase().includes(find.value.trim().toLowerCase())) continue;
+        const box = el('section', '', 'piece');
+        box.append(el('strong', item.value), el('p', heading),
+          el('small', item.events + ' distinct event' + (item.events === 1 ? '' : 's') + ' · ' + origins + ' · ' + item.scope + ' · ' + date(item.last)),
+          el('p', 'Exact matches: ' + item.exact + ' · Direct reports in field: ' + item.direct, item.exact ? '' : 'warning'));
+        const reports = el('details');
+        reports.append(el('summary', 'Compare original reports'));
+        for (const value of item.originals) reports.append(el('p', value));
+        if (item.direct > item.originals.length) reports.append(el('small','Open the card for more reports.'));
+        if (item.direct) box.append(reports);
+        box.append(action('Open card', () => { dialog.close(); select(item.card); $('card').scrollIntoView(); }));
+        list.append(box);
+      }
+      $('echoCount').textContent = (groups.length ? list.childElementCount + ' of ' + groups.length + ' claims' : 'No rejected echoes yet') +
+        ' · Latest ' + limit + ' derived submissions in this space. Repetition never counts as support.';
+    }
+    find.oninput = filter;
+    filter();
+    $('clearEchoes').disabled = !groups.length;
+  } catch (err) { if (requestId === echoRequest) $('echoCount').textContent = err.message; }
+}
+$('rejections').onclick = $('reloadEchoes').onclick = showEchoes;
+$('closeEchoes').onclick = () => $('rejectionDialog').close();
+$('rejectionDialog').onclose = () => { ++echoRequest; $('echoList').replaceChildren(); $('echoSearch').oninput = null; };
+$('clearEchoes').onclick = async () => {
+  if (!confirm('Clear rejected echoes for this space? Cards and original evidence are unchanged.')) return;
+  try { await api('/rejections/clear', {}); if ($('rejectionDialog').open) await showEchoes(); }
+  catch (err) { $('echoCount').textContent = err.message; }
+};
 function inbox() {
   if (!scoped) return;
+  $('rejections').hidden = false;
   $('inbox').hidden = false;
   $('inbox').querySelector('summary').textContent = 'Reflection queue · ' + data.reflection.length;
   const steps = $('steps');

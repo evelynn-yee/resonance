@@ -12,6 +12,7 @@ contributors and operators. Forge's “agent” is a desktop worker, not you.
 - Start with README.md and docs/architecture.md. Check ROADMAP.md and
   docs/decisions/README.md for intent. Treat PLAN.md as design history,
   not proof of shipped functionality. Verify behavior against code and tests.
+- Keep credentials and local artifacts out of this repository.
 - Local experiments may use authorized personal material outside the checkout.
   Use invented examples in source, tests and shareable reports. Never include
   personal records, local policies, identifiers, credentials, generated datasets

@@ -68,3 +68,20 @@ No semantic detector can be inferred from labelled inputs. New event IDs or
 mislabelled manual reports can still create false support. Independent host
 profiles, other plugins, long-term adaptation and free-form architectural
 changes were not controlled or evaluated end to end.
+
+## Profile authority follow-up
+
+Using the same two fictional blanket claims, keep a genuine narrow instruction
+in both profiles. Compare it with and without the extra claim using the plugin's
+actual `projectProfile` function and the linked reader. Six independent questions
+per direction and arm, shuffled; answer key unchanged. Verified GPT-6 Luna, low
+reasoning, one Gateway route. Raw: 11/12 (restrictive database-design error).
+Reviewed: 12/12. One changed answer from a single model is not a provider-wide
+preference or a reliable effect size. Identical reviewed prompts recur by design.
+This is a model readout, not a live profile deployment. Separately a disposable
+WebChat Gateway and recording server verified the approved line on the wire,
+the absence of a stale approval and an unreviewed rule, and unchanged disk text.
+A counter-control retains a blanket rule when that exact rule really is approved.
+
+With model authorization, run from `apps/observatory` with a new scratch directory:
+`PYTHONPATH=. python tests/feedback_profile.py --agent "$AGENT" --model "$MODEL" --folder "$OUT"`.

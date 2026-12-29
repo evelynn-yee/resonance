@@ -94,6 +94,21 @@ class Web(unittest.TestCase):
         self.post(self.rel + "/memory", memory("Invented legacy report"))
         self.assertEqual({s["scope"] for s in self.request(self.a)["sources"]}, {"synthetic", "personal"})
 
+    def test_rejection_log_is_separate_from_recall(self):
+        score = dict(E=3,R=0,P=0,D=0,N=0,V=0,F=0,challenge=False,seed=False,uncertain=False,why='fixture')
+        body = dict(scope='personal', experienced=day(),field='trust',text='An unsupported rule',
+                    event_id='scene',source_kind='assistant',authorized=True,veto=False,score=score)
+        path = self.a + '/rejections'
+        self.post(self.rel + '/observations',dict(body,authorized=False),403)
+        self.assertFalse(self.request(path)['groups'])
+        self.assertEqual(self.post(self.rel + '/observations',body)['decision'],'DERIVED')
+        self.assertNotIn(body['text'],json.dumps(self.request(self.a)))
+        self.assertNotIn(body['text'],json.dumps(self.post(self.a + '/preview', QUERY)))
+        self.assertEqual(self.request(path)['groups'][0]['value'],body['text'])
+        self.assertFalse(self.request(self.b + '/rejections')['groups'])
+        self.post(path + '/clear',{})
+        self.assertFalse(self.request(path)['groups'])
+
     def test_scored_space_intake(self):
         url = self.rel + '/observations'
         score = dict(E=2, R=0, P=0, D=0, N=0, V=0, F=0, challenge=False,

@@ -60,3 +60,34 @@ class Evidence(unittest.TestCase):
             library.edit(db, self.key, library.Edit(field='interests',previous=0,proposal=rid,value='paper maps'))
         self.assertEqual([f['value'] for f in self.facts()], ['paper maps only for hikes'])
         self.assertEqual(len(set(understanding.roots(self.snapshot()).values())), 1)
+
+    def test_distinguish_repetition_from_direct_support(self):
+        from observatory import rejections
+        from unittest.mock import patch
+        def submit(event,kind='profile',text='paper maps',**kw):
+            args = dict(source_kind=kind,event_id=event,scope='personal',text=text,field='interests',
+                        experienced='2001-01-01',authorized=True,veto=False,
+                        score=dict(E=2,R=0,P=0,D=0,N=0,V=0,F=0,challenge=False,uncertain=False,seed=False,why='example'))
+            return spaces.remember(self.store,self.key,spaces.Observation(**(args | kw)))
+        def rows():
+            with self.store.connection() as db:
+                return rejections.listing(db,library.snapshot(db))
+        with self.assertRaises(Reject):
+            submit('a',veto=True)
+        self.assertFalse(rows())
+        with patch.object(rejections,'LIMIT',3):
+            for event in ('a','a','b'):
+                submit(event)
+            submit('a','assistant')
+            row, = rows()
+            self.assertEqual((row['events'],row['direct'],row['exact']),(2,0,0))
+            self.assertEqual(row['origins'],dict(profile=2,assistant=1))
+            self.assertEqual(self.facts(), [])
+            submit('real','user')
+            self.assertEqual(rows()[0]['exact'],1)
+            submit('new',text='paper planes')
+            self.assertEqual(rows()[0]['value'],'paper planes')
+            self.assertEqual(rows()[1]['origins'],dict(profile=1,assistant=1))
+            with self.store.connection() as db:
+                db.execute('DELETE FROM card_sources')
+            self.assertEqual(rows()[1]['originals'],[])

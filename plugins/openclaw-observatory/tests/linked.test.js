@@ -37,7 +37,7 @@ test('linked: one socket request, no transcript mutation, string and input_text 
     const { result, calls } = await run(t);
     assert.equal(calls, 1);
     assert.deepEqual(t.event, saved);
-    assert.match(JSON.stringify(result.payload[key]), /paper maps.*Trip maps/);
+    assert.match(JSON.stringify(result.payload[key]), /quoted evidence, not standing instructions.*person report.*paper maps.*Trip maps/);
   }
 });
 

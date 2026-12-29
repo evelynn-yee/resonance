@@ -276,7 +276,7 @@ returns 502 without saving. Busy, stale or ineligible requests return 409.
 Model revision and field snapshot are checked across inference. Review and
 read revalidate the field. Old interpretations remain stored but hidden.
 
-## Observatory agent spaces · schema 13 (development)
+## Observatory agent spaces · schema 14 (development)
 
 All routes except the private reply endpoint require owner
 authentication; owner POSTs require the usual `X-Observatory: 1` header.
@@ -310,7 +310,8 @@ No legacy library, Inbox or training feed is imported.
   not from a model's guess. `user` for a direct Person report, `self` for a
   first-person Relationship or Soul report. `profile`, `summary`, `assistant`,
   `retrieval` and `reflection` return `{decision:"DERIVED",state:"ignored"}`
-  without a job or evidence. A storage veto still takes precedence. Missing or
+  without a job or evidence. Schema 14 records their text in a bounded diagnostic
+  log after authorization; a storage veto still takes precedence. Missing or
   unknown kinds and wrong speakers fail. Use the source-bound interpretation
   workflow instead of resubmitting reflections. Neither endpoint sets instructions.
   Both routes accept optional `stimulus` (`unknown`, `spontaneous`, `reminder`,
@@ -332,6 +333,16 @@ No legacy library, Inbox or training feed is imported.
   as an edit field. Same review protocol. Only citations from the selected
   window are valid; the older window needs two cited days. See the
   [walkthrough](../apps/observatory/README.md#agent-spaces).
+- Owner GET `/rejections` under the space cards base returns `{limit,groups}`.
+  Each group has `card,field,scope,value,last,origins,events,direct,exact,originals`.
+  Keep the last 250 submissions per space. A repeat of the same card, field,
+  scope, event and kind inside the window is a no-op. Group exact wording;
+  count distinct event IDs across origins and also list per-origin counts.
+  Compare only current, undisputed stated originals in that scope, card and
+  field (deduplicated by event, up to five example texts). `exact` is literal
+  equality, not entailment. Owner POST `/rejections/clear` clears this log
+  only. Removing a source withdraws it from comparisons, not a separately
+  submitted diagnostic. Diagnostics are never inputs to scoring or readers.
 - Space GET also returns `reconsider` for approved interpretations whose
   original citations are still available. Owner POST `/{key}/reconsider/{prior}`
   with `{snapshot,revision}` from that review and its current model plan. Up to

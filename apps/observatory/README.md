@@ -44,7 +44,7 @@ Stop the old service and take a cold backup before testing on copies.
    ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
    The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
    Never post the file or the full rendered Compose config.
-4. Follow Start below. This development branch migrates schemas 1–12 to 13 on first boot. Existing
+4. Follow Start below. This development branch migrates schemas 1–13 to 14 on first boot. Existing
    settings, diagnostic IDs and jobs should survive. Check these before use.
    Running old code on the migrated database is not a rollback.
 
@@ -54,7 +54,7 @@ Keep the newer data intact. The old release cannot see changes made after backup
 
 ## Card library · unreleased development version
 
-**Local experiment.** Starting this code migrates the database to schema 13.
+**Local experiment.** Starting this code migrates the database to schema 14.
 Use empty directories or stopped test copies, never operational mounts. To try it
 from this directory after development setup, in a fresh shell:
 
@@ -96,6 +96,22 @@ to stop. The test data remains in the temporary directory until removed.
    live agent connection, automatic identity matching, multi-source synthesis,
    model training or write to agent instructions. This small test library
    loads the full owner view, not a paginated production data set.
+
+## Rejected echoes (schema 14)
+
+Choose **Agent spaces → a space → Rejected echoes** to inspect newly submitted
+derived material that was refused as evidence. Search by claim, person, field or
+origin. Claims without exact matches come first, then the most repeated ones.
+Compare the wording with up to five original reports or open the card. The
+number of reports in a field does not mean they support this claim. A paraphrase
+may also be reasonable without an exact match. There is no confidence score.
+
+The log retains the last 250 authorized derived submissions in each space,
+including their text. Rejections are diagnostics, not observations. Clearing
+this log does not change cards. Nothing is backfilled. No live listener captures
+edits to host profiles or model turns; only the scored endpoint feeds this log.
+Storage vetoes, unauthorized input, low-scoring PASS events and ordinary review
+dismissals do not enter it. Refresh the panel with **Reload**.
 
 ## Evidence and blind review (schema 13)
 
@@ -237,7 +253,7 @@ pair. An optional focus adds one relationship dimension. A reader can select
 any dimension of that relationship, not just the preview selection. **Issue
 reader** replaces any existing token. Treat it like a password: shown once,
 expires in one hour or at service restart; revoke it here sooner if needed.
-Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-13-development).
+Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-14-development).
 The offline [study protocol](tests/influence.md) exercises hypothetical
 transfer with fixed notes. The synthetic host rehearsal in
 `observatory/rehearsal.py` tests explicit channel, conversation, sender, agent,
@@ -366,7 +382,7 @@ From `apps/observatory` with the development environment installed:
 This scripted example creates temporary settings and a temporary database,
 prints three views of the same relationship and removes the temporary files.
 It doesn't use configured mounts, a model or a network. In contrast, **starting
-the application** on this branch upgrades its database to schema 13. Use clean
+the application** on this branch upgrades its database to schema 14. Use clean
 test directories or a stopped copy, not an operational installation.
 
 The trusted fixture binds a retained observation to one observer and one
@@ -512,7 +528,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, original spaces for 10, reflection for 11, identity links for 12, this branch for 13):
+copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, original spaces for 10, reflection for 11, identity links for 12, blind review for 13, this branch for 14):
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify

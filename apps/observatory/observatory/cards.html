@@ -30,6 +30,7 @@
         <option value="">All cards</option><option value="soul">Soul</option>
         <option value="person">Person</option><option value="relationship">Relationship</option>
       </select>
+      <button id="rejections" class="secondary" hidden>Rejected echoes</button>
       <details id="inbox" hidden><summary></summary><div id="steps"></div></details>
       <nav id="library" aria-label="Card library"></nav>
     </aside>
@@ -41,6 +42,13 @@
     </aside>
   </div>
 </main>
+<dialog id="rejectionDialog" aria-labelledby="rejectionTitle">
+  <div class="bar"><h2 id="rejectionTitle">Rejected echoes</h2><button id="closeEchoes" class="secondary">Close</button></div>
+  <p>Repeated claims, not memories. Compare the wording with direct reports in the same field. A related report is not necessarily support.</p>
+  <label>Find a claim or person<input type="search" id="echoSearch"></label>
+  <div class="actions"><button id="reloadEchoes" class="secondary">Reload</button><button id="clearEchoes" class="secondary">Clear log</button></div>
+  <p id="echoCount" role="status"></p><div id="echoList"></div>
+</dialog>
 <dialog id="models">
   <h2>Card models</h2>
   <p>Choose each role separately. Saving makes no calls and does not change the memory scorer.</p>

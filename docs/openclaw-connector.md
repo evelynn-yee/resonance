@@ -31,6 +31,35 @@ back to the socket and does not change retention or the host's standing profile.
 The current cue cannot contain the adapter's own background marker. Edits are
 labelled as corrections, not new statements.
 
+## Reviewed workspace profile (optional)
+
+For a one-directive-per-line workspace `USER.md`, the operator can configure
+an exact list for **one agent**. Example plugin configuration:
+
+```json
+{"mode":"linked","instance":"studio","reviewedProfile":{"agentId":"rook","directives":["Prefer blue paper for the kite."]}}
+```
+
+Use internal hooks (`hooks.internal.enabled`) and check the target workspace
+and agent. The `agent:bootstrap` hook replaces only the in-memory eligible
+workspace-root `USER.md` with its intersection with the reviewed text, in
+file order, ignoring duplicates. It does not write the file or add absent
+lines. Empty list means no lines; omitted setting means no filtering. Each
+line must be complete, including exceptions. Do not use multiline instructions
+or context-dependent headings. Review changes explicitly. Dropping a line
+from the file stops projection but does not revoke its configured approval:
+remove it from the list to revoke it permanently. The operator is responsible
+for confirming provenance; the plugin cannot authenticate who wrote a line.
+
+This applies to bootstrap runs for that agent, not just linked conversations.
+It does not depend on a running lookup socket. Other agents, shared or personal
+profiles, other files, memory search, later hooks and old sessions are not
+covered. Without the hook or with the plugin off the host behaves normally.
+This is not a policy enforcement boundary. Do not rely on it to remove a live
+instruction. Verify the wire on a disposable setup before use. No rejected
+profile lines are sent to Observatory by this hook. Linked recall separately
+labels person reports, observer reports and owner corrections as evidence.
+
 ## Rehearsal modes
 
 The [plugin](../plugins/openclaw-observatory/README.md) is off by default.
