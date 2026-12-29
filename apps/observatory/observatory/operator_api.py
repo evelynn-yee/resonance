@@ -1,4 +1,4 @@
-"""Owner-only synthetic laboratory. No live conversation or policy import."""
+"""Owner-operated laboratory. No live conversation or policy import."""
 import json
 import os
 import tempfile
@@ -164,7 +164,7 @@ def install(app,processor,guard):
     @router.post('/bench',dependencies=write)
     def bench(t:Trial):
         if bool(t.case)==bool(t.sample):
-            raise Reject(422,'Choose one synthetic example or observation.')
+            raise Reject(422,'Choose one example or observation.')
         sample=t.sample
         if t.case:
             e=EXAMPLES[t.case-1]
@@ -210,7 +210,7 @@ def install(app,processor,guard):
         sample=L.Evidence(evidence=r['evidence'],prior=r['prior_evidence'], verified_f=r['verified_f'])
         item=Candidate(event_id=j['event_id'],candidate_id=uuid4().hex,case=None,
             origin=j['origin'],parent=next((l['target'] for l in j['links'] if l['relation']=='parent'),None),
-            scope='synthetic',authorized=True,veto=False)
+            scope=j['scope'],authorized=True,veto=False)
         return {'id':processor.submit(item,sample=sample,revision=rev,retry_of=job_id)}
 
     @router.get('/inbox')
@@ -232,7 +232,7 @@ def install(app,processor,guard):
             args.append(q)
         with store.connection() as db:
             return [dict(row) for row in db.execute(
-                "SELECT j.id,j.created,j.decision,j.state,j.origin,j.revision,j.rule,h.disposition,"
+                "SELECT j.id,j.scope,j.created,j.decision,j.state,j.origin,j.revision,j.rule,h.disposition,"
                 "coalesce(r.evidence,v.evidence) AS evidence FROM jobs j "
                 "LEFT JOIN records r ON j.id=r.job_id LEFT JOIN reviews v ON j.id=v.job_id "
                 "LEFT JOIN resolutions h ON h.job_id=j.id WHERE "+(' AND '.join(clauses) or '1')+

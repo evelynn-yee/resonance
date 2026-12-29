@@ -63,8 +63,10 @@ class Processor:
         live = isinstance(sample, llama.Evidence)
         if live != bool(revision) or (live and (verified or item.duplicate_of)):
             raise Reject(422, "Wrong scorer for submission")
-        if item.veto or not item.authorized or item.scope != "synthetic":
+        if item.veto or not item.authorized or item.scope not in ("synthetic", "personal"):
             raise Reject(403, "Not authorized for storage")
+        if item.case is not None and item.scope != "synthetic":
+            raise Reject(422, "Preset examples are synthetic")
         if (item.case is None) != (sample is not None):
             raise Reject(422, "Expected one sample or fixture")
         if not _reference and item.event_id == REVISION:
@@ -90,7 +92,10 @@ class Processor:
                     raise Reject(409, "Conflicting reuse of candidate key")
                 return old["id"]
             if retry_of:
-                if not live or not db.execute("SELECT 1 FROM reviews WHERE job_id=?", (retry_of,)).fetchone():
+                if not live or not db.execute(
+                    "SELECT 1 FROM reviews r JOIN jobs j ON j.id=r.job_id "
+                    "WHERE r.job_id=? AND j.scope=?", (retry_of, item.scope)
+                ).fetchone():
                     raise Reject(409, "No review to retry")
             target = item.parent or item.duplicate_of
             if target:

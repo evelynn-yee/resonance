@@ -1,4 +1,4 @@
-"""Local synthetic candidate submission through stdin. No privileged HTTP controls."""
+"""Local candidate submission through stdin. No privileged HTTP controls."""
 import argparse
 import json
 import os
@@ -31,7 +31,7 @@ def main():
     except Reject as exc:
         sys.exit(exc.reason)
     except (KeyError, ValueError, TypeError):
-        sys.exit("Invalid synthetic submission. See README.md.")
+        sys.exit("Invalid submission. See README.md.")
     print(json.dumps({"id": job}))
 
 

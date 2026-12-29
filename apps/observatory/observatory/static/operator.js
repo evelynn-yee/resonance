@@ -72,7 +72,7 @@
    $('activeTitle').textContent=p?p.name:ws.active?'Profile unavailable':'Connect your model';
    $('activeHelp').textContent=p?p.url+' · '+p.mode+' · revision '+ws.active.slice(0,12):
      'Configure llama.cpp or try the preset cases below. No live conversations are connected.';
-   $('activeState').textContent=ws.paused?'Paused · '+ws.paused:p?'Enabled for synthetic jobs':'No active revision';
+   $('activeState').textContent=ws.paused?'Paused · '+ws.paused:p?'Enabled for jobs':'No active revision';
    $('mode').replaceChildren(el('i'),document.createTextNode(p?ws.paused?'Paused':'Configured':ws.active?'Blocked':'Mock only'));
    $('selected').textContent=p?.model||'No model connected';
    $('pause').hidden=!p;$('pause').textContent=ws.paused?'Resume':'Pause';
@@ -115,7 +115,7 @@
    if(k==='home')await load();
    if(k==='bench'){
      $('benchTitle').textContent=$('p-name').value+' · '+$('p-model').value;
-     $('benchDest').textContent='Draft: '+$('p-url').value+(state.profile?' · Active: '+state.profile.url:'')+'. Only synthetic data. Results stay in this tab.';
+     $('benchDest').textContent='Draft: '+$('p-url').value+(state.profile?' · Active: '+state.profile.url:'')+'. Results stay in this tab.';
    }
  }
  async function list(){
@@ -129,14 +129,14 @@
        el('small',j.disposition||j.origin||'—'),el('small',j.created.slice(0,16).replace('T',' ')+' UTC'),el('code','›'));
      root.append(b);
    }
-   if(!rows.length)root.append(el('p','No matching jobs. Try the preset cases on Overview or add a synthetic observation.'));
+   if(!rows.length)root.append(el('p','No matching jobs. Try the preset cases on Overview or add an observation.'));
    $('range').textContent=rows.length?(offset+1)+'–'+(offset+rows.length):'No results';
    $('prev').disabled=!offset;$('next').disabled=rows.length<25;
  }
  async function detail(id){
    const j=await call('jobs/'+id);current=id;
    const root=$('entry'),r=j.record||j.review;
-   root.replaceChildren(tag(j.decision||j.state),el('p',j.rule),el('p',r?.evidence||'No retained evidence.'));
+   root.replaceChildren(tag(j.decision||j.state),tag(j.scope),el('p',j.rule),el('p',r?.evidence||'No retained evidence.'));
    if(r?.prior_evidence)root.append(el('p','Prior: '+r.prior_evidence));
    if(r?.score)root.append(el('p',r.score.why),el('pre',fmt(r.score)));
    for(const link of [...j.links,...j.related]){
@@ -161,7 +161,7 @@
  const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
  $('composer').oninput=()=>{manualKey=null};
  handle($('enqueue'),async()=>{
-   if(!$('consent').checked)throw Error('Confirm synthetic authorization before submitting.');
+   if(!$('consent').checked)throw Error('Confirm authorization before submitting.');
    if(!state.profile||state.paused)throw Error('Activate or resume a profile first.');
    const file=$('batch').files[0];
    if(file?.size>1000000)throw Error('Choose a JSONL file under 1 MB.');
@@ -169,9 +169,9 @@
    const items=file?(await file.text()).trim().split(/\r?\n/).map(line=>JSON.parse(line)):
     [{event_id:manualKey,candidate_id:'one',origin:$('origin').value||null,parent:$('parent').value||null,
       sample:{evidence:$('observation').value,prior:$('prior').value||null,verified_f:Number($('frequency').value)},
-      scope:'synthetic',authorized:true,veto:false}];
+      scope:$('observationScope').value,authorized:true,veto:false}];
    if(items.length>100)throw Error('Limit each import to 100 lines.');
-   if(!confirm('Send '+items.length+' synthetic observation(s) to '+state.profile.url+'?'))return;
+   if(!confirm('Send '+items.length+' observation(s) to '+state.profile.url+'?'))return;
    let n=0;
    for(const item of items){
      try{await call('intake',item);n++}catch(e){throw Error(n+' accepted; stopped at line '+(n+1)+': '+e.message)}
@@ -207,7 +207,7 @@
  });
  handle($('activate'),async()=>{
    const p=draft();
-   if(!confirm('Validate and use '+p.model+' at '+p.url+' for new synthetic jobs?'))return;
+   if(!confirm('Validate and use '+p.model+' at '+p.url+' for new jobs?'))return;
    flash('Checking server and output…');
    await call('activate',p);await load();changes();flash('Activated revision '+state.active.slice(0,12)+'.');
  });

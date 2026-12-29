@@ -14,6 +14,17 @@ permission, supplies context and transports eligible turns. Observatory owns
 selection, storage, corrections, interpretation and reflection. Its current
 reflection queue suggests work; scheduling that work is a separate decision.
 
+## Retrieval design versus test controls
+
+[Decision 007](decisions/README.md#007--carry-context-across-channels) supersedes
+channel-based retrieval restrictions as a design goal for single-user setups.
+The controls and release decisions below describe the experiments as run, not
+standing user preferences. Today `identity.js` resolves accounts and reports a
+match without requesting cards. `active.js` and `observatory/active.py` accept
+only their paired fictional routes. Removing the direct-message check alone
+would not connect them. The next implementation should reuse the resolved
+account pair and the current card snapshot in one operation.
+
 ## Active recall (offline)
 
 **Who is speaking?** Translate the two host accounts into Observatory’s

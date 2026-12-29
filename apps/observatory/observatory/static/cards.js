@@ -188,18 +188,18 @@ function sources(c, pane) {
     const plan = data.pipeline;
     const route = revision => change(base + '/route', {grant:s.grant_id, revision});
     const tiers = action('Route evidence', () => {
-      if (confirm('Send this invented observation for ' + c.kind + ' review? Up to two calls. ' +
+      if (confirm('Send this observation for ' + c.kind + ' review? Up to two calls. ' +
           'Cloud fees may apply.\n\n' + rolesText(plan) + '\n\n' + s.evidence)) route(plan.revision);
     }, '');
     tiers.disabled = !!plan.blocked;
     const model = action('Ask directly', () => {
       const p = data.profile;
-      if (confirm('Send this invented observation to ' + p.model + ' at ' + p.url +
+      if (confirm('Send this observation to ' + p.model + ' at ' + p.url +
           ' for a ' + c.kind + ' proposal?\n\n' + s.evidence)) run(p.revision);
     }, '');
     model.disabled = !data.profile;
     if (scoped) model.hidden = true;
-    row.append(el('small', scoped ? 'Experienced ' + s.experienced : 'Record · ' + s.id), el('p', s.evidence),
+    row.append(el('small', label(s.scope) + ' · ' + (scoped ? 'Experienced ' + s.experienced : 'Record · ' + s.id)), el('p', s.evidence),
       group(...(scoped ? [] : [action('Run example rules', () => route(null)), model]), tiers,
         action('Withdraw', () => {
           if (confirm('Remove this source and hide dependent readings and edits across this perspective? The retained record stays.'))
@@ -211,11 +211,11 @@ function sources(c, pane) {
   const details = el('details');
   details.append(el('summary', 'Assign a retained observation'));
   const available = data.sources.filter(s => !s.grant_id && s.origin === (soul ? 'self' : 'user'));
-  if (!available.length) details.append(el('p', 'No unassigned eligible records. Use Try example or submit synthetic evidence in Inbox.'));
+  if (!available.length) details.append(el('p', 'No unassigned eligible records. Use Try example or submit evidence in Inbox.'));
   for (const s of available) {
     const row = el('div', '', 'piece');
     row.append(el('small', s.origin + ' · ' + s.id), el('p', s.evidence), action('Assign', () => {
-      if (confirm('Confirm the speaker and observer for ' + title(c) + '. Invented data only.'))
+      if (confirm('Confirm the speaker and observer for ' + title(c) + '. Check the selected source.'))
         change(base + '/bind/' + s.id);
     }));
     details.append(row);
@@ -285,7 +285,7 @@ function understanding(c, field, view) {
     const ask = action('Suggest understanding', () => {
       const model = plan.roles.interpreter;
       const values = facts.map((g, i) => (i+1) + '. ' + (lens ? g.field + ' · ' + g.experienced + (g.turning_point ? ' · marked · ' : ' · ') : '') + g.value).join('\n');
-      if (confirm('Send these invented ' + c.kind + ' facts for ' + label(field) + ' to ' +
+      if (confirm('Send these ' + c.kind + ' facts for ' + label(field) + ' to ' +
           model.model + ' at ' + plan.origins[model.provider] +
           '? One interpreter call. Cloud fees may apply.\n\n' + values)) run(plan.revision);
     });
@@ -352,7 +352,7 @@ function render() {
   pane.replaceChildren();
   if (!c) {
     pane.append(el('h2', 'Start with a perspective'),
-      el('p', 'Create a Soul Card for an invented agent, or try three linked cards with sample evidence. No model needed.'));
+      el('p', 'Create a Soul Card for an agent, or try three linked cards with sample evidence. No model needed.'));
     return;
   }
   pane.append(el('p', label(c.kind) + ' card', 'eyebrow ' + c.kind), el('h2', title(c)),
@@ -442,7 +442,7 @@ function memory(c, field) {
   $('memoryForm').onsubmit = event => {
     event.preventDefault();
     $('memoryDialog').close();
-    change('/' + c.id + '/memory', {synthetic:true, field:$('dimension').value,
+    change('/' + c.id + '/memory', {scope:$('memoryScope').value, field:$('dimension').value,
       experienced:$('experienced').value, text:$('report').value});
   };
   $('memoryDialog').showModal();
@@ -642,7 +642,7 @@ async function start() {
     const rows = await request(directory);
     $('space').replaceChildren(new Option('Choose a space', ''), ...rows.map(r => new Option(r.agent, r.id)));
     $('space').onchange = () => location.assign('/spaces?id=' + $('space').value);
-    if (!rows.some(r => r.id === sid)) return notice('Choose a space or create one for an invented agent.');
+    if (!rows.some(r => r.id === sid)) return notice('Choose a space or create one for an agent.');
     $('space').value = sid;
     document.querySelector('.layout').hidden = false;
   }

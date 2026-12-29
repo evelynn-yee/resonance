@@ -1,4 +1,4 @@
-"""Owner-managed synthetic spaces. User-supplied names are never paths or credentials."""
+"""Owner-managed spaces. User-supplied names are never paths or credentials."""
 import json
 import re
 import secrets
@@ -6,7 +6,7 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from . import library
 from .policy import Candidate, Identifier, Sample, Strict
@@ -36,10 +36,19 @@ class Identity(Strict):
 
 
 class Memory(Strict):
-    synthetic: Literal[True]
+    scope: Literal["synthetic", "personal"]
     field: Identifier
     experienced: Day
     text: library.Text
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_scope(cls, data):
+        if isinstance(data, dict) and data.get("synthetic") is True and "scope" not in data:
+            data = dict(data)
+            del data["synthetic"]
+            data["scope"] = "synthetic"
+        return data
 
     @field_validator("experienced")
     @classmethod
@@ -134,13 +143,13 @@ def identify(db, item):
 
 
 def remember(store, key, item):
-    """Synthetic owner attestation, not automatic retention or an agent write."""
+    """Owner attestation, not automatic retention or an agent write."""
     with store.connection() as db:
         card = library.target(db, key)
     if item.field not in library.FIELDS[card["kind"]] or item.experienced > now()[:10]:
         raise Reject(422, "Choose a valid field and a non-future memory date.")
     origin = "user" if card["kind"] == "person" else "self"
-    candidate = Candidate(scope="synthetic", authorized=True, veto=False, case=None,
+    candidate = Candidate(scope=item.scope, authorized=True, veto=False, case=None,
                           origin=origin, event_id=uuid4().hex, candidate_id="memory")
     job = Processor(store).submit(candidate, sample=Sample(evidence=item.text, mock_response=""),
                                   verified=Verified.REMEMBER)
@@ -151,6 +160,6 @@ def remember(store, key, item):
                       VALUES(?,?,?,?,?,?)""", (job, card["observer"], card["subject"], grant, key, item.experienced))
         stamp = now()
         rid = db.execute("""INSERT INTO readings(card,grant_id,started,finished,model,state,field,value,basis,reason)
-            VALUES(?,?,?,?,'owner quote','pending',?,?,'stated','Check this invented report before approval.')""",
+            VALUES(?,?,?,?,'owner quote','pending',?,?,'stated','Check this report before approval.')""",
                          (key, grant, stamp, stamp, item.field, item.text)).lastrowid
     return {"id": rid, "state": "pending"}

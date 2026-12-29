@@ -1,4 +1,4 @@
-"""Owner's synthetic card library. No identity resolution or write-through to agents."""
+"""Owner's card library. No identity resolution or write-through to agents."""
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -69,7 +69,7 @@ def bind(db, key, job):
 
 def sources(db):
     return [dict(r) for r in db.execute(
-        "SELECT j.id,j.origin,r.evidence,s.* "
+        "SELECT j.id,j.scope,j.origin,r.evidence,s.* "
         + _RECORDS + "LEFT JOIN card_sources s ON s.job_id=j.id " + _CONDITIONS
         + " ORDER BY r.seq DESC")]
 

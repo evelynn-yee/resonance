@@ -197,7 +197,7 @@ def inspect_bundle(raw):
             "Expected Distillery ZIP",
         )
         meta = json.loads(z.read("lineage.local.json"))
-        ensure(meta["synthetic"] is True, "Synthetic exports only")
+        ensure(type(meta["synthetic"]) is bool, "Expected a boolean data origin")
         items = {k: z.read(k) for k in FILES}
     checks = {k: sha(v) for k, v in items.items()}
     ensure(checks == meta["checksums"], "Checksum mismatch")
@@ -229,7 +229,7 @@ def inspect_bundle(raw):
         len(meta["rows"]) == sum(counts.values()) <= 500 and counts["train"] > 0,
         "Expected 1–500 examples including training",
     )
-    return dict(id=sha(encode(meta)), checks=checks, **counts), items
+    return dict(id=sha(encode(meta)), synthetic=meta["synthetic"], checks=checks, **counts), items
 
 
 def fixture():

@@ -143,6 +143,7 @@ const assert = require('node:assert/strict');
       ['comfort', 'I could disagree without fear.', '2004-02-02']
     ]) {
       await click('+ Add memory');
+      await page.locator('#memoryScope').selectOption('personal');
       await page.locator('#dimension').selectOption(field);
       await page.locator('#experienced').fill(when);
       await page.locator('#report').fill(text);

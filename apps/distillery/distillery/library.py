@@ -85,7 +85,7 @@ class Source(Model):
     family:str=Field(min_length=1,max_length=100)
     format:Literal['fiction','rp','discord','jsonl','observation']
     text:str=Field(min_length=1,max_length=500000)
-    synthetic:Literal[True]
+    synthetic:bool
     cloud:bool=False
     export:bool=False
     split:Literal['train','eval']='train'

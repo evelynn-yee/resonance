@@ -12,9 +12,10 @@ contributors and operators. Forge's “agent” is a desktop worker, not you.
 - Start with README.md and docs/architecture.md. Check ROADMAP.md and
   docs/decisions/README.md for intent. Treat PLAN.md as design history,
   not proof of shipped functionality. Verify behavior against code and tests.
-- Use invented examples only. Never import private memories, scoring policies,
-  transcripts, credentials or local artifacts into code, examples or reports.
-  A synthetic label is not evidence of consent. Follow SECURITY.md.
+- Local experiments may use authorized personal material outside the checkout.
+  Use invented examples in source, tests and shareable reports. Never include
+  personal records, local policies, identifiers, credentials, generated datasets
+  or model artifacts in a public change or build context. Follow SECURITY.md.
 - Default to scripted, offline tests. Get explicit authorization before sending
   data to a provider, spending money, pairing workers or starting real training.
 

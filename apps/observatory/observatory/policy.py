@@ -28,8 +28,8 @@ class Score(Strict):
 
 
 class Candidate(Strict):
-    """One authorized synthetic observation; identifiers may not contain content."""
-    scope: Literal["synthetic"]
+    """One authorized observation; identifiers may not contain content."""
+    scope: Literal["synthetic", "personal"]
     authorized: bool
     veto: bool
     event_id: Identifier
@@ -42,6 +42,7 @@ class Candidate(Strict):
 
 class Submission(Candidate):
     """HTTP only accepts references to the built-in examples."""
+    scope: Literal["synthetic"]
     case: int = Field(ge=1, le=18)
 
 
@@ -87,7 +88,7 @@ def route(raw: str, *, verified_f: int = 0, prior: bool = False, threshold: int 
 
 
 class Sample(Strict):
-    """Host-only synthetic test data. A score is a mock, not a control channel."""
+    """Host-only observation. A score is a mock, not a control channel."""
     evidence: str = Field(min_length=1, max_length=4000)
     prior: str | None = Field(default=None, min_length=1, max_length=2000)
     verified_f: Rating = 0

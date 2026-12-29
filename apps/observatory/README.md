@@ -1,15 +1,21 @@
 # Observatory 0.5.1 · Unraid handoff
 
-What deserves to be remembered? Run synthetic observations through a scoring and review queue.
+What deserves to be remembered? Run observations through a scoring and review queue.
 
 [Resonance](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/README.md) · [Architecture](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/docs/architecture.md) · [Contracts](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/contracts/README.md)
 
-A single-container **synthetic** memory processing lab. FastAPI, SQLite WAL, a
+A single-container memory processing lab. FastAPI, SQLite WAL, a
 durable queue and optional llama.cpp inference and OpenAI card requests. Nothing connects to OpenClaw,
 reads conversations, trains a model or enables unattended private retention.
-The server cannot tell if pasted text is private. Use invented, authorized data
-only. No private rubric, pins, credentials or model weights are in the image.
+Development builds accept personal observations for local experiments. Keep
+them outside the checkout, use only authorized endpoints and check any saved
+scorer prompts that still describe all inputs as invented. No private rubric, pins, credentials or model weights are in the image.
 The shipped prompt is a generic demo, not the protected scoring policy.
+
+The personal data options described here require the development source,
+not the published 0.5.1 image. A data label is not a network setting:
+Inbox sends to the active scoring endpoint. Adding a memory directly in
+an agent space stores the report locally without calling a model.
 
 ## Coming from Asterkeep
 
@@ -48,7 +54,7 @@ Keep the newer data intact. The old release cannot see changes made after backup
 
 ## Card library · unreleased development version
 
-**Synthetic sandbox only.** Starting this code migrates the database to schema 12.
+**Local experiment.** Starting this code migrates the database to schema 12.
 Use empty directories or stopped test copies, never operational mounts. To try it
 from this directory after development setup, in a fresh shell:
 
@@ -71,13 +77,13 @@ to stop. The test data remains in the temporary directory until removed.
    human or agent. To see the reverse direction, create it separately. Never
    identify people by display name. Use **+ Add field** for the first fact
    and **+ Add fact** for another independent claim in that field.
-3. Assign only authorized, invented, direct KEEP records with origin self
+3. Assign only authorized, direct KEEP records with origin self
    (Soul) or user (another speaker). The owner attests the speaker, not the
    model. Person and Relationship share assignments within one direction.
    Withdrawal hides dependent readings and edits, including history, without
    erasing stored data. Corrections require a new assignment. Independent
    manual entries remain; review them separately. Clearing retains history.
-4. **Optional**: with explicit permission to send synthetic evidence, activate
+4. **Optional**: with explicit permission to send the selected evidence, activate
    a JSON Schema llama.cpp profile in Profiles. Check the destination before
    **Ask directly**. Each confirmed request sends one observation plus fixed
    card-type instructions and schema, not IDs, card history or scoring prompt.
@@ -91,7 +97,7 @@ to stop. The test data remains in the temporary directory until removed.
    model training or write to agent instructions. This small test library
    loads the full owner view, not a paginated production data set.
 
-### Agent spaces · synthetic only
+### Agent spaces
 
 Use **Agent spaces** on the dashboard or open `/spaces` in the same test
 instance. The original `/cards` library and dashboard Inbox remain separate
@@ -106,7 +112,7 @@ An Observatory agent is configured here, not discovered from another system.
    creates both Person and Relationship cards. Edit identity to rename or
    add search aliases. The same label can describe different IDs. Neither
    labels nor aliases transfer access or link observations.
-3. **Add memory** on a card. Use the date the experience happened, not
+3. **Add memory** on a card. Choose Invented example or Personal observation. Use the date the experience happened, not
    today's date for a late arrival. On Soul, enter the agent's self-report;
    on Person, what the person told the agent; on Relationship, the agent's
    own experience with that person. Retain, then **Review or revise** and
@@ -130,7 +136,7 @@ An Observatory agent is configured here, not discovered from another system.
 2. On a Person or Relationship Card, open the same control. Link a human or
    agent sender, e.g. `paper` / `stage` / Human / `contact-52`. To recognize
    the same contact elsewhere, link another account from another harness or
-   installation to that same local identity. Never enter secrets or real IDs.
+   installation to that same local identity. Use the actual stable account ID for a local link, never a credential.
 3. Repeat the contact link in a second observer’s space only if intended.
    The same sender can have different local IDs and different reviewed cards.
    Links do not follow names, aliases or labels. Use **Unlink** to correct a
@@ -196,7 +202,7 @@ choose each call and review separately. A dismissed or retired draft stops
 being suggested for that snapshot; a skipped call leaves no record. Changed
 evidence can prompt a new review. Neither summaries nor generated replies
 become observations. Preview, then **Record next experience** opens a blank
-form for another invented report. Do not paste a model inference back as
+form for another report. Do not paste a model inference back as
 evidence. This is an owner-driven cycle, not background ingestion.
 
 **Private reply context** previews what a reader can see for this exact
@@ -268,7 +274,7 @@ asks the Tier 2 interpreter directly, once, after confirmation. It receives
 only the type, field and numbered current wording shown, plus fixed instructions
 and schema. No automatic calls, router, dates, other fields, raw evidence, IDs,
 previous interpretations or history. Wording itself can contain identifying
-details: synthetic inputs only. Both configured providers must be available.
+details: check the destination before sending. Both configured providers must be available.
 
 - Requires 2–8 distinct, non-tentative current groups in one field, at least
   two sources and no active dispute. Manual entries count separately; these
@@ -307,7 +313,7 @@ Relationship go to the scripted interpreter. These are fixtures, not predictions
   are not card settings. Never paste secrets into model IDs.
 
 **Route evidence** asks for confirmation covering both destinations. Each
-call has a 60-second client timeout. The router sees the selected invented
+call has a 60-second client timeout. The router sees the selected
 observation even if it flags it as sensitive. Use only data permitted at
 **both** destinations. No background ingestion, automatic retries or provider
 fallback. The router can:
@@ -402,7 +408,7 @@ can choose a destination in Profiles. Verify it before every live experiment.
    These are not model accuracy numbers.
 2. **Profiles:** enter a URL, Find models, select the intended ID (the first
    suggestion may be an embedding model). Review the exact prompt. Save draft
-   writes one working copy; JSON import/export is for synthetic profiles only.
+   writes one working copy; keep working profiles out of uploads.
    Validate live tests a hidden constraint and one synthetic response. Activate
    repeats validation and saves an immutable snapshot. A successful response
    validates format, not judgment. The active pointer and history are in SQLite;
@@ -420,9 +426,9 @@ can choose a destination in Profiles. Verify it before every live experiment.
    map such as {"E":"ratings.emotion"}. Update the prompt too. Routing always
    requires seven 0–3 integers, three booleans and a short reason. Unsupported
    shapes may fail validation; no unconstrained fallback. Notes are documentation.
-   Threshold changes affect only synthetic KEEP, not REVIEW/PROTECT precedence.
+   Threshold changes affect only KEEP, not REVIEW/PROTECT precedence.
    Roll back by selecting a saved revision. Earlier records keep their decisions.
-5. **Inbox:** submit a synthetic observation or import examples.jsonl. For a
+5. **Inbox:** choose the data type for one observation or import JSONL with a `scope` on each line (`personal` or `synthetic`). For a
    reflection supply a parent job ID. A parent link does not copy its text;
    include only relevant prior evidence separately. An import is sequential
    (100 lines, 1 MB max); earlier accepted lines remain if one fails. Retry
@@ -443,7 +449,7 @@ can choose a destination in Profiles. Verify it before every live experiment.
 Owner-authenticated /openapi.json describes the routes. Use X-Observatory: 1
 on POST/PUT. Optionally set OBSERVATORY_INGEST to a distinct random 24+ character
 token for POST /api/v1/intake only (Authorization: Bearer TOKEN). It cannot
-browse, edit or override. Treat it as trusted to authorize synthetic work only.
+browse, edit or override. Grant it only to an intake client trusted to submit data to the configured scorer.
 With an active profile, this example prompts for the owner password:
 
     head -n 1 examples.jsonl | curl -fsS -u owner -H 'X-Observatory: 1' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8765/api/v1/intake

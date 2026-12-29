@@ -108,6 +108,22 @@ class Operator(unittest.TestCase):
         self.assertEqual(self.wait(j)['resolution']['note'],r['note'])
         self.assertEqual(len(self.request('/api/v1/inbox?decision=open')),1)
 
+    def test_personal_scope(self):
+        self.post('activate', self.p)
+        item = dict(self.body, scope='personal', origin='user')
+        self.post('intake', dict(item, authorized=False), 403)
+        self.post('intake', dict(item, veto=True), 403)
+        a = self.wait(self.post('intake', self.body, 202)['id'])
+        b = self.wait(self.post('intake', item, 202)['id'])
+        self.assertNotEqual(a['id'], b['id'])
+        self.assertEqual(b['scope'], 'personal')
+        self.assertEqual(self.request('/api/v1/cards')['sources'][0]['scope'], 'personal')
+        self.post('intake', dict(item, candidate_id='cross', parent=a['id']), 409)
+        review = dict(item, candidate_id='retry', sample={'evidence':'unclear'})
+        j = self.wait(self.post('intake', review, 202)['id'])
+        k = self.wait(self.post('retry/'+j['id'], {}, 202)['id'])
+        self.assertEqual(k['scope'], 'personal')
+
     def test_reject(self):
         self.post('activate',self.p|dict(mapping={'R':'nonexistent'}),422)
         self.post('activate',self.p|dict(output={'type':'object'}),422)

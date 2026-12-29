@@ -91,7 +91,7 @@ def shared(get_store, *, scoped=False):
         with store.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             if scoped and not item.fact and not item.proposal:
-                raise Reject(422, "Add an invented memory and review its source first.")
+                raise Reject(422, "Add a memory and review its source first.")
             library.edit(db, key, item)
 
     @router.post("/{key}/understand")

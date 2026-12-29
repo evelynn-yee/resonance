@@ -14,7 +14,7 @@
 </div></header>
 <main class="wrap">
   <div class="heading">
-    <div><p class="eyebrow">Owner workspace · Synthetic only</p><h1>Card library</h1></div>
+    <div><p class="eyebrow">Owner workspace · Local library</p><h1>Card library</h1></div>
     <div class="actions"><button id="configure" class="secondary">Card models</button><button id="demo" class="secondary">Try example</button><button id="add">+ New card</button></div>
   </div>
   <div id="switcher" hidden>
@@ -50,13 +50,13 @@
     <label>2 · Interpreter on escalation<select id="interpreterProvider"><option value="llama">llama.cpp</option><option value="openai">OpenAI</option></select></label>
     <label>Interpreter model ID<input id="interpreterModel" required maxlength="180" autocomplete="off"></label>
     <small id="destinations"></small>
-    <small>Use invented observations only. Cloud requests may cost money. Never enter keys here.</small>
+    <small>Use a provider suitable for the selected records. Cloud requests may cost money. Never enter keys here.</small>
     <div class="actions"><button>Save roles</button><button type="button" id="disable" class="secondary">Clear roles</button><button type="button" class="secondary cancel">Cancel</button></div>
   </form>
 </dialog>
 <dialog id="create">
   <h2>New card</h2>
-  <p>Invented IDs only. An agent gets one Soul Card. Other cards describe that agent’s perspective, not the reverse.</p>
+  <p>An agent gets one Soul Card. Other cards describe that agent’s perspective, not the reverse.</p>
   <form id="newForm">
     <label>Type<select id="type"><option value="soul">Soul</option><option value="person">Person</option><option value="relationship">Relationship</option></select></label>
     <label>Observer · agent ID<input id="observer" required maxlength="80" pattern="[a-zA-Z0-9._:\-]+" placeholder="rook"></label>
@@ -87,7 +87,7 @@
   <h2>New agent space</h2>
   <form id="spaceForm">
     <label>Stable agent ID<input id="agent" maxlength="80" required placeholder="rook"></label>
-    <small>Invented agents only. Starts with one Soul Card, no imported memories and no configured models.</small>
+    <small>Starts with one Soul Card, no imported memories and no configured models.</small>
     <div class="actions"><button>Create space</button><button type="button" class="secondary cancel">Cancel</button></div>
   </form>
 </dialog>
@@ -113,7 +113,7 @@
     </div>
     <label>Account type<select id="linkKind"><option value="human">Human</option><option value="agent">Agent</option></select></label>
     <label>External account ID<input id="linkAccount" required maxlength="200" autocomplete="off" spellcheck="false" placeholder="participant-42"></label>
-    <small>Invented IDs only. Use the exact stable ID, never a password, token, display name or session ID.</small>
+    <small>Use the exact stable ID, never a password, token, display name or session ID.</small>
     <div class="actions"><button id="linkSave">Link account</button><button type="button" class="secondary cancel">Close</button></div>
   </form>
 </dialog>
@@ -123,7 +123,8 @@
     <label>Dimension<select id="dimension"></select></label>
     <label>Experienced on · UTC<input type="date" required id="experienced"></label>
     <label><span id="speaker"></span><input id="report" required maxlength="800"></label>
-    <small>Invented, authorized material only. Stores a source and proposes its wording for separate review. No model calls.</small>
+    <label>Data type<select id="memoryScope"><option value="synthetic">Invented example</option><option value="personal">Personal observation</option></select></label>
+    <small>Stores a source and proposes its wording for separate review. No model calls.</small>
     <div class="actions"><button>Retain for review</button><button type="button" class="secondary cancel">Cancel</button></div>
   </form>
 </dialog>

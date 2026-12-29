@@ -37,8 +37,16 @@ class Library(Base):
         s.format='rp'
         s.text='unknown'
         with self.assertRaises(Invalid):parse(s)
-    def test_veto(self):
-        with self.assertRaises(ValidationError):Source(**(demo().model_dump()|{'synthetic':False}))
+    def test_personal_source(self):
+        item = demo().model_dump(exclude={'cloud', 'export'})
+        for bad in (None, 'false', 0):
+            with self.assertRaises(ValidationError):
+                Source(**dict(item, synthetic=bad))
+        with self.store.tx() as r:
+            ident = ingest(r, Source(**dict(item, synthetic=False)))['source']
+            saved = r.get('source', ident)
+            for key in ('synthetic', 'cloud', 'export'):
+                self.assertIs(saved[key], False)
 
 from distillery.engine import *
 from unittest.mock import patch

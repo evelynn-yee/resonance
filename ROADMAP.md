@@ -1,11 +1,11 @@
 # Roadmap
 
-## Working with synthetic data
+## Local experiments and reproducible examples
 
 - Observatory: local review queue, preset cases and optional model scoring.
   Development cards support per-fact dates, exact-match consolidation,
   manual disputes, current summaries and optional owner-reviewed
-  Tier 2 interpretations with fact citations. Agent spaces isolate synthetic
+  Tier 2 interpretations with fact citations. Agent spaces isolate
   memories, identities and cards, with a review queue, enduring and recent
   relationship views, developmental history, marked turning points and an expiring private-reply reader.
   Soul development and three-card comparison remain owner-only. See the
@@ -23,7 +23,7 @@
 3. Connect a private Gitea test repository. Exercise rejected tags, registry
    permissions, image pulls and rollback. Decide how to package desktop files.
 4. Test a purpose-scoped Observatory connector, including revocation, expiry
-   and correction propagation, without personal data.
+   and correction propagation, using invented fixtures for public checks.
 
 ## Research milestones
 
@@ -34,14 +34,15 @@ permission to collect private experiences or deploy a trained adapter.
 
 ## Card memory before live use
 
-- Establish trusted speaker, subject, observer and steward IDs. Resolve aliases
-  explicitly. Enforce consent, audience, purpose and allowed providers before
-  any call, and again on read. Test vetoes without asking a model to detect them.
+- [Single-user recall](docs/decisions/README.md#007--carry-context-across-channels):
+  use the linked observer and speaker in one partner lookup across WebChat,
+  Discord DMs and guilds. Compare against no recall and the fixture selector.
+  Preserve explicit exclusions without treating a channel change as amnesia.
 - Evaluate reviewer-assisted matching for paraphrases, contextual exceptions
   and contradictory claims. Define erasure for records, derivatives and backups.
-- Bind scoped private-reply reads to trusted conversation participants and
-  enforce audience changes, especially group handoffs. Test revocation in
-  downstream caches. Never treat retrieved descriptions as new evidence.
+- Check turn identity, destination changes and stale links. Test corrections
+  on the next turn, including after a channel change. Never treat retrieved
+  descriptions as new evidence.
 - Evaluate the 14-day split, eight-report selection, missed contradictions,
   and how accurately interpretations preserve mixed feelings over time.
 - Evaluate on held-out synthetic cases: route, proposed value, false writes,

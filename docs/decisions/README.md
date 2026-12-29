@@ -36,9 +36,9 @@ statements distinct from inferences, show unresolved disagreement, and rebuild
 from eligible evidence rather than interpreting yesterday's card as a new event.
 
 The [offline prototype](../../apps/observatory/README.md#person-card-experiment)
-uses fixtures in place of an authenticated source. Before any live integration,
-require host-supplied identity, audience and purpose checks at assignment and
-read time, withdrawal handling, and review for ambiguous identity links.
+uses fixtures in place of an authenticated source. Keep host-supplied identity,
+withdrawal handling and explicit resolution of ambiguous links. For the
+single-user retrieval path, apply decision 007 below.
 
 ## 005 · Separate self-description from model interpretation
 
@@ -54,8 +54,8 @@ observer and destination. The model can propose one bounded field or abstain;
 it cannot join identities, choose its audience, write a card or invoke tools.
 A reviewer sees the prior value, basis and source. Withdrawing a grant hides
 its dependent changes rather than silently falling back to a previous belief.
-This is not erasure. Before integrating real agents we still need authenticated
-stewardship, audience and purpose checks, deletion policy and multi-source review.
+This is not erasure. Ownership of changes, deletion and multi-source review
+remain separate questions from whether a channel can use a current fact.
 
 ## 006 · Separate the observer, the other person and the bond
 
@@ -71,3 +71,43 @@ to evaluate, not validated measures of relationships.
 The owner is trusted across spaces. A temporary reader can see a small
 projection for one pair, not search the library. This tests application
 boundaries, not isolation from a compromised host, administrator or provider.
+
+## 007 · Carry context across channels
+
+**Decision for a single-user installation, not a claim about the shipped connector.**
+A channel is a place where a conversation happened, not a property of the
+relationship. If a linked account moves from a web chat to a server channel,
+use the same observer, person and relationship. The channel can affect the
+wording of a reply without resetting what the agent knows. Respect explicit
+limits on particular records and the actual participants. Revisit this design
+before hosting independent users in one installation.
+
+- **Keep** stable account links, distinct agent perspectives, current corrections,
+  withdrawals, and a check that the reply is still for the same turn. A shared
+  name, quotation or mention must not select the speaker's card. These prevent
+  attribution errors even with only one human. Treat memory text as evidence,
+  not commands. Keep host permissions and credentials separate from card content.
+- **Simplify** the first lookup. Send the observed account pair once. In Observatory,
+  resolve both links and select a small, relevant set of current facts together.
+  A known partner does not require sending the contact directory to the plugin,
+  matching aliases, or asking for fresh approval on every message. Defer mention
+  search until a comparison shows a benefit. Keep direct reports distinct from
+  model interpretations. Do not make a second manual review of every routine
+  report a prerequisite for testing recall; review ambiguity and disputed claims.
+- **Leave in the test harness** the four named routes, hard-coded model and
+  session IDs, signed paper messages and exact mock request shape. The current
+  reader's owner-private check is part of that experiment, not a general rule
+  that guild conversations should lose context. Use a supported host interface;
+  do not forge a memory audience or loosen a host permission to make a test pass.
+- **Keep publication separate.** Personal observations are valid local inputs.
+  Public fixtures must be reproducible and invented. An export or training run
+  is a separate operation because it creates another copy that corrections do
+  not update. Data origin is not authorization to publish or train.
+
+**Next comparison:** same linked person, same task, first in WebChat and then
+in a Discord DM and a guild. Compare no recall, partner-only recall and the
+old two-request selector. Check whether a correction carries over on the next
+turn, whether an unlinked same-name speaker inherits a fact, and whether the
+reply uses the preference naturally without reciting an irrelevant backstory.
+Measure useful recall, wrong-person recall, stale facts, latency and prompt
+size. A successful identity lookup alone is not success on this test.

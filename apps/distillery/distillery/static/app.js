@@ -46,9 +46,9 @@ function render(){
 function overview(){
  const units=D.unit.filter(x=>!x.withdrawn), jobs=D.job.filter(x=>x.stage==='read'), done=new Set(jobs.filter(x=>x.state==='done').map(x=>x.units[0]))
  const ready=units.filter(x=>!jobs.some(j=>j.units.includes(x.id)&&j.state!=='cancelled'))
- return title('Your curation library','Work locally with invented material. Opening a saved reading never calls a model.')+
+ return title('Your curation library','Work locally with authorized sources. Opening a saved reading never calls a model.')+
  cards([['Passages',units.length,ready.length+' new'],['Processed',done.size,'Distinct passages'],['Failed',jobs.filter(x=>x.state==='failed').length,'Reading attempts'],['Examples',D.example.filter(x=>x.decision==='Approved').length,'Approved for export']])+
- grid(panel('Start here',`<p>Load Night Shift, a four-passage exercise, or import a synthetic source. Preview requests before processing.</p>
+ grid(panel('Start here',`<p>Load Night Shift, a four-passage exercise, or import a source. Preview requests before processing.</p>
  <div class="buttons">${btn('sample','Load Night Shift')+btn('page','Import a source',1)+btn('new','Process new material','','primary')}</div>
  <p>${btn('page','Review interpretations →',4,'link')}</p>`)+panel('Recent activity',activity(4)),
  panel('Pinned profiles',stages.map(s=>`<div class="line"><b>${s}</b>${pill(name(D.settings.active[s]),'muted')}</div>`).join('')+btn('page','Configure curator',2)+`<article>${D.cloud?'Cloud enabled on host; individual grants required.':'Cloud disabled on host.'} Demo responses are scripted. No private material.</article>`))
@@ -59,10 +59,11 @@ function sources(){
  <label>Source type${dropdown('format','Format',[['rp','RP · Speaker: text'],['fiction','Fiction · TXT / Markdown'],['discord','Discord export JSON'],['jsonl','JSONL · speaker / text'],['observation','Observation']])}</label>
  <label>Split${dropdown('split','Split',[['train','Training'],['eval','Held out']])}</label>
  <label>Load UTF-8 file<input type="file" id="file"></label>${area('text','Source text · blank line between scenes','',6)}</div>
- ${check('synthetic','Invented material, authorized for this test')+check('cloud','Permit OpenAI processing of this source and derivatives')+check('export','Permit export of reviewed synthetic derivatives')}
+ <label>Data type${dropdown('synthetic','Data type',[['yes','Invented example'],['no','Personal source']])}</label>
+ ${check('cloud','Permit OpenAI processing of this source and derivatives')+check('export','Permit export of reviewed derivatives')}
  <div class="buttons">${btn('inspect','Preview import','','primary')}</div>`
  const library=D.source.slice().reverse().map(s=>`<div class="row"><b>${e(s.name)}</b> · ${e(s.format)} ${pill(s.withdrawn?'Withdrawn':s.split)}
- <small>${e(s.voice)} · ${e(s.family)} · ${s.cloud?'Cloud permitted':'Local only'} · ${s.export?'Export allowed':'No export'}</small>
+ <small>${s.synthetic?'Invented':'Personal'} · ${e(s.voice)} · ${e(s.family)} · ${s.cloud?'Cloud permitted':'Local only'} · ${s.export?'Export allowed':'No export'}</small>
  ${s.withdrawn?'':details('Passages and actions',D.unit.filter(u=>u.source===s.id).map(u=>`<div class="buttons">${btn('text',short(u.id),u.id)+btn('readone','Process if new',u.id)+btn('again','Reinterpret',u.id)}</div>`).join('')+btn('withdraw','Withdraw source',s.id,'warn'))}</div>`).join('')
  return title('Source library','Preview before committing. Nothing is sent to a model during import.')+grid(panel('Add a source',info),panel('Saved sources',library||'No imports yet.')+panel('Observatory · contract test',
  `<p>Offline fixture only. Not linked to a live Observatory database. Cursor ${D.settings.cursor}.</p>`+details('Simulate a page',area('feed','Synthetic change feed',JSON.stringify({instance:'fixture',synthetic:true,cursor:D.settings.cursor,changes:[{op:'upsert',id:'demo1',authorized:true,text:'Mira: Shall we sit here?'}]},null,2),9)+btn('feed','Review page'))))
@@ -181,7 +182,8 @@ async function act(a,id){
  case 'sample':return mutate('sample',{})
  case 'inspect':{
  let data=Object.fromEntries(['name','voice','family','text','format','split'].map(k=>[k,val(k)]))
- for(let k of ['cloud','export','synthetic'])data[k]=$('#'+k).checked
+ data.synthetic=val('synthetic')==='yes'
+ for(let k of ['cloud','export'])data[k]=$('#'+k).checked
  if(uploaded!==null)data.text=uploaded;const x=await api('inspect',data)
  return modal('Import preview',json(x),'Import',x.count?()=>mutate('import',data):null)}
  case 'feed':{const f=JSON.parse(val('feed'));return modal('Apply fixture changes?',json(f),'Apply locally',()=>mutate('sync',f))}

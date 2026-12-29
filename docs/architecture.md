@@ -1,16 +1,16 @@
 # How the parts fit
 
 ```text
-Preset events or authorized synthetic observations
+Preset events or authorized personal observations
   │
   ▼
 Observatory :8765 ── local records, decisions and review queue
   ┊
   ┊ proposed permissioned change feed — no live connector
   ┊
-Distillery :8766 ◀── invented sources or simulated change pages
+Distillery :8766 ◀── local sources or simulated change pages
   │
-  │ human review → manual export → synthetic ZIP → manual import
+  │ human review → manual export → labelled ZIP → manual import
   ▼
 Forge controller :8767 ◀── paired worker polls for jobs
   │                        └─ CPU rehearsal or optional training runtime
@@ -18,7 +18,7 @@ Forge controller :8767 ◀── paired worker polls for jobs
 ```
 
 **Observatory 0.5.1**, formerly Asterkeep, stores local settings and a SQLite
-queue. Preset examples use fixed scores. A live synthetic trial instead needs an
+queue. Preset examples use fixed scores. A model-scored trial instead needs an
 explicit scoring profile and a suitable endpoint. A retained observation has
 no automatic right to become training material.
 
@@ -36,6 +36,13 @@ after GGUF quantization. Lower weight error is not evidence of better behaviour.
 
 The [OpenClaw connector prototype](openclaw-connector.md) tests read-only
 prompt assembly offline. It does not collect sessions or call a live service.
+
+## Single-user target
+
+[Decision 007](decisions/README.md#007--carry-context-across-channels) separates
+continuity from delivery. The account pair selects the current perspective;
+the room does not create a new relationship. The identity and recall prototypes
+are still separate. This is a design decision, not a deployed connector.
 
 ## Where the boundaries are
 

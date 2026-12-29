@@ -8,6 +8,7 @@ from forge.protocol import inspect_bundle
 
 
 class Demo:
+    personal = ()
     def get(self, kind, i):
         return {
             "id": i,
@@ -20,6 +21,7 @@ class Demo:
             "source": i,
             "withdrawn": False,
             "export": True,
+            "synthetic": i not in self.personal,
             "voice": "Mira",
             "split": "eval" if i == "b" else "train",
             "family": i,
@@ -42,5 +44,11 @@ class Integration(unittest.TestCase):
         from distillery.workshop import bundle
 
         r = Demo()
-        data = bundle(r, ["a", "b"])
-        self.assertEqual(inspect_bundle(data)[0]["id"], r.bundle["id"])
+        for personal in ((), ("a",), ("b",), ("a", "b")):
+            r.personal = personal
+            data = bundle(r, ["a", "b"])
+            dataset, files = inspect_bundle(data)
+            self.assertEqual(dataset["id"], r.bundle["id"])
+            self.assertIs(dataset["synthetic"], not personal)
+            self.assertIs(r.bundle["synthetic"], not personal)
+            self.assertEqual(set(files), {"train.jsonl", "eval.jsonl"})

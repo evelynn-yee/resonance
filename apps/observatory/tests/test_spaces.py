@@ -84,6 +84,16 @@ class Web(unittest.TestCase):
         self.assertNotIn("Bird", json.dumps(self.request(self.base)))
         self.assertNotIn("Bird", json.dumps(self.request("/api/v1/cards")))
 
+    def test_personal_memory_origin(self):
+        report = dict(scope="personal", text="My invented report", field="trust", experienced=day(3))
+        self.post(self.rel + "/memory", dict(report, synthetic=True), 422)
+        self.approve(self.rel, report)
+        data = self.request(self.a)
+        self.assertEqual(data["sources"][0]["scope"], "personal")
+        self.assertEqual(data["runs"][0]["state"], "accepted")
+        self.post(self.rel + "/memory", memory("Invented legacy report"))
+        self.assertEqual({s["scope"] for s in self.request(self.a)["sources"]}, {"synthetic", "personal"})
+
     def test_direction_settings_and_restart(self):
         self.post(self.rel + "/edit", dict(field="trust", value="No source", previous=0), 422)
         self.post(self.rel + "/memory", memory("Future", age=-1), 422)

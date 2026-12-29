@@ -93,7 +93,7 @@ function render(){
  recoveryPreview()
  $('corrections').innerHTML=list(jobs.filter(j=>recovery(j)&&j.status==='done'),j=>box(jname(j)+metric('Weight error reduction',fmt(j.metrics.residual_reduction_pct)+'%')+'<pre>SHA-256 '+esc(j.digest)+'</pre>'+download(j)))
  }
- if(tab==='Datasets')$('datasets').innerHTML=list(datasets,d=>box('<pre>'+d.id+'</pre>'+metric('Examples',d.train+' train / '+d.eval+' eval')+(d.valid?btn('withdraw','Withdraw',d.id):'Withdrawn')))
+ if(tab==='Datasets')$('datasets').innerHTML=list(datasets,d=>box('<pre>'+d.id+'</pre>'+metric('Origin',d.synthetic===false?'Personal / mixed':'Synthetic')+metric('Examples',d.train+' train / '+d.eval+' eval')+(d.valid?btn('withdraw','Withdraw',d.id):'Withdrawn')))
  if(tab==='Workers')$('workers').innerHTML=list(workers,w=>box(metric(w.name,w.revoked?'Revoked':live(w)?'Online':'Offline')+'<pre>'+esc(JSON.stringify({...w.hardware,staged:w.staged},null,2))+'</pre>'+(w.revoked?'':btn('revoke','Revoke',w.id))))
  if(tab==='Experiments'){
  let current=jobs.find(j=>j.id===selected)||jobs[0]
@@ -157,7 +157,7 @@ document.addEventListener('click',async e=>{
  try{
  if(['withdraw','revoke','cancel','select'].includes(a)&&!confirm('Confirm '+a+'? This updates the local registry or job.'))return
  if(a==='pair'){$('code').textContent=(await api('pair',{})).code;setTimeout(()=>$('code').textContent='',300000)}
- else if(a==='import'){let file=$('file').files[0];if(!file)throw Error('Choose a synthetic ZIP first');await api('import',file)}
+ else if(a==='import'){let file=$('file').files[0];if(!file)throw Error('Choose a reviewed ZIP first');await api('import',file)}
  else if(a==='view'){selected=id;render();window.scrollTo(0,0)}
  else if(a==='again'){
  const q=state.jobs.find(j=>j.id===id).spec;show('Recovery')

@@ -24,7 +24,7 @@ space an account can identify one local subject, including self. A single
 local subject may have many accounts. Other observers map their contacts
 independently. Aliases are mention cues only, never account bindings.
 
-**Owner operations** (synthetic only; owner login and `X-Observatory: 1` for
+**Owner operations** (owner login and `X-Observatory: 1` for
 POST). These endpoints are not plugin credentials or card read grants:
 
 - GET `/api/v1/spaces/{id}/cards/links` → `[{id,subject,account}]` in that space.
@@ -146,6 +146,15 @@ Try a withdrawal with cursor 1 and `{"op":"withdraw","id":"n1"}` as the only
 change. This is a simulation, **not** a request to a live Observatory endpoint.
 The fixture is not exportable. See [Feed and sync](../apps/distillery/distillery/workshop.py).
 
+## Observation origin (development)
+
+For `/api/v1/intake` and local stdin submissions, set `scope` to `synthetic`
+or `personal`. The latter is for authorized operator material. The setting
+records origin, not the location of processing: intake still sends evidence
+to the configured scorer. Authorization and veto apply to both. Fixture-only
+submissions remain synthetic. Retries preserve the label. A parent, correction
+or duplicate cannot cross scopes. The Inbox and card sources return `scope`.
+
 ## Distillery 0.7 → Forge 0.2 · manual ZIP
 
 Three members, spelled exactly as below. Forge accepts stored or deflated ZIPs,
@@ -155,6 +164,13 @@ maximum 16 MiB both compressed and uncompressed, with 1–500 rows total.
 - `eval.jsonl` — held-out pairs; the file must exist even when empty.
 - `lineage.local.json` — synthetic flag, per-split SHA-256 checksums,
   and row lineage including example IDs and source references.
+
+In development builds the source and manifest `synthetic` fields are strict
+booleans. The bundle flag is true only when **all** selected source references
+are synthetic. Personal and mixed bundles are false. The Forge controller
+keeps the flag with the dataset. Earlier synthetic-only importers will reject
+false; upgrade the importer instead of changing the label. The simulated
+Observatory change feed remains an invented contract fixture.
 
 The importer checks message shape, duplicate prompts, source leakage across
 splits and consistency with lineage. Checksums detect mismatches; they don't
@@ -248,7 +264,7 @@ read revalidate the field. Old interpretations remain stored but hidden.
 
 ## Observatory agent spaces · schema 12 (development)
 
-Synthetic only. All routes except the private reply endpoint require owner
+All routes except the private reply endpoint require owner
 authentication; owner POSTs require the usual `X-Observatory: 1` header.
 No legacy library, Inbox or training feed is imported.
 
@@ -261,7 +277,9 @@ No legacy library, Inbox or training feed is imported.
   Other identities receive both directional cards; self receives only Soul.
 - POST `/{key}/memory` with
   `{"synthetic":true,"field":"trust","experienced":"2001-04-01","text":"I could disagree without fear."}`.
-  This is an explicit synthetic retention and a pending quote, not an approved
+  New clients send `"scope":"personal"` or `"scope":"synthetic"` instead of
+  the legacy `"synthetic":true`. Do not send both. This stores a source and
+  a pending quote, not an approved
   write. Date must be a real, non-future UTC day. Use the existing edit,
   dismiss, withdraw, models, route and understand contracts relative to this
   base. No general binding or unbacked additions. A source is scoped to one
@@ -271,7 +289,7 @@ No legacy library, Inbox or training feed is imported.
   optional understanding. Use lens name as the understanding field, never
   as an edit field. Same review protocol. Only citations from the selected
   window are valid; the older window needs two cited days. See the
-  [walkthrough](../apps/observatory/README.md#agent-spaces--synthetic-only).
+  [walkthrough](../apps/observatory/README.md#agent-spaces).
 - POST `/{key}/access` on a relationship with `{"action":"issue"}` or
   `{"action":"revoke"}`. Issue returns a one-time bearer token and UTC
   expiry. Only its digest is stored. One active grant per pair, invalid

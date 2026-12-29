@@ -1,4 +1,4 @@
-"""Observatory's local status page and synthetic memory sandbox."""
+"""Observatory's local status page and memory laboratory."""
 import base64
 import secrets
 import logging
@@ -92,7 +92,7 @@ def create_app(config: Path | None = None, data: Path | None = None):
     @app.exception_handler(RequestValidationError)
     async def bad_input(request, exc):
         message = ("Use a name of 1–48 printable characters." if request.url.path == "/api/v1/settings"
-                   else "Invalid fields or missing synthetic authorization. Check types, lengths and profile settings.")
+                   else "Invalid fields or missing authorization. Check types, lengths and profile settings.")
         return JSONResponse({"detail": message}, status_code=422)
 
     async def unavailable(request, exc):

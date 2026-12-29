@@ -4,7 +4,7 @@ What might those observations teach? Test interpretations against counterexample
 
 [Resonance](../../README.md) · [Architecture](../../docs/architecture.md) · [Contracts](../../contracts/README.md)
 
-One FastAPI container, one worker, one local SQLite library. **Only invented, authorized material in this build.** The app cannot identify private material from its text. The preview from 0.0.1 is obsolete; no preview state is imported. No private import, training, live Observatory connection or automatic promotion. No inference service is needed to exercise the entire scripted flow.
+One FastAPI container, one worker, one local SQLite library. **Development builds accept authorized personal or invented sources.** The app cannot identify private material from its text. The preview from 0.0.1 is obsolete; no preview state is imported. No training, live Observatory connection or automatic promotion. No inference service is needed to exercise the entire scripted flow.
 
 ## First install on Unraid
 
@@ -36,6 +36,11 @@ All originals, profile revisions, job history, settings and approvals are in /da
 
 ## Synthetic input formats
 
+Choose **Personal source** for your own material. This sets `synthetic:false`;
+cloud and export permissions are separate and default off. If any source in a
+reviewed export is personal, the whole ZIP is labelled non-synthetic. Use the
+development Forge importer for these bundles. Do not relabel old exports.
+
 Each source has one target voice, format, split and work ID. Set the same work ID for related derivative material before generating examples. Source names and IDs are not prompts. Use UTF-8 without BOM. A directly loaded, unedited file preserves original bytes; typing/editing submits the browser text. Keep under 500,000 bytes, 250 target passages and 32,000 bytes per passage. Failures block the import instead of clipping. Preview shows counts and the first three new passages. Imports are atomic, not inference jobs.
 
 - RP: Speaker: text on each line, blank line between scenes. Target name match is exact. Other speakers provide context. Separate OOC and ambiguous narration before import.
@@ -44,7 +49,7 @@ Each source has one target voice, format, split and work ID. Set the same work I
 - Discord: {"messages":[{"id":"1","author":{"name":"Mira"},"content":"Hello"}]}. Optional reference.messageId must identify an earlier message. Only explicit direct reply context is included. No bot, network fetches or attachments. Disambiguate duplicate display names before import.
 - Observatory: Sources → contract test uses invented change pages only. Local-only with export blocked. It does not authenticate to Observatory or read its live records. A scoped authorization/change feed is not part of Observatory 0.5.0. No owner credentials should be supplied.
 
-Passages are deduplicated by voice and whitespace-normalized content. Group related variants manually: deduplication does not prove independence. New file versions are separate sources; withdraw obsolete evidence first. Withdrawal removes the active payload and invalidates descendants, not secure erasure of WAL, backups or downloaded files. Grant flags govern the whole synthetic source including derivatives. Do not use this lab as a private archive.
+Passages are deduplicated by voice and whitespace-normalized content. Group related variants manually: deduplication does not prove independence. New file versions are separate sources; withdraw obsolete evidence first. Withdrawal removes the active payload and invalidates descendants, not secure erasure of WAL, backups or downloaded files. Grant flags govern the whole source including derivatives. Do not use this lab as a private archive.
 
 ## Local and remote providers (optional)
 
@@ -59,7 +64,7 @@ Localhost inside the container is not the host. Use Find models or an exact iden
 
 **OpenAI:** off by default. A separate project API key, GPT-6.3 Astra access and explicit spend approval are required. ChatGPT/OpenClaw credentials are not imported. Only after authorization set ENABLE_OPENAI=yes, OPENAI_API_KEY, INPUT_USD_M and OUTPUT_USD_M (positive USD per million tokens, use conservative applicable pricing), and MAX_USD (cumulative deployment reservation limit). Check actual project pricing and provider-side controls first. Rates are operator supplied; a reservation is not a guaranteed billing cap. Reservations use a byte-based input allowance plus the output reserve, accumulate even after failure or cancellation, and do not reset on restart. No silent provider substitution. Re-enable only with pending jobs understood.
 
-Select OpenAI in Curator, save, preview the synthetic bench request, and confirm only if intended. Pin read and synthesis if desired. Each new synthetic source must explicitly allow cloud use. The built-in sample is local only. A mix containing local-only data blocks the run; use Sources for individual passages instead. Review every request, including instructions, in the confirmation dialog. A direct Responses API request sets store=false, not zero retention. Check https://developers.openai.com/api/docs/guides/your-data . No automatic de-identification; do not submit personal material. Avoid entering secrets in any UI field.
+Select OpenAI in Curator, save, preview the synthetic bench request, and confirm only if intended. Pin read and synthesis if desired. Each new source must explicitly allow cloud use. The built-in sample is local only. A mix containing local-only data blocks the run; use Sources for individual passages instead. Review every request, including instructions, in the confirmation dialog. A direct Responses API request sets store=false, not zero retention. Check https://developers.openai.com/api/docs/guides/your-data . No automatic de-identification; use only data authorized for that endpoint. Avoid entering secrets in any UI field.
 
 ## Backup, upgrade and recovery
 
