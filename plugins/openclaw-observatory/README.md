@@ -2,12 +2,13 @@
 
 Disabled by default. Do not install on a live Gateway. The synthetic mode
 only accepts one invented direct conversation and a fictitious embedded
-model route. No network, capture, transcript writes, tools, inference or
+model route. Only a private Unix socket; no capture, transcript writes, tools, inference or
 reflection. It does not own the memory or context engine slot.
 
 The prompt hook checks eligibility but contributes no content. The final
-request hook can add a fixed fictional card block to a copy of a matching
-request. There is no fallback to early injection. This is not a working
+request hook can add a reviewed synthetic preference to a copy of a matching
+request. In synthetic mode it requires `OBSERVATORY_REHEARSAL_SOCKET` and
+`OBSERVATORY_REHEARSAL_TOKEN` in the disposable process. No default reader. There is no fallback to early injection. This is not a working
 native Codex route or a claim that a provider retains nothing.
 
 Run from the Resonance root with the Observatory test environment ready,
@@ -17,6 +18,7 @@ Node 24.22.1 and existing local packages:
 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw
 OPENCLAW_ROOT=/path/to/openclaw LOSSLESS_ROOT=/path/to/lossless-claw scripts/test-openclaw
 TEST_NATIVE_CODEX=1 OPENCLAW_ROOT=/path/to/openclaw LOSSLESS_ROOT=/path/to/lossless-claw scripts/test-openclaw
+TEST_EMBEDDED=1 OPENCLAW_ROOT=/path/to/openclaw LOSSLESS_ROOT=/path/to/lossless-claw scripts/test-openclaw
 ```
 
 The second command adds a three-process retention test using OpenClaw
@@ -29,6 +31,12 @@ loopback socket and `timeout`. It runs a separate test-only hook, a disposable
 app-server and scripted Responses endpoint. It imports private relay helpers
 from the pinned distribution. This is a placement test, not an activation
 path. Recheck those helpers and dispatch wiring on upgrades.
+
+The fourth command exercises `agent --local` with a clean temporary state,
+private Unix socket, disposable Observatory space and a loopback-only HTTP
+recorder. The test adapter is not packaged. It supplies synthetic channel and
+audience facts for the positive cases and accepts only scripted inputs to
+this recorder. No private Gateway data, paid API or live configuration needed.
 
 See docs/openclaw-connector.md in Resonance for results and remaining tests.
 Software: AGPL-3.0-only. Original documentation: CC BY-SA 4.0.

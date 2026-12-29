@@ -1,9 +1,9 @@
 # OpenClaw and Observatory: offline connector prototype
 
 The [plugin](../plugins/openclaw-observatory/README.md) is off by default.
-Its one invented route has a built-in fixture, not a network client. The
-[rehearsal](../apps/observatory/tests/connector_rehearsal.py) tests snapshots
-from a disposable space instead. No live collection, provider calls or changes
+Its invented route can request one reviewed preference from a disposable
+space over a private Unix socket. The [snapshot control](../apps/observatory/tests/connector_rehearsal.py)
+remains separate. No live collection, provider calls or changes
 to the context engine. The design below extends beyond the prototype.
 
 OpenClaw knows who is present and where a reply is going. The plugin checks
@@ -29,7 +29,7 @@ jobs, delegated runs and relayed messages from this pilot.
 
 ## Read first: pin the slot, not a copy
 
-In the second prototype, `before_prompt_build` contributes **no text**.
+In the request-only prototype, `before_prompt_build` contributes **no text**.
 It checks a direct, external user turn, its exact route, an owner-private
 audience and an explicitly untainted turn. The SDK does not forward the
 taint flag to the final hook. Keep only a run ID and five-second deadline
@@ -51,9 +51,9 @@ focused read under the same permissions. Start with a constrained focus,
 not free text from the conversation.
 
 The [existing relationship reader](../contracts/README.md) prohibits
-forwarding; its bearer does not authenticate the audience. Use a fake
-projection in the first harness test. Before real injection, define a
-separate provider-bound grant and test both ends, including fallback routes.
+forwarding; its bearer does not authenticate the audience. The [synthetic grant](../contracts/README.md) binds one fictional route to
+one field. Before live use, test host-proven identity and endpoint routing,
+including model fallback and retries.
 No implicit Person or Soul access. On timeout, denial or expiry omit context,
 never reuse a stale copy. Revocation stops future reads, not past disclosures.
 
@@ -79,6 +79,34 @@ review, correction and withdrawal using a temporary Observatory space.
 A corrected preference replaced the old one in the request. Removing its
 source dropped both versions without removing unrelated fields. A deliberately
 stale copy in supplied history was **not** erased.
+
+### OpenClaw Default: offline CLI dispatch
+
+The [embedded rehearsal](../apps/observatory/tests/embedded_rehearsal.py) starts
+six fresh `agent --local` processes on the same synthetic session and observes
+requests at a scripted loopback Chat Completions server. Each run reports
+`agentHarnessId: openclaw`. The real CLI invokes both hooks but supplies no
+owner-private audience or external-user provenance. **It receives nothing.**
+For the positive control only, a [test entry](../plugins/openclaw-observatory/tests/embedded.js)
+supplies those channel facts and a selector for the known stamped fixture text.
+The CLI body includes streaming and tool fields and lacks `store: false`;
+the packaged selector still rejects it. The test entry uses the same reader,
+scope checks, deadlines and request-copy logic. It is not a production path.
+
+- No audience or a simulated handoff to a group: no socket lookup. Authorized
+  fixture: one preference in the last user message only. Correction: only the
+  new value. Source withdrawal or separate grant revocation: neither version.
+  The fixture checks the entire outbound body, not just rendered chat text.
+- With `LOSSLESS_ROOT`, read the CLI-written transcript (six exchanges),
+  add twelve padding messages and sync it into a separate Lossless instance.
+  All 24 reached the message table. Visible controls survived forced compaction
+  and reopening. Neither preference appeared in inspected transcript entries,
+  assembled history, stored messages/parts, summary input or summary tables.
+  This is offline ingestion after CLI dispatch, not a running Gateway lifecycle.
+- Negative result: when the recorder reused one provider response ID, Lossless
+  kept only the first of six assistant replies, even with distinct text. Unique
+  IDs restored the other five. Check provider identity before treating a row
+  count as evidence of grouping loss. No conclusion about live providers.
 
 ### Lossless Claw retention experiment
 
@@ -122,6 +150,9 @@ In the [grouping experiment](../apps/observatory/tests/test_connector_rehearsal.
 flag, even on replay. A change of session, participant, agent, task or opt-in
 window separated episodes. Labels were supplied, not inferred. This tests
 bookkeeping, not topic recognition, salience, or production delivery.
+The separate [unlabelled text experiment](experiments/episode-fidelity.md)
+retained all 15 targets while a phrase detector missed four. Preserve references
+independently of which messages a review rule happens to flag.
 
 ### Native Codex: conditional compatibility, not enabled
 

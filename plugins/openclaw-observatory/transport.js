@@ -1,0 +1,36 @@
+import { request } from "node:http";
+import { isAbsolute } from "node:path";
+
+// Fixed request endpoint, no DNS, redirects, cookies, retries, caching or prompt.
+export function socketReader(socketPath, token) {
+  if (!isAbsolute(socketPath) || !/^[a-f0-9]{64}$/.test(token)) throw Error("Invalid rehearsal grant");
+  return scope => new Promise(resolve => {
+    const body = JSON.stringify(scope);
+    const req = request({ socketPath, path: "/synthetic/v1/read", method: "POST", agent: false,
+      signal: AbortSignal.timeout(300), headers: {
+        Authorization: `Bearer ${token}`, "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(body),
+      } }, res => {
+      const omit = () => { resolve(); res.destroy(); };
+      res.on("error", omit);
+      if (res.statusCode !== 200 || res.headers["cache-control"] !== "no-store" ||
+          res.headers["content-type"] !== "application/json") return omit();
+      const chunks = [];
+      let bytes = 0;
+      res.on("data", chunk => {
+        bytes += chunk.length;
+        if (bytes > 4096) return omit();
+        chunks.push(chunk);
+      });
+      res.on("end", () => {
+        try {
+          const reply = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(Buffer.concat(chunks)));
+          if (reply.expiresAt > Date.now() + 1000 || Object.keys(reply.cards).some(k => k !== "person")) return omit();
+          resolve(reply);
+        } catch { omit(); }
+      });
+    });
+    req.on("error", () => resolve());
+    req.end(body);
+  });
+}

@@ -66,7 +66,7 @@ function currentInput(event, binding) {
 
 // The SDK omits turnTainted from before_model_request. Correlate a clean
 // build with ONE request; this is not a substitute for checking both scopes.
-export function makeHooks(binding, read, now = () => performance.now()) {
+export function makeHooks(binding, read, now = () => performance.now(), select = currentInput) {
   const pending = new Map();
   function check(_event, ctx) {
     const run = ctx?.runId;
@@ -75,8 +75,8 @@ export function makeHooks(binding, read, now = () => performance.now()) {
     try {
       if (ctx.turnTainted !== false || !ctx.hookInvocation || !eligible(ctx, binding)) return;
       const start = now();
-      for (const [key, until] of pending) if (until <= start) pending.delete(key);
-      if (pending.size < 64) pending.set(run, start + 5000);
+      for (const [key, ticket] of pending) if (ticket.until <= start) pending.delete(key);
+      if (pending.size < 64) pending.set(run, { until: start + 5000, used: false });
     } catch {
       return;
     }
@@ -84,20 +84,37 @@ export function makeHooks(binding, read, now = () => performance.now()) {
 
   const scope = Object.freeze({ ...binding, purpose: "synthetic_request_v1" });
   function attach(event, ctx) {
+    const run = ctx?.runId;
+    const ticket = pending.get(run);
+    if (!ticket || ticket.used) return;
+    ticket.used = true;
+    function release() {
+      if (pending.get(run) === ticket) pending.delete(run);
+    }
+    let input;
+    function finish(reply) {
+      try {
+        if (pending.get(run) !== ticket || now() >= ticket.until) return;
+        const block = render(reply, scope);
+        const last = select(event, binding);
+        if (!last || last.content !== input || !block || !eligible(ctx, binding) ||
+            now() >= ticket.until || reply.expiresAt <= Date.now()) return;
+        const messages = event.payload.messages.slice();
+        messages[messages.length - 1] = { ...last, content: block + "\n\n" + last.content };
+        return { payload: { ...event.payload, messages } };
+      } catch {
+        return;
+      } finally {
+        release();
+      }
+    }
     try {
-      const until = pending.get(ctx?.runId);
-      if (!pending.delete(ctx?.runId) || now() >= until) return;
-      const last = currentInput(event, binding);
-      if (!last || !eligible(ctx, binding)) return;
-      // Synchronous fixture only: no network, background work or cached grants.
+      input = select(event, binding)?.content;
+      if (!input || now() >= ticket.until || !eligible(ctx, binding)) return release();
       const reply = read(scope);
-      const block = render(reply, scope);
-      if (!block || !eligible(ctx, binding) || now() >= until || reply.expiresAt <= Date.now()) return;
-      const messages = event.payload.messages.slice();
-      messages[messages.length - 1] = { ...last, content: block + "\n\n" + last.content };
-      return { payload: { ...event.payload, messages } };
+      return reply instanceof Promise ? reply.then(finish, release) : finish(reply);
     } catch {
-      return;
+      release();
     }
   }
   return { check, attach };

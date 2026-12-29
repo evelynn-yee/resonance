@@ -1,5 +1,10 @@
 # Research journal
 
+## 2026-12-28 · [Can a single change survive 100 routine steps?](episode-fidelity.md)
+
+Separate exact preservation from noticing which turns matter. Offline results
+include misses, misleading phrases and a last-ten comparison.
+
 ## 2026-12-27 · Can a model learn the exception? · proposed
 
 **Question.** When someone describes a problem, can a model distinguish a

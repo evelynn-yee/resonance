@@ -1,21 +1,31 @@
 # Interfaces between applications
 
-## Observatory → OpenClaw · synthetic fixture only
+## Observatory → OpenClaw · separate synthetic grant
 
-No HTTP interface or expansion of `private_reply`. The [test bridge](../plugins/openclaw-observatory/tests/bridge.test.js)
-wraps an invented card snapshot in `{scope, expiresAt, cards}`. Scope matches
-the fixed fictional agent, conversation, session incarnation, account,
-channel, sender and model route in [fixture.js](../plugins/openclaw-observatory/fixture.js)
-plus purpose `synthetic_request_v1`. It contains no prompt or transcript.
-The test-only early control uses `synthetic_prompt_v1`; the two are not
-interchangeable. The read is synchronous and local. Only a matching final
-embedded turn with a non-storing fictional chat payload can receive cards.
-See [conditions and limits](../docs/openclaw-connector.md).
-Expiry is a future integer Unix timestamp in milliseconds. Cards may contain
-only boundary, person, relationship and soul strings. Unknown fields, unsafe
-framing, a field over 400 UTF-16 code units or a rendered block over 1,800
-UTF-8 bytes omit the contribution rather than truncating it. Scope equality
-is not authentication. The bridge is not installed with the plugin.
+Only the disposable [reader](../apps/observatory/observatory/handoff.py) exposes
+`POST /synthetic/v1/read` on a private Unix socket. No changes to the normal
+web app or `private_reply`. The harness issues a random process-local bearer
+for up to two minutes, bound to one space, identity revision and field.
+There is no issuance or write endpoint. Send `Authorization: Bearer <token>`
+and `Content-Type: application/json`. Body: exactly the flat scope from
+[fixture.js](../plugins/openclaw-observatory/fixture.js) plus
+`purpose: "synthetic_request_v1"`, at most 1,024 bytes. No user text. Scope
+identifies agent, participant, account, session incarnation, channel and model
+route. It is not a substitute for host audience proof.
+
+Successful response: `{scope, expiresAt, cards}` with `Cache-Control: no-store`.
+Expiry is Unix milliseconds, at most one second and no later than grant expiry.
+`cards` is empty or `{person: <one reviewed current preference>}`. No disputed,
+tentative or competing values. Re-evaluate from source on each read. A changed
+identity, invalid scope or revoked/expired grant yields an empty 403 response.
+The [client](../plugins/openclaw-observatory/transport.js) omits context on
+failure, redirect, timeout (300 ms), invalid framing, extra fields or replies
+over 4,096 bytes. Maximum field length 400 UTF-16 code units; maximum rendered
+block 1,800 UTF-8 bytes. Never truncate exceptions or cache a past reply.
+
+The broader four-field [snapshot test](../plugins/openclaw-observatory/tests/bridge.test.js)
+and `synthetic_prompt_v1` early control are offline comparisons only. Neither
+expands the socket grant. See [limitations](../docs/openclaw-connector.md).
 
 ## Observatory → Distillery · fixture only
 

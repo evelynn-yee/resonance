@@ -17,6 +17,7 @@ import { host, audience, request } from "./support.js";
 import { rehearsal } from "../fixture.js";
 
 const { HOME, OPENCLAW_STATE_DIR, LOSSLESS_ROOT, REHEARSAL_CARDS } = process.env;
+const embedded = process.argv[3] === "embedded";
 assert.equal(resolve(".."), HOME);
 assert.equal(OPENCLAW_STATE_DIR, join(HOME, "state"));
 assert.equal(JSON.parse(readFileSync(join(LOSSLESS_ROOT, "package.json"))).version, "1.3.0");
@@ -44,6 +45,7 @@ const markers = ["One question", "Two options", "Paper gears", "Keep sketches pr
 const nativePath = join(HOME, "native.json");
 const native = existsSync(nativePath) ? JSON.parse(readFileSync(nativePath, "utf8")) : null;
 if (native) markers.push(native.card, native.correction);
+if (embedded) markers.push("Lapis-canary", "Saffron-canary", "Never-released", "Other-subject", "Not-reviewed");
 function clean(object) {
   for (const marker of markers) assert.ok(!contains(object, marker), "retained: " + marker);
 }
@@ -90,7 +92,27 @@ async function scenario(name, suffix) {
   assert.ok(storePath.startsWith(OPENCLAW_STATE_DIR + "/"));
   const sessionTarget = { sessionKey, sessionId, storePath, agentId: "rook" };
   const session = { sessionKey, sessionId, sessionTarget };
-  if (stage === "write") {
+  if (stage === "write" && embedded) {
+    // Read the actual six CLI exchanges, not the recorder simulation below.
+    const recorded = await visible(sessionTarget);
+    assert.equal(recorded.length, 12);
+    const replies = recorded.filter(row => row.message.role === "assistant");
+    assert.equal(new Set(replies.map(row => row.message.responseId)).size, 6);
+    clean(recorded);
+    for (const which of ["unattested", "approved", "handoff", "corrected", "withdrawn", "revoked"]) {
+      assert.ok(contains(recorded, `Paper studio ${which} visible-canary?`));
+      assert.ok(contains(recorded, `Canary-reply ${which}`));
+    }
+    // Add a tail so that compacting must summarize the observed exchanges.
+    const messages = Array.from({ length: 12 }, (_, i) => ({ message: {
+      role: i % 2 ? "assistant" : "user", timestamp: Date.now() + i,
+      content: i + " " + "Fold a paper bird on the dotted line. ".repeat(14),
+    } }));
+    await append({ ...sessionTarget, messages });
+    const first = recorded[0].message;
+    assert.equal(first?.role, "user");
+    assert.ok((await engine.ingest({ ...session, message: first })).ingested);
+  } else if (stage === "write") {
     await upsertSessionEntry({ ...sessionTarget, entry: { sessionId, updatedAt: Date.now(), chatType: "direct" } });
     const first = name === "native" ? {
       role: "user", content: native.prompt, timestamp: Date.now(),
@@ -110,7 +132,7 @@ async function scenario(name, suffix) {
   assert.equal(rows.length, 24);
   assert.equal(contains(rows, "One question"), legacy);
   if (!legacy) clean(rows);
-  const controls = name === "native" ? [native.prompt, native.reply] : ["visible-canary", "echo-canary"];
+  const controls = embedded ? ["approved visible-canary", "corrected visible-canary", "Canary-reply"] : name === "native" ? [native.prompt, native.reply] : ["visible-canary", "echo-canary"];
   for (const value of controls) assert.ok(contains(rows, value));
   if (name === "excluded") return;
   const assemble = async () => (await engine.assemble({ ...session, messages: [],
@@ -133,33 +155,43 @@ async function scenario(name, suffix) {
     assert.ok(after.length < history.length);
     clean(after);
   }
-  if (name === "late" && stage !== "write") await prepare(binding, false, stage === "compact" ? 2 : 3, history);
+  if (!embedded && name === "late" && stage !== "write") await prepare(binding, false, stage === "compact" ? 2 : 3, history);
 }
 
 try {
   await scenario("late", 1);
-  await scenario("early", 2);
-  await scenario("excluded", 3);
+  if (!embedded) {
+    await scenario("early", 2);
+    await scenario("excluded", 3);
+  }
   if (native) await scenario("native", 4);
   const db = new DatabaseSync(databasePath, { readOnly: true });
   try {
     const rows = table => db.prepare("SELECT * FROM " + table).all();
-    const count = native ? 3 : 2;
+    const count = embedded ? 1 : native ? 3 : 2;
     assert.equal(rows("conversations").length, count);
     assert.ok(!contains(rows("conversations"), ignored));
     assert.equal(rows("messages").length, 24 * count);
+    if (embedded) {
+      const stored = rows("messages");
+      for (const which of ["unattested", "approved", "handoff", "corrected", "withdrawn", "revoked"]) {
+        assert.ok(contains(stored, `Paper studio ${which} visible-canary?`));
+        assert.ok(contains(stored, `Canary-reply ${which}`));
+      }
+    }
     for (const table of ["messages", "message_parts", "summaries", "pending_summary_nodes"]) {
       clean(rows(table));
     }
     if (stage !== "write") {
       assert.ok(rows("summaries").length >= count);
       if (native) assert.ok(contains(rows("summaries"), native.reply));
-      assert.ok(contains(rows("summaries"), "echo-canary"));
+      assert.ok(contains(rows("summaries"), embedded ? "corrected visible-canary" : "echo-canary"));
     }
   } finally {
     db.close();
   }
-  console.log("Lossless retention · " + stage + " passed: early, late, excluded" + (native ? ", native" : ""));
+  console.log("Lossless retention · " + stage + " passed: " +
+    (embedded ? "CLI transcript" : "early, late, excluded" + (native ? ", native" : "")));
 } finally {
   await engine.dispose();
 }

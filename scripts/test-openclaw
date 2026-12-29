@@ -17,6 +17,12 @@ cp -R "$plugin"/*.js "$plugin"/*.json "$plugin/tests" "$tmp/plugin/"
   "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/connector_rehearsal.py) > "$tmp/cards.json"
 (cd "$tmp/plugin" && env -i PATH="$PATH" HOME="$tmp" OPENCLAW_STATE_DIR="$tmp/state" \
   REHEARSAL_CARDS="$tmp/cards.json" node --test tests/*.test.js)
+if [ "${TEST_EMBEDDED:-}" = 1 ]; then
+  mkdir -m 700 "$tmp/embedded"
+  (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/embedded" PROBE_ROOT="$tmp" \
+    OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
+    "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/embedded_rehearsal.py)
+fi
 if [ "${TEST_NATIVE_CODEX:-}" = 1 ]; then
   (cd "$tmp" && env -i PATH="$PATH" HOME="$tmp" OPENCLAW_STATE_DIR="$tmp/state" \
     OPENCLAW_ROOT="$sdk" REHEARSAL_CARDS="$tmp/cards.json" timeout 40 node plugin/tests/native.js)
@@ -26,5 +32,10 @@ if [ -n "${LOSSLESS_ROOT:-}" ]; then
   for phase in write compact resume; do
     (cd "$tmp/plugin" && env -i PATH="$PATH" HOME="$tmp" OPENCLAW_STATE_DIR="$tmp/state" \
       REHEARSAL_CARDS="$tmp/cards.json" LOSSLESS_ROOT="$lcm" node tests/retention.js "$phase")
+    if [ "${TEST_EMBEDDED:-}" = 1 ]; then
+      (cd "$tmp/embedded/observatory" && env -i PATH="$PATH" HOME="$tmp/embedded" \
+        OPENCLAW_STATE_DIR="$tmp/embedded/state" REHEARSAL_CARDS="$tmp/cards.json" \
+        LOSSLESS_ROOT="$lcm" node tests/retention.js "$phase" embedded)
+    fi
   done
 fi

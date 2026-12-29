@@ -97,3 +97,24 @@ test("audience withdrawn during card read prevents release", () => {
   assert.equal(hooks.attach(request(), ctx), undefined);
   assert.equal(checks, 2);
 });
+
+test("superseded, expired and withdrawn async reads are not reusable", async () => {
+  for (const change of ["superseded", "expired", "withdrawn", "steered", "failure"]) {
+    let now = 0, reply;
+    const hooks = makeHooks(rehearsal, scope => new Promise((resolve, reject) => {
+      reply = () => change === "failure" ? reject(Error()) : resolve(syntheticRead(scope));
+    }), () => now);
+    const ctx = turn();
+    hooks.check({}, ctx);
+    const event = request();
+    const result = hooks.attach(event, ctx);
+    if (change === "steered") Object.assign(event, request("Different turn"));
+    assert.equal(hooks.attach(request(), ctx), undefined);
+    if (change === "superseded") hooks.check({}, { ...ctx, turnTainted: true });
+    if (change === "expired") now = 5000;
+    if (change === "withdrawn") ctx.assertMemoryAudienceCurrent = () => { throw Error(); };
+    reply();
+    assert.equal(await result, undefined);
+    assert.equal(hooks.attach(request(), ctx), undefined);
+  }
+});

@@ -4,7 +4,38 @@ import { initializeGlobalHookRunner, resetGlobalHookRunner } from "openclaw/plug
 import { getGlobalHookRunner } from "openclaw/plugin-sdk/plugin-runtime";
 import { resolveAgentHarnessBeforePromptBuildResult as build } from "openclaw/plugin-sdk/agent-harness-runtime";
 import plugin from "../index.js";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { syntheticRead } from "../fixture.js";
+import { mkdtempSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { host, audience, request } from "./support.js";
+
+const dir = mkdtempSync(join(tmpdir(), "obs-sdk-"));
+const socket = join(dir, "test.sock");
+let mode = "ok";
+const server = createServer(async (req, res) => {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const scope = JSON.parse(body);
+  if (mode === "stall") return;
+  if (mode === "redirect") return res.writeHead(302, { Location: "/other" }).end();
+  res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  if (mode === "malformed") return res.end("{");
+  if (mode === "oversized") return res.end(" ".repeat(4097));
+  const cards = { person: syntheticRead(scope).cards.person };
+  if (mode === "extra") cards.soul = "Out of scope";
+  res.end(JSON.stringify({ scope, expiresAt: Date.now() + 950, cards }));
+});
+test.before(async () => {
+  await new Promise(resolve => server.listen(socket, resolve));
+  process.env.OBSERVATORY_REHEARSAL_SOCKET = socket;
+  process.env.OBSERVATORY_REHEARSAL_TOKEN = "b".repeat(64);
+});
+test.after(async () => {
+  await new Promise(resolve => server.close(resolve));
+  rmdirSync(dir);
+});
 
 function register(pluginConfig) {
   const hooks = [];
@@ -53,7 +84,7 @@ test("SDK request replacement is copy-on-write, not a transcript or policy chang
     const { payload } = await runner.runBeforeModelRequest(event, ctx);
     assert.deepEqual(event, saved);
     assert.deepEqual(payload.messages[0], saved.payload.messages[0]);
-    assert.equal(payload.messages.at(-1).content.split("clockwork moon").length, 2);
+    assert.equal(payload.messages.at(-1).content.split("playful question").length, 2);
     assert.ok(payload.messages.at(-1).content.endsWith("What now?"));
     assert.equal(await runner.runBeforeModelRequest(event, ctx), undefined);
   }
@@ -65,5 +96,16 @@ test("SDK request replacement is copy-on-write, not a transcript or policy chang
   for (const turnTainted of [true, undefined]) {
     await preflight({ turnTainted });
     assert.equal(await runner.runBeforeModelRequest(event, ctx), undefined);
+  }
+});
+
+
+test("socket errors and broader-than-granted replies omit context without cached fallback", async t => {
+  const runner = setup(t);
+  t.after(() => { mode = "ok"; });
+  for (mode of ["ok", "extra", "redirect", "malformed", "oversized", "stall"]) {
+    await build({ ctx: host(), messages: [], prompt: "What now?", developerInstructions: "Policy." });
+    const out = await runner.runBeforeModelRequest(request(), { ...host(), ...audience() });
+    assert.equal(Boolean(out?.payload), mode === "ok", mode);
   }
 });
