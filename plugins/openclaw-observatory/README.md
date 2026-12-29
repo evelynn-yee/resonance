@@ -54,5 +54,12 @@ expected to get a private audience but **no card read**: explicit input
 origin and the required request shape are absent. Guest and group turns
 must remain isolated. No actual messaging account or Gateway is involved.
 
+`TEST_SIGNED_TURN=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
+tests a **separate** single-turn authorization contract. A pinned signature,
+explicit host source metadata, private audience, fixed route and non-storing
+request are checked against a loopback responder. It chooses a color from a
+reviewed synthetic preference. The normal reader remains unchanged and does
+not infer origin from missing fields. This is not a live configuration option.
+
 See docs/openclaw-connector.md in Resonance for results and remaining tests.
 Software: AGPL-3.0-only. Original documentation: CC BY-SA 4.0.

@@ -1,6 +1,7 @@
 // Version-pinned test host, not a Gateway or an SDK promise of a public registry loader.
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setRuntimeConfigSnapshot } from "openclaw/plugin-sdk/runtime-config-snapshot";
 import { getSessionEntryAsync, resolveStorePath, upsertSessionEntry } from "openclaw/plugin-sdk/session-store-runtime";
@@ -13,6 +14,8 @@ assert.equal(OPENCLAW_STATE_DIR, join(HOME, "state"));
 assert.equal(OPENCLAW_CONFIG_PATH, join(OPENCLAW_STATE_DIR, "openclaw.json"));
 const cfg = JSON.parse(readFileSync(OPENCLAW_CONFIG_PATH));
 assert.match(cfg.models.providers["fixture-only"].baseUrl, /^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+const ownerKeys = generateKeyPairSync("ed25519");
+writeFileSync(join(HOME, "owner.pub"), ownerKeys.publicKey.export({ type: "spki", format: "pem" }));
 setRuntimeConfigSnapshot(cfg);
 const dist = join(OPENCLAW_ROOT, "dist");
 const loaders = readdirSync(dist).filter(f => /^loader-runtime-load-.*\.mjs$/.test(f) &&
@@ -32,7 +35,7 @@ if (matched) {
     entry: { sessionId, updatedAt: Date.now(), chatType: "direct" } });
 }
 const entry = registry.channels.find(c => c.plugin.id === "invented");
-await entry.plugin.gateway.startAccount({ cfg });
+await entry.plugin.gateway.startAccount({ cfg, ownerKeys });
 const cases = [[sessionKey, "Paper-heron", "Fold-one"],
   ["agent:rook:invented:direct:fern", "Paper-fox", "Fold-two"],
   ["agent:rook:invented:group:circle", "Paper-crane", "Fold-three"]];
@@ -50,7 +53,11 @@ for (const [key, prompt, reply] of cases) {
     assert.equal(history.includes(text), text === prompt);
     assert.equal(history.includes(answer), answer === reply);
   }
-  for (const marker of ["Other-subject", "Not-reviewed", "Channel-canary", process.env.OBS_TOKEN]) {
+  const color = { blue: "cobalt", red: "crimson" }[process.env.PAPER_PROFILE];
+  for (const word of ["cobalt", "crimson"]) {
+    assert.equal(history.includes(word), word === color && key === sessionKey);
+  }
+  for (const marker of ["Other-subject", "Not-reviewed", "Channel-canary", "Observatory ·", process.env.OBS_TOKEN]) {
     assert.ok(!history.includes(marker), "Unexpected private content");
   }
 }

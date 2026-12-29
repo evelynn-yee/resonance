@@ -163,6 +163,62 @@ explicit storage policy. Do not infer `external_user` from `trigger`, a valid
 signature, an owner flag or missing provenance. Do not relax the selector just
 to make this test pass. No test plugin is installed or included in the package.
 
+### Can a signed channel turn use a reviewed preference?
+
+**Yes in a separate, tightly scoped offline experiment; not with the packaged
+reader unchanged.** Run `TEST_SIGNED_TURN=1 OPENCLAW_ROOT=/path/to/openclaw
+scripts/test-openclaw` from the checkout, or combine it with `TEST_CHANNEL=1`
+for the unchanged baseline. No live channel, provider inference, deployment,
+or human data. The registered channel and the signed-turn policy are test files,
+not plugin entry points.
+
+On OpenClaw 2026.12.14 the embedded request hook does not inherit prompt-hook
+`ctx.inputProvenance`. The [hook documentation](https://docs.openclaw.ai/plugins/hooks/prompt-and-session)
+describes a different source of evidence: the detached final `event.messages`
+contains host-owned sender metadata and input `provenance`. After authenticating
+and admitting a single direct message, the transport uses the SDK's
+`markDirectChannelUserMessage` (also used by the bundled Telegram adapter).
+Both hook contexts still lack origin, but the transcript and final source
+message carry `external_user`. This is a channel-origin assertion, not an
+independent proof of who sent a message. A guest DM gets that marker too.
+
+The [signed-turn experiment](../plugins/openclaw-observatory/tests/signed-turn.js)
+uses the following **additional** checks, not a default for missing metadata:
+
+1. The host pins an ephemeral verification key before plugin activation. At
+   clean prompt build and dispatch, verify the signature over the exact account,
+   sender, room, message ID and fixed text. Require the full fixture route,
+   active owner-private audience, a clean first turn and a single-use run ticket.
+2. Require explicit final source provenance, owner and sender, matching host
+   transport ID and requester origin, and exact source-to-payload equality.
+   Reject altered text, conflicting origin, extra history, compaction, tools
+   and unknown body shapes. Recheck the evidence after the socket read.
+3. The custom completions route strips `store` even with `compat.supportsStore`
+   and `params.extraBody.store: false`. An earlier, fixture-only request hook
+   adds `store: false` when absent. The reader requires literal false and the
+   loopback recorder checks the wire independently. The policy does not replace
+   `store: true`. A request instruction is **not** proof of provider retention.
+
+Seven isolated profiles, each with an owner DM, a guest DM and an owner-signed
+room message. Only the two positive DMs sent a card. For the same `Paper-heron?`
+input, the recorder read the preference from the last outgoing message and
+returned `Fold-one: cobalt` or `Fold-one: crimson`. The responder had no profile
+argument. Withdrawing the source before dispatch produced one empty read and
+`Fold-one`. Missing the origin mark, storage policy, matching session or valid
+proof produced zero turn reads. Guest and room requests never attempted one.
+Separate socket controls bracketed every run. The original reader ran alongside
+and never read a card.
+
+Visible transcripts did not contain the injected card. The color **was** in
+the owner reply and is now ordinary history. A post-run literal marker scan of
+regular files in scratch state, workspace and logs is a limited check, not a
+search of compressed data, process memory, third-party logs or all replay paths.
+This is a deterministic single-message fixture, not a general-purpose verifier.
+It relies on a trusted test channel, one host, one handler order, a pinned
+endpoint, a fresh key and a single process. It does not establish trusted
+signing on WebChat, safety under mixed turns or restarts, or consent to disclose
+real memories. Keep the production path off until those are resolved.
+
 ### OpenClaw Default: offline CLI dispatch
 
 The [embedded rehearsal](../apps/observatory/tests/embedded_rehearsal.py) starts

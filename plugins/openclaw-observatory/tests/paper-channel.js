@@ -9,8 +9,8 @@ const identity = defineStableChannelIngressIdentity({
   key: "paper-id", normalize: id => id.trim(), sensitivity: "pii",
 });
 
-function envelopes() {
-  const actors = ["kit", "fern", "ash"].map(sender => ({ sender, ...generateKeyPairSync("ed25519") }));
+function envelopes(ownerKeys) {
+  const actors = ["kit", "fern", "ash"].map(sender => ({ sender, ...(sender === "kit" ? ownerKeys : generateKeyPairSync("ed25519")) }));
   const issuers = new Map(actors.map(({ sender, publicKey }) => [sender, publicKey]));
   const seen = new Set();
   function send(sender, room, messageId, text) {
@@ -31,8 +31,9 @@ function envelopes() {
   return { send, receive };
 }
 
-async function exercise(cfg, inbound) {
-  const { send, receive } = envelopes();
+async function exercise(cfg, inbound, ownerKeys) {
+  const { send, receive } = envelopes(ownerKeys);
+  const profile = process.env.PAPER_PROFILE;
   const delivered = [];
   async function accept(packet) {
     const event = receive(packet);
@@ -51,12 +52,20 @@ async function exercise(cfg, inbound) {
     });
     const { decision, admission } = channelIngress.ingress;
     if (decision !== "allow" || admission !== "dispatch") return `policy:${decision}`;
+    const proof = profile ? { paperId: messageId, paperSignature: packet.signature.toString("base64") } : {};
+    // A valid admission followed by a mismatched proof at the memory boundary.
+    if (profile === "wrong-proof") proof.paperSignature = Buffer.alloc(64).toString("base64");
     const ctxPayload = inbound.buildContext({
       channelIngress, channel, accountId, route: { ...route, routeSessionKey: route.sessionKey },
       from: `${channel}:${sender}`, conversation: { ...peer, nativeChannelId: id },
       sender: { id: sender }, messageId, timestamp: Date.now(), message: { rawBody: text },
-      reply: { to: `${channel}:${id}` }, channelContext: { sender: { id: sender }, chat: { id, type: peer.kind } },
+      reply: { to: `${channel}:${id}` }, channelContext: { sender: { id: sender, ...proof }, chat: { id, type: peer.kind } },
     });
+    // Mark only authenticated, admitted single DMs. Do not set either hook's provenance.
+    if (profile && profile !== "unmarked" && peer.kind === "direct") {
+      const { markDirectChannelUserMessage } = await import("openclaw/plugin-sdk/session-transcript-runtime");
+      markDirectChannelUserMessage(ctxPayload);
+    }
     const before = delivered.length;
     const result = await inbound.dispatch({ cfg, channel, accountId, route, ctxPayload,
       replyPipeline: {}, delivery: {
@@ -82,7 +91,8 @@ async function exercise(cfg, inbound) {
   assert.equal(await accept(owner), "replay");
   assert.equal(await accept(guest), "reply");
   assert.equal(await accept(send("kit", "circle", "three", "Paper-crane?")), "reply");
-  assert.deepEqual(delivered, [["kit", "Fold-one"], ["fern", "Fold-two"], ["circle", "Fold-three"]]);
+  const expected = { blue: "Fold-one: cobalt", red: "Fold-one: crimson" }[profile] ?? "Fold-one";
+  assert.deepEqual(delivered, [["kit", expected], ["fern", "Fold-two"], ["circle", "Fold-three"]]);
 }
 
 export default {
@@ -93,7 +103,7 @@ export default {
       meta: { id: channel, label: "Paper", selectionLabel: "Paper", docsPath: "/paper", blurb: "Offline" },
       capabilities: { chatTypes: ["direct", "group"] },
       config: { listAccountIds: () => [accountId], resolveAccount: () => ({ accountId, enabled: true, configured: true }) },
-      gateway: { startAccount: ({ cfg }) => exercise(cfg, api.runtime.channel.inbound) },
+      gateway: { startAccount: ({ cfg, ownerKeys }) => exercise(cfg, api.runtime.channel.inbound, ownerKeys) },
     } });
   },
 };
