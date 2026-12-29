@@ -256,7 +256,8 @@ function understanding(c, field, view) {
     if (!draft) continue;
     const pending = draft.state === 'pending';
     const panel = el('div', '', draft.state);
-    if (lens) panel.append(el('strong', pending ? 'Proposed reply context' : 'Visible to the reader'));
+    if (lens && c.kind === 'soul') panel.append(el('strong', 'Owner only · self-reflection'));
+    else if (lens) panel.append(el('strong', pending ? 'Proposed reply context' : 'Visible to the reader'));
     panel.append(el('small', (pending ? 'For review' : 'Approved') + ' · ' + draft.model +
       ' · ' + date(draft.reviewed || draft.created)), el('p', draft.hypothesis),
       el('small', 'Why: ' + draft.reason));
@@ -359,7 +360,8 @@ function render() {
       relationship:'How the observer sees their connection'}[c.kind], 'hint'));
   if (scoped) {
     pane.append(group(action('Edit identity', () => editIdentity(identity(c.subject)))));
-    if (c.lenses) relationship(c, pane);
+    perspectives(c, pane);
+    if (c.lenses) lenses(c, pane);
   }
   for (const r of data.runs.filter(r => r.card === c.id && ['pending', 'human'].includes(r.state))) pane.append(proposal(c, r));
   const heading = el('div', '', 'bar');
@@ -459,7 +461,40 @@ function editIdentity(person) {
   };
   $('identityDialog').showModal();
 }
-function relationship(c, pane) {
+// Side-by-side navigation, never a join on date, alias or similarity.
+function perspectives(c, pane) {
+  const people = data.cards.filter(x => x.kind === 'person' && x.observer === c.observer);
+  if (!people.length) return;
+  const box = el('details', '', 'compare');
+  box.append(el('summary', 'Compare perspectives'), el('small',
+    'Current reports only. A shared date or idea does not establish influence. No entries are copied.'));
+  const picker = el('select');
+  picker.setAttribute('aria-label', 'Compare with');
+  picker.append(...people.map(x => new Option(display(x.subject), x.subject)));
+  if (c.kind !== 'soul') picker.value = c.subject;
+  const row = el('div', '', 'perspectives');
+  const show = () => {
+    row.replaceChildren();
+    for (const x of data.cards) {
+      if (x.observer !== c.observer || (x.kind !== 'soul' && x.subject !== picker.value)) continue;
+      const column = el('section');
+      row.append(column);
+      column.append(action('Open ' + label(x.kind), () => select(x.id)), el('small', speaker(x)));
+      const reports = Object.values(x.timeline).flatMap(v => v.disputed.length ? [] :
+        v.current.filter(g => !g.tentative).flatMap(g => g.facts));
+      reports.sort((a,b) => b.experienced.localeCompare(a.experienced) || b.id - a.id);
+      if (!reports.length) column.append(el('small', 'No eligible reports.'));
+      for (const f of reports.slice(0, 3)) {
+        column.append(el('small', f.experienced + ' · ' + label(f.field)), el('p', f.value));
+      }
+    }
+  };
+  picker.onchange = show;
+  show();
+  box.append(picker, row);
+  pane.append(box);
+}
+function lenses(c, pane) {
   for (const [key, name, hint] of [
     ['enduring', 'Enduring bond', 'Older memories · at least two different days'],
     ['atmosphere', 'Current atmosphere', 'Today and the previous 13 days · UTC'],
@@ -467,6 +502,7 @@ function relationship(c, pane) {
     ['turning_point', 'Possible turning point', 'Latest marked moment · significance then, not a lasting verdict']
   ]) {
     const v = c.lenses[key];
+    if (!v) continue;
     const section = el('section', '', 'piece lens');
     section.id = 'lens-' + key;
     section.append(el('h3', name), el('small', hint));
@@ -494,6 +530,7 @@ function relationship(c, pane) {
     }
     pane.append(section);
   }
+  if (c.kind !== 'relationship') return;
   const controls = el('details');
   controls.append(el('summary', 'Private reply context'));
   const focus = el('select');

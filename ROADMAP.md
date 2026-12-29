@@ -8,6 +8,9 @@
   Tier 2 interpretations with fact citations. Agent spaces isolate synthetic
   memories, identities and cards, with a review queue, enduring and recent
   relationship views, developmental history, marked turning points and an expiring private-reply reader.
+  Soul development and three-card comparison remain owner-only. See the
+  [influence protocol](apps/observatory/tests/influence.md). Mock host checks
+  and cold-copy rejection tests do not authenticate real conversations.
 - Distillery: interpretation, counterexample review and manual dataset export.
 - Forge: controller/worker CPU rehearsal, bundle import and separate GGUF recovery.
 - The upstream change feed is simulated. There is no automatic pipeline.

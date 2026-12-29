@@ -155,6 +155,22 @@ An interpretation can be mistaken even with valid citations. Compare its
 reader-visible sentence to the dates and reports: check for both inflation
 and understatement, missing qualifications, and mistaken reciprocity.
 
+**Soul development** uses the same dated selection and marking rules on
+self-reports only. Use Convictions for beliefs, Developing interests,
+Intellectual influences, Open questions and Aspirations for their distinct
+purposes. An influence can be independent; a challenge need not persuade.
+Try *I counted only totals.* followed by *I started checking rates as well.*
+on different days in a fresh Soul card. Run the offline example in
+Developmental history. Then try marking *I felt startled when a rate reversed
+my ranking.* and use Possible turning point. An approved Soul interpretation
+stays in the owner view. It never goes to the relationship reader.
+
+**Compare perspectives** shows up to three newest current, non-tentative
+reports per card, excluding fields with open disputes. Select a person by ID
+to navigate the three accounts in this space. This is not an assertion that
+reports are related. Similar ideas, matching dates, gratitude or affection
+do not establish who changed whom. There is no copying between cards.
+
 **Reflection queue** updates on refresh. Jump to reports, drafts, eligible
 personal fields (including Soul) and relationship views. Steps are optional;
 choose each call and review separately. A dismissed or retired draft stops
@@ -170,6 +186,17 @@ any dimension of that relationship, not just the preview selection. **Issue
 reader** replaces any existing token. Treat it like a password: shown once,
 expires in one hour or at service restart; revoke it here sooner if needed.
 Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-11-development).
+The offline [study protocol](tests/influence.md) exercises hypothetical
+transfer with fixed notes. The synthetic host rehearsal in
+`observatory/rehearsal.py` tests explicit channel, conversation, sender, agent,
+audience, provider, focus, purpose and consent checks on mock metadata. It
+re-reads the existing capability, keeping only the focused interpretation,
+boundary and focus reports. This is not authentication. A caller can construct
+mock envelopes; do not expose them. Cadence plans use an external clock and
+usage count, default to zero calls and schedule nothing. The stopped-copy
+check requires an independent per-space withdrawal ledger, not one restored
+from backup. It flags withdrawn grants, not outdated corrections or erased
+bytes. No real ledger, downstream invalidation or backup purge is implemented.
 No live chat integration exists. The service cannot verify that a token holder
 really is in a private conversation or that invented observations are true.
 

@@ -114,6 +114,8 @@ def attach(card, today, runs, sources, ledger):
                         pools[key].append((day, fact["id"], field, run["grant_id"], fact))
     pools["development"] = pools["enduring"] + pools["atmosphere"]
     pools["turning_point"] = [row for row in pools["development"] if row[-1]["turning_point"]]
+    if card["kind"] == "soul":
+        pools = {k: pools[k] for k in ("development", "turning_point")}
     if blocked:
         blocked.update(("development", "turning_point"))
     card["lenses"] = {}

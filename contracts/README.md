@@ -166,7 +166,7 @@ No legacy library, Inbox or training feed is imported.
   either `reading` (experience) or `field` and snapshot `context` (review,
   personal or relationship). Re-fetch after changes. These are computed
   suggestions, not jobs. Existing understand and review endpoints apply.
-- Space relationship edits can set boolean `turning_point`. Existing rows
+- Space Soul and relationship edits can set boolean `turning_point`. Existing rows
   default false. Omission preserves a mark on revision; clear removes it.
   The flag travels with the selected dated interpreter input when true.
 - `lenses.development` requires independent citations on the first and last
@@ -174,5 +174,11 @@ No legacy library, Inbox or training feed is imported.
   report, with citations [1] on a suggestion. The newest mark wins by
   experience day then revision. Both views use current non-tentative reports
   and block on unresolved disputes. The same approval, retirement and
-  withdrawal rules apply. The reader gets only approved tentative hypotheses
-  and citation IDs for these lenses, never the inbox or raw timeline.
+  withdrawal rules apply. Only **relationship** lens approvals are
+  reader-visible as tentative hypotheses with citation IDs, never the inbox,
+  Soul interpretations, Person fields or raw timeline.
+- Space Soul cards expose only the development and turning point lenses.
+  Same snapshot checks and dated citations, with self-reports from that card
+  alone. Their queue stage is personal. Soul fields also include
+  `developing_interests`, `intellectual_influences`, `open_questions`.
+  Comparison is an owner-side projection, not a new API or write grant.

@@ -488,3 +488,115 @@ class Local(unittest.TestCase):
             self.assertNotEqual(days, reversed_days)
             self.assertEqual(days[::-1], reversed_days)
             self.assertEqual(first, second)
+
+    def test_self_development_uses_only_soul_and_never_enters_reader(self):
+        with self.store.connection() as db:
+            soul = db.execute("SELECT id FROM library WHERE kind='soul'").fetchone()[0]
+        self.add("This relationship wording is not self evidence.", 10)
+        self.key = soul
+
+        def snapshot():
+            with self.store.connection() as db:
+                data = understanding.attach(db, library.snapshot(db))
+                return data["cards"][0], understanding.cycle(db, data)
+
+        def add(text, age, field, **kw):
+            rid = spaces.remember(self.store, soul, spaces.Memory(**memory(text, field, age)))["id"]
+            prev = snapshot()[0]["versions"].get(field, 0)
+            with self.store.connection() as db:
+                library.edit(db, soul, library.Edit(field=field, value=text, proposal=rid, previous=prev, **kw))
+
+        later = "I started checking rates as well."
+        add(later, 2, "convictions")
+        add("I counted only totals.", 100, "history")
+        card, queue = snapshot()
+        self.assertEqual(set(card["lenses"]), {"development", "turning_point"})
+        self.assertEqual([t["stage"] for t in queue if t["card"] == soul], ["personal"])
+        view = card["lenses"]["development"]
+        self.assertEqual([g["value"] for g in view["current"]], ["I counted only totals.", later])
+        req = understanding.Request(field="development", context=view["understanding"]["context"], revision=None)
+        uid = understanding.run(self.store, soul, req)["id"]
+        with self.store.connection() as db:
+            understanding.review(db, soul, uid, understanding.Review(action="approve"))
+            self.assertNotIn("rates", json.dumps(context.project(db, context.Query(**QUERY))))
+        first = snapshot()[0]["lenses"]["development"]
+        self.assertIsNotNone(first["understanding"]["approved"])
+        self.assertEqual(first["current"], view["current"])
+        add("Still undecided.", 1, "open_questions", disputed=True)
+        self.assertTrue(snapshot()[0]["lenses"]["development"]["blocked"])
+        with self.store.connection() as db:
+            grant = library.sources(db)[0]["grant_id"]
+            db.execute("DELETE FROM card_sources WHERE grant_id=?", (grant,))
+        self.assertIsNone(snapshot()[0]["lenses"]["development"]["understanding"]["approved"])
+        with self.assertRaises(Reject):
+            understanding.run(self.store, soul, req)
+        add("I felt startled when a rate reversed my ranking.", 0, "intellectual_influences", turning_point=True)
+        info = snapshot()[0]["lenses"]["turning_point"]["understanding"]
+        req = understanding.Request(field="turning_point", context=info["context"], revision=None)
+        self.assertEqual(understanding.run(self.store, soul, req)["state"], "pending")
+
+    def test_mock_host_and_cold_restore(self):
+        from observatory import rehearsal
+        shared = dict(agent="rook", sender="id123", conversation="thread1", channel="chat", provider="mock")
+        binding = rehearsal.Binding(**shared, subject="kit", focuses=("mutual_influence",))
+        turn = rehearsal.Envelope(**shared, audience=("id123",), purpose="private_reply", synthetic=True,
+                                  chat_type="direct", consent=True, veto=False)
+        field = "mutual_influence"
+        self.add("Do not publish.", 11, "boundaries")
+        self.add("Other dimension", 12, "comfort")
+        self.add("I adopted this.", 1, field)
+        with self.store.connection() as db:
+            header = "Bearer " + context.access(db, self.key, "issue")["token"]
+
+        def read(root=self.root, meta=turn, focus=field):
+            return rehearsal.preview(root, binding, header, meta, focus)
+
+        with patch.object(context, "read") as reader:
+            for change in [dict(sender="kit"), dict(conversation="thread2"), dict(channel="other"),
+                           dict(agent="owl"), dict(provider="other"), dict(audience=("id123","id124")),
+                           dict(chat_type="group"), dict(purpose="training"), dict(synthetic=False),
+                           dict(consent=False), dict(veto=True)]:
+                with self.assertRaises(Reject):
+                    read(meta=turn.model_copy(update=change))
+            with self.assertRaises(Reject):
+                read(focus="trust")
+            reader.assert_not_called()
+        self.assertEqual([r["value"] for r in read()["reports"]], ["Do not publish.", "I adopted this."])
+        fact = self.card()["timeline"][field]["current"][0]["facts"][0]
+        with self.store.connection() as db:
+            library.edit(db, self.key, library.Edit(field=field, value="I tried this.", previous=fact["id"],
+                                                    fact=fact["fact"]))
+        self.assertEqual(read()["reports"][1]["value"], "I tried this.")
+        with self.store.connection() as db:
+            db.execute("DELETE FROM card_sources WHERE grant_id=?", (library.sources(db)[0]["grant_id"],))
+        self.assertEqual([r["value"] for r in read()["reports"]], ["Do not publish."])
+        restored = storage.Store(self.path/"new-config", self.path/"new-data")
+        shutil.copytree(self.root.config, restored.config)
+        shutil.copytree(self.root.data, restored.data)
+        with self.store.connection() as db:
+            context.access(db, self.key, "revoke")
+        with self.assertRaises(Reject):
+            read()
+        verify(restored)
+        spaces.recover(restored)
+        with self.assertRaises(Reject):
+            read(restored)
+        with spaces.lookup(restored, self.sid).connection() as db:
+            self.assertNotIn("I tried this.", json.dumps(library.snapshot(db)))
+
+    def test_old_backup_is_not_proof_of_permission(self):
+        from observatory.rehearsal import check_restore
+        self.add("Later withdrawn", 12)
+        stale = storage.Store(self.path/"old-config", self.path/"old-data")
+        shutil.copytree(self.root.config, stale.config)
+        shutil.copytree(self.root.data, stale.data)
+        with self.store.connection() as db:
+            grant = library.sources(db)[0]["grant_id"]
+            db.execute("DELETE FROM card_sources WHERE grant_id=?", (grant,))
+        ledger = {self.sid: {grant}}
+        check_restore(self.root, ledger)
+        verify(stale)
+        spaces.recover(stale)
+        for supplied in (ledger, None, {}):
+            with self.assertRaises(Reject):
+                check_restore(stale, supplied)

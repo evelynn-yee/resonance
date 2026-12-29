@@ -175,6 +175,38 @@ const assert = require('node:assert/strict');
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     await click('Withdraw');
     await page.locator('.lens .approved').waitFor({state:'detached'});
+    await page.locator('.compare summary').click();
+    assert.equal(await page.locator('.perspectives section').count(), 3);
+    await click('Open Soul');
+    assert.equal(await page.getByText('Private reply context').count(), 0);
+    for (const [when, text] of [['2003-01-01', 'I counted only totals.'],
+                                ['2003-05-01', 'I started checking rates as well.']]) {
+      await click('+ Add memory');
+      await page.locator('#dimension').selectOption('convictions');
+      await page.locator('#experienced').fill(when);
+      await page.locator('#report').fill(text);
+      await click('Retain for review');
+      await click('Review or revise');
+      await click('Approve value');
+      await page.locator('.fact strong').filter({hasText:text}).waitFor();
+    }
+    const growth = page.locator('#lens-development');
+    await growth.getByText('Try offline synthesis').click();
+    await growth.getByText('Approve understanding').click();
+    await growth.locator('.approved').filter({hasText:'Owner only'}).waitFor();
+    await page.locator('.compare summary').click();
+    assert.equal(await page.locator('.perspectives section').filter({hasText:'only totals'}).count(), 1);
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    await click('Open Relationship');
+    await page.getByText('Private reply context').click();
+    await click('Preview context');
+    assert.ok(!(await page.locator('#reply[open] #payload').innerText()).includes('rates'));
+    await click('Close');
+    await page.locator('.compare summary').click();
+    await click('Open Soul');
+    await click('Withdraw');
+    await growth.locator('.approved').waitFor({state:'detached'});
+    console.log('Soul: development, isolation, comparison, withdrawal');
     console.log('Spaces: local identities, review, citations, preview, token rotation, isolation, withdrawal, mobile');
     assert.deepEqual(errors, []);
     console.log('Observatory browser: all 18 fixture decisions matched');

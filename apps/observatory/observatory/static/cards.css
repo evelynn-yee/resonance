@@ -79,3 +79,7 @@ dialog .actions{flex-wrap:wrap}
 #steps button { white-space:normal; text-align:left; overflow-wrap:anywhere }
 #card [tabindex="-1"]:focus { outline:2px solid var(--mint); outline-offset:3px }
 #nextExperience[hidden],#inbox[hidden] { display:none }
+
+.perspectives{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px;margin-top:12px}
+.perspectives section{min-width:0;background:#101c31;border-radius:10px;padding:12px}
+.perspectives small{margin-top:10px}

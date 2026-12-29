@@ -11,7 +11,8 @@ from .timeline import Period, consolidate
 
 FIELDS = {
     "soul": ["identity", "designed_role", "observed_patterns", "values", "likes", "dislikes",
-             "desires", "curiosities", "aspirations", "convictions", "uncertainties", "history"],
+             "desires", "curiosities", "aspirations", "convictions", "uncertainties", "history",
+             "developing_interests", "intellectual_influences", "open_questions"],
     "person": ["preferred_name", "aliases", "interests", "preferences", "values", "context",
                "observations", "uncertainties"],
     "relationship": ["affection", "trust", "comfort", "admiration", "playfulness", "mutual_influence",
@@ -90,9 +91,9 @@ def edit(db, key, item, *, agent=None):
         raise Reject(403, "Wrong steward")
     if item.field not in FIELDS[c["kind"]]:
         raise Reject(422, "Invalid field for this card")
-    if item.turning_point and (not item.value or c["kind"] != "relationship"
+    if item.turning_point and (not item.value or c["kind"] not in ("relationship", "soul")
                                or not db.execute("SELECT 1 FROM steward").fetchone()):
-        raise Reject(422, "Only a space relationship report can be marked.")
+        raise Reject(422, "Only a space self or relationship report can be marked.")
     # A field version protects the entire list a reviewer saw. Never fall
     # back to an older revision of the same fact when a grant disappears.
     heads = {}
