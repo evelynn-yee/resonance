@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 
-from observatory import active, library, spaces
+from observatory import active, identities, library, spaces
 from test_handoff import Stage
 
 
@@ -15,8 +15,14 @@ class Active(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.stage = Stage(Path(tmp.name))
-        self.grant = active.ActiveGrant({"rook": self.stage.store})
         self.route = active.ROUTES[0]
+        self.root = self.stage.root
+        self.sid = spaces.registry(self.root)[0]["id"]
+        pair = active.conversation(self.route)
+        identities.link(self.root, self.sid, identities.Link(subject="rook", account=pair.observer))
+        self.contact = identities.Link(subject="kit", account=pair.sender)
+        self.key = identities.link(self.root, self.sid, self.contact)["id"]
+        self.grant = active.ActiveGrant(self.root)
         self.transport = httpx.ASGITransport(app=active.reader(self.grant))
 
     def read(self, body, status=200, token=None):
@@ -24,7 +30,7 @@ class Active(unittest.TestCase):
 
         async def send():
             async with httpx.AsyncClient(transport=self.transport, base_url="http://fixture") as client:
-                return await client.post("/synthetic/v1/active", headers=headers,
+                return await client.post("/synthetic/v2/active", headers=headers,
                                          content=body if isinstance(body, str) else json.dumps(body))
 
         res = asyncio.run(send())
@@ -54,6 +60,15 @@ class Active(unittest.TestCase):
         self.stage.add("Multiple")
         self.stage.add("Different")
         self.assertEqual(self.read(query)["cards"], empty)
+
+    def test_unlink_and_relink_never_restore_an_inflight_grant(self):
+        query = self.query()
+        identities.unlink(self.root, self.sid, identities.Unlink(subject="kit", id=self.key))
+        self.read(query, 403)
+        identities.link(self.root, self.sid, self.contact)
+        self.read(query, 403)
+        self.read(self.route, 403)
+        self.assertIsNotNone(active.ActiveGrant(self.root).project(self.route))
 
     def test_reviewed_alias_changes_invalidate_selection(self):
         query = self.query()

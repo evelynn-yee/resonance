@@ -11,7 +11,15 @@ def verify(store, *, root=True):
     store.settings()
     if root:
         for row in spaces.registry(store):
-            verify(spaces.lookup(store, row["id"]), root=False)
+            child = spaces.lookup(store, row["id"])
+            verify(child, root=False)
+            with child.connection() as local:
+                subjects = {item[0] for item in local.execute("SELECT subject FROM identities")}
+            with store.connection() as db:
+                links = db.execute("SELECT subject,is_self FROM external_links WHERE space=?", (row["id"],))
+                for subject, own in links:
+                    if subject not in subjects or bool(own) != (subject == row["agent"]):
+                        raise RuntimeError("External identity does not match its space")
     if not store.db.is_file():
         raise RuntimeError("Missing database")
     with store.connection() as db:

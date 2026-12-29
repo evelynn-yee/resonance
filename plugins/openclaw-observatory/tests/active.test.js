@@ -25,7 +25,7 @@ test("whole names, literal punctuation, Unicode, longest phrase, self, ambiguity
 
 function reply(scope) {
   const common = { scope: structuredClone(scope), expiresAt: Date.now() + 950 };
-  if (!scope.subjects) return { ...common, directory, revision: "a".repeat(64) };
+  if (!scope.subjects) return { ...common, directory, observer: "rook", partner: "kit", revision: "a".repeat(64) };
   return { ...common, cards: scope.subjects.map(id => ({ id, fields: { person: "Card for " + id } })) };
 }
 

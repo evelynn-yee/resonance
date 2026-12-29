@@ -51,6 +51,9 @@ test("same utterance, two agent perspectives; partner changes independently of m
   for (const [idx, me, peer] of [[1, "rook", "owl"], [2, "owl", "rook"]]) {
     const memory = await send(idx, message);
     assert.ok(memory?.includes(`${me}-${peer}-interaction`), memory ?? "no context");
+    assert.ok(memory.includes(`Perspective: local-${me}`));
+    assert.ok(memory.includes(`(local-${peer})`));
+    assert.ok(memory.includes("(local-kit)"));
     for (const field of ["preferences", "interaction", "boundaries"]) {
       assert.equal(memory.split(`${me}-kit-${field}`).length, 2);
       assert.ok(!memory.includes(`${peer}-kit-${field}`));

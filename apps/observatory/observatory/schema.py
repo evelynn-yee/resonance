@@ -143,3 +143,16 @@ SPACE_SCHEMA = (
 REFLECTION_SCHEMA = (
     "ALTER TABLE changes ADD COLUMN turning_point INTEGER NOT NULL DEFAULT 0 CHECK(turning_point IN (0,1))",
 )
+
+# Only populated in the owner registry. A responding account selects one
+# space; its identity as a contact in another space is a separate decision.
+EXTERNAL_SCHEMA = (
+    """CREATE TABLE external_links (
+        id TEXT PRIMARY KEY NOT NULL, space TEXT NOT NULL REFERENCES spaces(id),
+        subject TEXT NOT NULL, is_self INTEGER NOT NULL CHECK(is_self IN (0,1)),
+        harness TEXT NOT NULL, instance TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('human','agent')),
+        external_id TEXT NOT NULL, CHECK(is_self=0 OR kind='agent'),
+        UNIQUE(space,harness,instance,kind,external_id))""",
+    """CREATE UNIQUE INDEX external_observer ON external_links(harness,instance,kind,external_id)
+        WHERE is_self=1""",
+)

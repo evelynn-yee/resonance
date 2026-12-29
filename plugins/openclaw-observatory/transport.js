@@ -8,7 +8,7 @@ export function socketReader(socketPath, token) {
 }
 
 export function activeSocket(socketPath, token) {
-  return socketPost(socketPath, token, "/synthetic/v1/active", 16384, 180, () => true);
+  return socketPost(socketPath, token, "/synthetic/v2/active", 16384, 180, () => true);
 }
 
 function socketPost(socketPath, token, path, limit, timeout, accept) {

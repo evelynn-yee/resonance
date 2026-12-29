@@ -13,6 +13,7 @@ class Stage:
     def __init__(self, folder):
         root = storage.Store(folder / "config", folder / "data")
         root.start()
+        self.root = root
         self.store = spaces.lookup(root, spaces.create(root, "rook")["id"])
         with self.store.connection() as db:
             for name in ("kit", "fern"):

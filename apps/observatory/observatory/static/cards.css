@@ -83,3 +83,10 @@ dialog .actions{flex-wrap:wrap}
 .perspectives{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px;margin-top:12px}
 .perspectives section{min-width:0;background:#101c31;border-radius:10px;padding:12px}
 .perspectives small{margin-top:10px}
+
+#linksForm input,#linksForm select{width:100%;min-width:0}
+#linksList article{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+#linksList article div{min-width:0}
+#linksList small{display:block;margin-bottom:4px}
+#linksList code{white-space:pre-wrap;overflow-wrap:anywhere}
+#linksStatus:empty{display:none}

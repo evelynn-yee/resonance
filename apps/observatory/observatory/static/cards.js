@@ -359,7 +359,8 @@ function render() {
     el('p', {soul:'Identity, experience and aspirations',person:'What the observer understands about the subject',
       relationship:'How the observer sees their connection'}[c.kind], 'hint'));
   if (scoped) {
-    pane.append(group(action('Edit identity', () => editIdentity(identity(c.subject)))));
+    pane.append(group(action('Edit identity', () => editIdentity(identity(c.subject))),
+      action('External identities', () => externalIdentities(c.subject))));
     perspectives(c, pane);
     if (c.lenses) lenses(c, pane);
   }
@@ -460,6 +461,60 @@ function editIdentity(person) {
       previous:person?.version || 0}, !person);
   };
   $('identityDialog').showModal();
+}
+function externalIdentities(subject) {
+  const dialog = $('linksDialog'), form = $('linksForm'), list = $('linksList');
+  const self = subject === data.agent;
+  form.reset();
+  $('linkKind').value = self ? 'agent' : 'human';
+  $('linkKind').disabled = self;
+  $('linksTitle').textContent = 'External identities · ' + display(subject);
+  $('linksHelp').textContent = self ? 'These responding agent accounts select this space.' :
+    `These accounts identify this contact only in ${display(data.agent)}’s space. Linking does not copy memories.`;
+  list.replaceChildren();
+  let closed = false, busy = false;
+  dialog.onclose = () => { closed = true; list.replaceChildren(); form.reset(); };
+  async function update(path, body) {
+    if (busy || closed) return;
+    busy = true;
+    $('linkSave').disabled = true;
+    $('linksStatus').textContent = body ? 'Saving…' : 'Loading…';
+    try {
+      if (body) {
+        await api(path, body);
+        if (closed) return;
+        if (body.account) $('linkAccount').value = '';
+      }
+      const rows = (await api('/links')).filter(r => r.subject === subject);
+      if (closed) return;
+      list.replaceChildren();
+      if (!rows.length) list.append(el('small', 'No accounts linked.'));
+      for (const {id, account} of rows) {
+        const row = el('article'), detail = el('div');
+        detail.append(el('small', `${account.harness} / ${account.instance} · ${label(account.kind)}`),
+          el('code', account.external_id));
+        row.append(detail, action('Unlink', () => {
+          if (confirm(`Unlink ${account.external_id} from ${display(subject)}? This keeps the cards.`)) {
+            update('/links/remove', {id, subject});
+          }
+        }));
+        list.append(row);
+      }
+      $('linksStatus').textContent = !body ? '' : body.account ? 'Account linked.' : 'Account unlinked. Cards unchanged.';
+    } catch (err) {
+      if (!closed) $('linksStatus').textContent = err.message + ' Reopen to refresh links.';
+    } finally {
+      busy = false;
+      if (!closed) $('linkSave').disabled = false;
+    }
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    update('/links', {subject, account:{harness:$('linkHarness').value, instance:$('linkInstance').value,
+      kind:$('linkKind').value, external_id:$('linkAccount').value}});
+  };
+  dialog.showModal();
+  update();
 }
 // Side-by-side navigation, never a join on date, alias or similarity.
 function perspectives(c, pane) {

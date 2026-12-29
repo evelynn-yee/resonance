@@ -13,8 +13,16 @@ reflection queue suggests work; scheduling that work is a separate decision.
 
 ## Active recall (offline)
 
-**Who is speaking?** The host route picks the observer and conversation
-partner, never a name in the message. Four explicit fictional routes cover
+**Who is speaking?** Translate the two host accounts into Observatory’s
+[external identity keys](../contracts/README.md#external-identity-mapping).
+The disposable adapter uses the fictional channel as its harness and account
+as its instance. Observatory resolves the responding account to one space,
+then the sender to a contact in that space. No session ID or name in a
+message selects a card. The SDK integration deliberately uses different
+external and local IDs. The mapped reader uses `/synthetic/v2/active`; both
+ends must agree on v2. The single-field `/synthetic/v1/read` is unchanged.
+
+Four explicit fictional routes cover
 Rook and Owl talking to Kit or to one another. In the agent cases both the
 hook and final source must carry matching `inter_session` provenance from the
 opposite fixture session. Human cases retain the external-owner checks.

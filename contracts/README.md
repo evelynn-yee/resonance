@@ -1,9 +1,51 @@
 # Interfaces between applications
 
+## External identity mapping
+
+The [Observatory resolver](../apps/observatory/observatory/identities.py)
+accepts two structured account keys, not prompts, display names, session IDs
+or credentials. Harness adapters translate their own trusted sender metadata.
+No harness SDK or model is required. Invented example input:
+
+```json
+{
+  "observer": {"harness":"paper","instance":"stage","kind":"agent","external_id":"bot-17"},
+  "sender": {"harness":"letters","instance":"club","kind":"human","external_id":"P:003"}
+}
+```
+
+All four fields participate in exact, case-sensitive matching. `harness` is
+`[a-z][a-z0-9._-]{0,47}`; `instance` is a stable installation/tenant ID
+(`[a-zA-Z0-9._:-]{1,80}`). Use separate namespaces for independent ID domains.
+`kind` is `human` or `agent`. Use a stable, printable `external_id` of 1–200
+characters without edge whitespace. No implicit normalization. An observer
+must be an agent. A responding account selects one space globally. In each
+space an account can identify one local subject, including self. A single
+local subject may have many accounts. Other observers map their contacts
+independently. Aliases are mention cues only, never account bindings.
+
+**Owner operations** (synthetic only; owner login and `X-Observatory: 1` for
+POST). These endpoints are not plugin credentials or card read grants:
+
+- GET `/api/v1/spaces/{id}/cards/links` → `[{id,subject,account}]` in that space.
+- POST to the same path with `{subject,account}` → `{id}`. Existing local
+  identities only. Duplicate or conflicting keys return 409, not reassignment.
+- POST `/api/v1/spaces/{id}/cards/links/remove` with `{subject,id}` → `{id}`.
+  A stale link ID returns 409, including after unlink and re-link.
+- POST `/api/v1/spaces/resolve` with the example shape → `{space,observer,subject}`
+  using local IDs, or JSON `null` for unknown, unlinked or self-only pairs.
+  No identity creation or memory access. Invalid shapes return 422.
+
+In-process adapters use `identities.resolve(root, identities.Conversation(...))`.
+The immutable result also includes both link IDs to recheck a selection
+across awaits. Resolve afresh, skip absent links and never pass external
+account metadata into card text. A lookup doesn't prove a caller's identity
+or provide an atomic guarantee after it returns.
+
 ## Active recall (synthetic only)
 
 The independent [active rehearsal](../apps/observatory/observatory/active.py)
-has only `POST /synthetic/v1/active` on its disposable Unix socket. It does not
+has only `POST /synthetic/v2/active` on its disposable Unix socket. It does not
 accept the single-field reader's grant. A two-minute process-local bearer
 covers the harness's fictional observer spaces. JSON only, no query, duplicate
 keys, additional fields or user text. Maximum request 1,024 bytes, response
@@ -11,10 +53,13 @@ keys, additional fields or user text. Maximum request 1,024 bytes, response
 shape, wrong route or unavailable reader. No writes or web app routes.
 
 1. Send an exact [fixture route](../plugins/openclaw-observatory/active.js)
-   plus `purpose: "synthetic_active_v1"`. Response: `{scope, expiresAt,
-   directory: [{id, label, aliases}], revision}`. Directory limited by the
+   plus `purpose: "synthetic_active_v2"`. Response: `{scope, expiresAt,
+   observer, partner, directory: [{id, label, aliases}], revision}`. Observer
+   and partner are **resolved local IDs**, not the route account IDs. The
+   grant pins the exact link IDs at issue; unlink and re-link requires a new
+   grant. Directory limited by the
    client to 64 identities and 32 aliases each. The revision binds route,
-   directory and identity versions; it is not a credential. Match locally.
+   both account links, directory and identity versions; it is not a credential. Match locally.
 2. Repeat that scope with `revision` and `subjects` (ordered distinct IDs,
    direct partner first, up to three total, no self). Recompute directory
    and read current cards in one snapshot. Response: `{scope, expiresAt,
@@ -169,7 +214,7 @@ returns 502 without saving. Busy, stale or ineligible requests return 409.
 Model revision and field snapshot are checked across inference. Review and
 read revalidate the field. Old interpretations remain stored but hidden.
 
-## Observatory agent spaces · schema 11 (development)
+## Observatory agent spaces · schema 12 (development)
 
 Synthetic only. All routes except the private reply endpoint require owner
 authentication; owner POSTs require the usual `X-Observatory: 1` header.

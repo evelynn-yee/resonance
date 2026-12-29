@@ -38,7 +38,7 @@ Stop the old service and take a cold backup before testing on copies.
    ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
    The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
    Never post the file or the full rendered Compose config.
-4. Follow Start below. This development branch migrates schemas 1–10 to 11 on first boot. Existing
+4. Follow Start below. This development branch migrates schemas 1–11 to 12 on first boot. Existing
    settings, diagnostic IDs and jobs should survive. Check these before use.
    Running old code on the migrated database is not a rollback.
 
@@ -48,7 +48,7 @@ Keep the newer data intact. The old release cannot see changes made after backup
 
 ## Card library · unreleased development version
 
-**Synthetic sandbox only.** Starting this code migrates the database to schema 11.
+**Synthetic sandbox only.** Starting this code migrates the database to schema 12.
 Use empty directories or stopped test copies, never operational mounts. To try it
 from this directory after development setup, in a fresh shell:
 
@@ -123,6 +123,25 @@ An Observatory agent is configured here, not discovered from another system.
    replace or retire a hypothesis. Withdraw the newest report: the recent
    interpretation disappears while the longer bond stays visible.
 
+**External identities** (schema 12). Use invented IDs in a test space:
+
+1. Select the Soul Card → **External identities**. Link the responding agent,
+   e.g. harness `paper`, instance `stage`, type Agent, account `bot-17`.
+2. On a Person or Relationship Card, open the same control. Link a human or
+   agent sender, e.g. `paper` / `stage` / Human / `contact-52`. To recognize
+   the same contact elsewhere, link another account from another harness or
+   installation to that same local identity. Never enter secrets or real IDs.
+3. Repeat the contact link in a second observer’s space only if intended.
+   The same sender can have different local IDs and different reviewed cards.
+   Links do not follow names, aliases or labels. Use **Unlink** to correct a
+   mistake, then explicitly link the account to its intended identity.
+
+This is owner-managed routing, not a login or a read grant. It doesn't create,
+merge, update or delete memories. Existing installations start with no links.
+The registry lives in the owner database; restore both mounts together and
+review links after restoring an old backup, which can bring old links back.
+See the [resolver contract](../../contracts/README.md#external-identity-mapping).
+
 **Current atmosphere** uses the last 14 UTC calendar days including today.
 **Enduring bond** uses older, still-valid reports on at least two distinct
 days. This is a pilot cutoff, not a psychological claim. The experience
@@ -185,7 +204,7 @@ pair. An optional focus adds one relationship dimension. A reader can select
 any dimension of that relationship, not just the preview selection. **Issue
 reader** replaces any existing token. Treat it like a password: shown once,
 expires in one hour or at service restart; revoke it here sooner if needed.
-Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-11-development).
+Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-12-development).
 The offline [study protocol](tests/influence.md) exercises hypothetical
 transfer with fixed notes. The synthetic host rehearsal in
 `observatory/rehearsal.py` tests explicit channel, conversation, sender, agent,
@@ -202,7 +221,7 @@ really is in a private conversation or that invented observations are true.
 
 **Backup:** stop the service and copy both full mounts together, including
 both `spaces/` subtrees. The matching verifier checks registered databases
-and their agent markers. Do not mix different backups, serve a child as the
+and their agent markers and linked subjects. Do not mix different backups, serve a child as the
 owner database, or point any experiment at real state. A missing or mismatched
 registered database blocks startup rather than silently creating a replacement.
 Restore the entire matching backup, not individual files.
@@ -314,7 +333,7 @@ From `apps/observatory` with the development environment installed:
 This scripted example creates temporary settings and a temporary database,
 prints three views of the same relationship and removes the temporary files.
 It doesn't use configured mounts, a model or a network. In contrast, **starting
-the application** on this branch upgrades its database to schema 11. Use clean
+the application** on this branch upgrades its database to schema 12. Use clean
 test directories or a stopped copy, not an operational installation.
 
 The trusted fixture binds a retained observation to one observer and one
@@ -460,7 +479,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, original spaces for 10, this branch for 11):
+copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, original spaces for 10, reflection for 11, this branch for 12):
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify

@@ -1,7 +1,7 @@
 """Space management is owner-only. A separate capability can only read private reply context."""
 from fastapi import APIRouter, Depends, Request
 
-from . import card_models, context, library, spaces, understanding
+from . import card_models, context, identities, library, spaces, understanding
 
 
 def install(app, root, guard, shared):
@@ -33,6 +33,23 @@ def install(app, root, guard, shared):
         with store.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             return spaces.identify(db, item)
+
+    @app.get(base + "/{sid}/cards/links")
+    def links(sid: str, store=Depends(local)):
+        return identities.listing(root, sid)
+
+    @owner.post("/{sid}/cards/links")
+    def link(sid: str, item: identities.Link):
+        return identities.link(root, sid, item)
+
+    @owner.post("/{sid}/cards/links/remove")
+    def unlink(sid: str, item: identities.Unlink, store=Depends(local)):
+        return identities.unlink(root, sid, item)
+
+    @owner.post("/resolve")
+    def resolve(item: identities.Conversation):
+        result = identities.resolve(root, item)
+        return result.public() if result else None
 
     @owner.post("/{sid}/cards/{key}/memory")
     def memory(key: int, item: spaces.Memory, store=Depends(local)):

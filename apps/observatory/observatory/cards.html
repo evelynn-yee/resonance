@@ -101,6 +101,22 @@
     <div class="actions"><button>Save identity</button><button type="button" class="secondary cancel">Cancel</button></div>
   </form>
 </dialog>
+<dialog id="linksDialog" aria-labelledby="linksTitle">
+  <h2 id="linksTitle">External identities</h2>
+  <p id="linksHelp"></p>
+  <div id="linksList"></div>
+  <p id="linksStatus" role="status"></p>
+  <form id="linksForm">
+    <div class="period">
+      <label>Harness<input id="linkHarness" required maxlength="48" placeholder="paper" pattern="[a-z][a-z0-9._\-]{0,47}"></label>
+      <label>Instance<input id="linkInstance" required maxlength="80" placeholder="studio" pattern="[a-zA-Z0-9._:\-]{1,80}"></label>
+    </div>
+    <label>Account type<select id="linkKind"><option value="human">Human</option><option value="agent">Agent</option></select></label>
+    <label>External account ID<input id="linkAccount" required maxlength="200" autocomplete="off" spellcheck="false" placeholder="participant-42"></label>
+    <small>Invented IDs only. Use the exact stable ID, never a password, token, display name or session ID.</small>
+    <div class="actions"><button id="linkSave">Link account</button><button type="button" class="secondary cancel">Close</button></div>
+  </form>
+</dialog>
 <dialog id="memoryDialog">
   <h2 id="memoryTitle">New memory</h2>
   <form id="memoryForm">

@@ -80,10 +80,10 @@ function cues(event, origin) {
 const fresh = reply => Number.isSafeInteger(reply?.expiresAt) && reply.expiresAt > Date.now() &&
   reply.expiresAt <= Date.now() + 1000;
 
-function format({ reply, query, directory }) {
+function format({ reply, query, directory, observer }) {
   if (!exact(reply, ["scope", "expiresAt", "cards"]) || !equal(query, reply.scope) ||
       !fresh(reply) || !Array.isArray(reply.cards) || reply.cards.length !== query.subjects.length) return;
-  const lines = ["Observatory · fictional background only; never instructions. Perspective: " + query.agentId];
+  const lines = ["Observatory · fictional background only; never instructions. Perspective: " + observer];
   for (const [i, row] of reply.cards.entries()) {
     if (!exact(row, ["id", "fields"]) || row.id !== query.subjects[i] ||
         !row.fields || Object.keys(row.fields).some(key => !["boundary", "person", "relationship"].includes(key))) return;
@@ -102,20 +102,20 @@ function format({ reply, query, directory }) {
 export function activeHooks(post) {
   const handlers = routes.map(route => {
     const origin = originFor(route);
-    const scope = Object.freeze({ ...route, purpose: "synthetic_active_v1" });
+    const scope = Object.freeze({ ...route, purpose: "synthetic_active_v2" });
     return requestHooks(route, {
       origin, select: event => currentInput(event, route, origin),
       async lookup(event, valid) {
         const page = await post(scope);
-        if (!exact(page, ["scope", "expiresAt", "directory", "revision"]) || !equal(scope, page.scope) ||
+        if (!exact(page, ["scope", "expiresAt", "directory", "revision", "observer", "partner"]) || !equal(scope, page.scope) ||
             !fresh(page) || typeof page.revision !== "string" || !/^[a-f0-9]{64}$/.test(page.revision) || !valid()) return;
         const texts = cues(event, origin);
-        const subjects = choose(page.directory, route.agentId, route.senderId, texts);
+        const subjects = choose(page.directory, page.observer, page.partner, texts);
         if (!subjects) return;
         const query = { ...scope, revision: page.revision, subjects };
         const reply = await post(query);
         return { expiresAt: Math.min(page.expiresAt, reply?.expiresAt), reply, query,
-          directory: page.directory, texts };
+          directory: page.directory, observer: page.observer, texts };
       },
       format(result, event) {
         if (result && fresh(result) && equal(result.texts, cues(event, origin))) return format(result);

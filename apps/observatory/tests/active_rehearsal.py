@@ -7,26 +7,34 @@ from pathlib import Path
 
 import uvicorn
 
-from observatory import active, library, spaces, storage
+from observatory import active, identities, library, spaces, storage
 
 
 def stage(folder):
     root = storage.Store(folder / "config", folder / "data")
     root.start()
-    stores = {}
+    # No local subject ID equals its account ID, even for responding agents.
+    def local(name):
+        return "local-" + name
+
     for agent, peer in (("rook", "owl"), ("owl", "rook")):
-        store = stores[agent] = spaces.lookup(root, spaces.create(root, agent)["id"])
+        sid = spaces.create(root, local(agent))["id"]
+        store = spaces.lookup(root, sid)
         with store.connection() as db:
             for subject in (peer, "kit", "fern"):
                 aliases = ["Finch", "Blue"] if subject == "kit" else ["Blue"] if subject == "fern" else []
-                spaces.identify(db, spaces.Identity(subject=subject, label=subject.title(), aliases=aliases, previous=0))
+                spaces.identify(db, spaces.Identity(subject=local(subject), label=subject.title(), aliases=aliases, previous=0))
             keys = {(c["subject"], c["kind"]): c["id"] for c in library.snapshot(db)["cards"]}
+        for name in (agent, peer, "kit"):
+            account = identities.Account(harness="invented", instance="paper-stage",
+                                         kind="human" if name == "kit" else "agent", external_id=name)
+            identities.link(root, sid, identities.Link(subject=local(name), account=account))
         for subject in (peer, "kit", "fern"):
             for kind, field in (("person", "preferences"), ("relationship", "interaction"),
                                 ("relationship", "boundaries"), ("person", "aliases")):
                 if field == "aliases" and subject != "kit":
                     continue
-                key = keys[subject, kind]
+                key = keys[local(subject), kind]
                 text = f"{agent}-{subject}-{field}"
                 if field == "aliases":
                     text = "Wren, Star Bird" if agent == "rook" else "Kite"
@@ -34,7 +42,7 @@ def stage(folder):
                 rid = spaces.remember(store, key, item)["id"]
                 with store.connection() as db:
                     library.edit(db, key, library.Edit(field=field, value=text, proposal=rid, previous=0))
-    return active.ActiveGrant(stores)
+    return active.ActiveGrant(root)
 
 
 def main():
