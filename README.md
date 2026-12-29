@@ -28,7 +28,10 @@ We don't yet know how reliably the second works.
 
 1. **[Observatory](apps/observatory/README.md) · What should we remember?** Inspect
    how a memory processor handles observations, conflicting evidence
-   and uncertainty. Try its 18 preset cases without a model.
+   and uncertainty. Try its 18 preset cases without a model. The separate
+   [development notebook](docs/memory-first.md) manages spaces, account links
+   and learned cards. **Schema 18 retires the manual editor and readers**;
+   check the upgrade instructions before using existing data.
 2. **[Distillery](apps/distillery/README.md) · What could we learn?** Read a proposed
    interpretation next to its counterexamples. Revise or reject it, then review
    individual training examples before exporting them.
@@ -41,8 +44,9 @@ material.** Use invented examples for contributions and keep personal datasets
 and outputs outside the checkout. See [data handling](SECURITY.md). The sample
 workflows still work entirely offline with invented data.
 Observatory does not send memories to Distillery. That connection is simulated.
-Distillery can export a ZIP that Forge imports manually. No step deploys a model
-or collects real conversations automatically.
+Distillery can export a ZIP that Forge imports manually. No step deploys a model. Conversation collection is off by default. The optional
+[development connector](docs/memory-first.md) can queue authorized human messages
+before screening, but requires a separate writer and per-space permission.
 
 ## Where to begin
 

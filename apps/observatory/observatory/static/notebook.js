@@ -1,0 +1,427 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+};
+function button(label, run, danger = false) {
+  const b = el('button', label, danger ? 'secondary danger' : 'secondary');
+  b.type = 'button';
+  b.onclick = run;
+  return b;
+}
+const row = () => el('div', null, 'nb-row');
+const views = {events:'Experiences', queue:'Queue & review', interpretations:'Interpretations',
+  understandings:'Understandings', cards:'Cards', dreams:'Dreams'};
+const names = {self:'Soul', person:'Person', relationship:'Relationship'};
+const chip = word => el('span', word, 'chip ' + (['current','kept','complete'].includes(word) ? 'good' :
+  ['pending','review','failed'].includes(word) ? 'warn' : ''));
+let sid, data, view = 'events', historyStack = [], offsets = [0], busy = false, draft;
+async function api(path, body) {
+  const response = await fetch(path, {method:body ? 'POST' : 'GET', cache:'no-store',
+    headers:{'X-Observatory':'1', 'Content-Type':'application/json'}, body:body && JSON.stringify(body)});
+  if (!response.ok) throw Error((await response.json().catch(() => null))?.detail || 'Request failed. Refresh to verify.');
+  return response.json();
+}
+const directory = '/api/v1/spaces';
+const scoped = (path, body) => api(`${directory}/${sid}${path}`, body);
+const book = (path = '', body) => scoped('/notebook'+path, body);
+// Serialize navigation with mutations. Never paint a previous space's late response.
+async function task(fn) {
+  if (busy) return;
+  busy = true;
+  const focus = document.activeElement;
+  $('book').inert = true;
+  $('space').disabled = $('refresh').disabled = $('newSpace').disabled = true;
+  $('notice').textContent = '';
+  const dialog = document.querySelector('dialog[open]');
+  const alert = dialog?.querySelector('[role=alert]');
+  if (alert) alert.textContent = '';
+  const fields = dialog?.querySelectorAll(':is(button,input,select,textarea):enabled') || [];
+  for (const field of fields) field.disabled = true;
+  try { await fn(); }
+  catch (e) {
+    const destination = dialog?.open ? alert : $('notice');
+    destination.textContent = e.message + ' Refresh to verify before retrying.';
+    destination.scrollIntoView({block:'nearest'});
+  } finally {
+    for (const field of fields) field.disabled = false;
+    busy = false;
+    $('book').inert = false;
+    $('space').disabled = !$('space').value;
+    $('refresh').disabled = $('newSpace').disabled = false;
+    if (dialog?.open) {
+      (focus.isConnected ? focus : dialog.querySelector('button')).focus({preventScroll:true});
+    } else if (!dialog && focus.isConnected && document.activeElement === document.body) {
+      focus.focus({preventScroll:true});
+    }
+  }
+}
+function options(select, people, all = false) {
+  const previous = select.value;
+  select.replaceChildren();
+  if (all) select.add(new Option('All subjects',''));
+  for (const p of people) select.add(new Option(`${p.label} · ${p.subject}`, p.subject));
+  if (people.some(p => p.subject === previous)) select.value = previous;
+}
+function overview() {
+  const c = data.controls, k = data.current, e = data.events, s = data.synthesis;
+  $('stats').replaceChildren();
+  for (const [title,value] of [['Waiting', (e.pending||0)+(s.pending||0)], ['To review', (e.review||0)+(s.review||0)],
+    ['Current readings', k.interpretation||0], ['Understandings',k.understanding||0]]) {
+    const card = el('article');
+    card.append(el('h2',title), el('b', value));
+    $('stats').append(card);
+  }
+  $('status').replaceChildren(chip(data.scope || 'No reports yet'), chip(c.paused ? 'Paused' : 'Processing permitted'),
+    chip(c.capture ? 'Capture allowed' : 'Capture off'), chip(c.recall ? 'Recall allowed' : 'Recall off'),
+    chip(`${k.card||0} current card${k.card===1?'':'s'}`), chip(`${data.vectors} vectors`));
+  $('clock').textContent = 'Last successful dream: ' + (c.last_success ? new Date(c.last_success*1000).toLocaleString() : 'none') +
+    (c.requested ? ' · Dream requested' : '') + ' · Permissions are not service health checks.';
+  $('new').disabled = Boolean(c.paused);
+  $('switches').replaceChildren();
+  function control(label, action, question) {
+    $('switches').append(button(label, () => {
+      if (question && !confirm(`${data.observer}: ${question}`)) return;
+      task(async () => { await book('/controls', {action,generation:c.generation}); await load(); });
+    }));
+  }
+  if (c.paused) control('Resume processing','resume','Resume queued work and any configured schedule? Capture stays off.');
+  else control('Pause intake & processing','pause');
+  if (c.capture) control('Stop capture','stop');
+  else if (!c.paused && c.recall) control('Allow capture','allow','Permit eligible linked human messages to be collected and processed? This includes raw text before screening.');
+  if (c.recall) control('Disable recall','hide');
+  else control('Allow recall','show','Allow the unified reader to return context to linked conversations?');
+  if (c.requested) control('Cancel dream','cancel');
+  else if (!c.paused) control('Request dream','dream','Ask the running worker to consolidate screened records after the queue drains?');
+  options($('subject'), data.people, true);
+  $('spaceId').textContent = sid;
+  people();
+}
+function link(kind, key, label) {
+  return button(label || `#${key}`, () => task(async () => {
+    historyStack.push(`/${kind}/${key}`);
+    await list();
+    $('trail').scrollIntoView();
+  }));
+}
+function refs(parent, label, ids) {
+  if (!ids?.length) return;
+  const group = row();
+  group.append(el('small',label));
+  for (const id of ids) group.append(link('memory',id));
+  parent.append(group);
+}
+function resolve(record, action) {
+  const message = action === 'close' ? 'Close this review without accepting the pattern or changing its sources?' :
+    action === 'retry' ? 'Retry this processing error using the configured models?' :
+    'Withdraw this report and retire all dependent records? This cannot be undone and is not secure erasure.';
+  if (!confirm(`${data.observer} · ${record.subject}: ${message}`)) return;
+  task(async () => { await book('/resolve', {event:record.event,action}); await load(); });
+}
+function experience(a,r) {
+  a.append(el('p', r.source ?? 'Original text cleared.'), el('small',`Receipt ${r.event} · ${r.scope}`));
+  const actions = row();
+  if (r.reading) actions.append(link('memory',r.reading,`Interpretation #${r.reading}`));
+  for (const item of r.links) actions.append(link('event',item.id,(item.event===r.replaces?'Replaces ':'Replaced by ') + `report ${item.id}`));
+  for (const [stage,details] of [['Screen',r.screening],['Pattern',r.checks]]) {
+    if (details) a.append(el('small',stage+' · '+Object.entries(details).map(([k,v])=>`${k}: ${v}`).join(' · ')));
+  }
+  if (r.proposal) actions.append(link('memory',r.proposal,`Pattern #${r.proposal}`));
+  if (r.attempts) a.append(el('small',`Processing failures: ${r.attempts} ${r.reason||''}`));
+  if (r.synthesis) a.append(el('small',`Synthesis: ${r.synthesis}${r.closed?' (closed)':''} · ${r.tries} failures ${r.problem||''}`));
+  if (r.state !== 'withdrawn') {
+    if (r.synthesis==='review' && !r.problem && !r.closed) actions.append(button('Close pattern review',()=>resolve(r,'close')));
+    if (!data.controls.paused) {
+      if ((r.state==='review' && r.reason) || (r.synthesis==='review' && r.problem)) actions.append(button('Retry error',()=>resolve(r,'retry')));
+      actions.append(button('Correct',()=>edit(r)));
+    }
+    actions.append(button('Withdraw',()=>resolve(r,'withdraw'),true));
+  }
+  a.append(actions);
+}
+function memory(a,r) {
+  if (r.kind==='card') {
+    const unknown = [];
+    for (const [field,value] of Object.entries(r.body.fields)) {
+      if (!value) { unknown.push(field.replaceAll('_',' ')); continue; }
+      const section = el('div',null,'field');
+      section.append(el('small',field.replaceAll('_',' ')),el('p',value));
+      refs(section,'Cited',r.body.citations[field]);
+      a.append(section);
+    }
+    if (unknown.length) a.append(el('small','Unknown: '+unknown.join(', ')));
+  } else a.append(el('p',r.body));
+  if (r.model) a.append(el('small',`Index: ${r.model} · ${r.revision} · ${r.dimensions} dimensions`));
+  if (r.receipt) a.append(link('event',r.receipt,`Original report ${r.receipt}`));
+  refs(a,r.kind==='card'?'All inputs':'Based on',r.sources);
+  refs(a,'Used by',r.dependents);
+}
+function render(r) {
+  const a = el('article'), top = row();
+  a.append(top);
+  if (r.trigger) {
+    top.append(el('h2',`Dream ${r.id} · ${r.trigger}`),chip(r.failure?'failed':'complete'));
+    a.append(el('small',r.finished),el('p',r.failure || `${r.revised} card${r.revised===1?'':'s'} revised`));
+    refs(a,'Revisions',r.cards);
+  } else {
+    const person = data.people.find(p=>p.subject===r.subject);
+    top.append(el('h2',`${names[r.perspective]} · ${person?.label||r.subject} (${r.subject})`),chip(r.state));
+    a.append(el('small',`${r.kind||'report'} #${r.id} · ${r.observed||r.created}`));
+    if (r.kind) memory(a,r); else experience(a,r);
+  }
+  $('records').append(a);
+}
+async function list() {
+  $('trail').replaceChildren(); $('pages').replaceChildren(); $('records').replaceChildren();
+  for (const b of $('views').children) b.setAttribute('aria-pressed',String(b.dataset.view===view));
+  $('filters').hidden = view==='dreams' || historyStack.length>0;
+  $('currentLabel').hidden = ['events','queue'].includes(view);
+  if (historyStack.length) {
+    $('trail').append(button('← Back',()=>task(async()=>{ historyStack.pop(); await list(); })),
+      button('Back to list',()=>task(async()=>{ historyStack=[]; await list(); })));
+    render(await book(historyStack.at(-1)));
+    return;
+  }
+  const qs = new URLSearchParams({view,before:offsets.at(-1),subject:$('subject').value,
+    perspective:$('perspective').value,current:$('current').checked});
+  const page = await book('/records?'+qs);
+  if (!page.items.length) $('records').append(el('p','No matching records.'));
+  page.items.forEach(render);
+  if (offsets.length>1) $('pages').append(button('← Newer',()=>task(async()=>{ offsets.pop(); await list(); })));
+  if (page.before) $('pages').append(button('Older →',()=>task(async()=>{ offsets.push(page.before); await list(); })));
+}
+async function load() {
+  const summary = await book();
+  if (summary.observer !== $('space').selectedOptions[0]?.textContent || sid !== $('space').value) {
+    $('book').hidden = true;
+    throw Error('Observer changed.');
+  }
+  data = summary;
+  // Keep this tab on its observer after reload, without IDs in navigation URLs.
+  if (history.state?.space !== sid) history.replaceState({space:sid}, '');
+  overview();
+  await list();
+  $('book').hidden = false;
+}
+function reset() { historyStack=[]; offsets=[0]; }
+function selectSpace() {
+  sid = $('space').value;
+  $('book').hidden=true;
+  $('records').replaceChildren();
+  $('subject').replaceChildren();
+  $('perspective').value=''; $('current').checked=true;
+  $('controls').open = $('directory').open = false;
+  $('search').value = '';
+  $('people').replaceChildren();
+  $('target').replaceChildren();
+  data = null;
+  reset();
+  return load();
+}
+function targets() {
+  options($('target'),data.people.filter(p=> (p.subject===data.observer)===($('direction').value==='self')));
+  $('issue').textContent = $('target').value ? '' : 'Add a contact under Contacts & linked accounts first, or choose Soul.';
+}
+function edit(original) {
+  $('report').reset();
+  draft = {event:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join(''),
+    replaces:original?.event||null};
+  $('heading').textContent = (original ? 'Correct report' : 'New report')+' · '+data.observer;
+  $('direction').value=original?.perspective||'person';
+  targets();
+  if (original) $('target').value=original.subject;
+  $('direction').disabled=$('target').disabled=Boolean(original);
+  $('scope').value=data.scope||'synthetic'; $('scope').disabled=Boolean(data.scope);
+  $('warning').textContent=original ? 'This retires the old report and its descendants immediately, even if the replacement is held for review.' :
+    'Up to 800 printable characters, tabs or line breaks. No nonbreaking spaces or zero-width joiners. The first accepted report fixes this notebook’s origin.';
+  $('submit').textContent=original?'Replace report':'Queue report';
+  $('editor').showModal();
+}
+$('report').onsubmit = async e => {
+  e.preventDefault();
+  if (busy || !draft || !$('target').value) return;
+  if (draft.replaces && !confirm('Retire the original and submit this correction?')) return;
+  await task(async()=>{
+    try {
+      await book('/report',{...draft,subject:$('target').value,scope:$('scope').value,
+        perspective:$('direction').value,text:$('words').value,authorized:$('consent').checked});
+    } catch (error) { $('issue').textContent=error.message; return; }
+    $('editor').close();
+    reset(); view='events'; $('subject').value=''; $('perspective').value='';
+    await load();
+  });
+};
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.oncancel = e => { if (busy) e.preventDefault(); };
+  dialog.querySelector('.cancel')?.addEventListener('click', () => dialog.close());
+}
+$('editor').onclose=()=>{ draft=null; $('report').reset(); };
+$('new').onclick=()=>edit(); $('cancel').onclick=()=>$('editor').close();
+$('direction').onchange=targets;
+for (const [key,label] of Object.entries(views)) {
+  const b=button(label,()=>task(async()=>{ reset(); view=key; await load(); }));
+  b.dataset.view=key;
+  $('views').append(b);
+}
+for (const id of ['subject','perspective','current']) $(id).onchange=()=>task(async()=>{reset();await list();});
+$('space').onchange=()=>task(selectSpace);
+$('refresh').onclick=()=>task(() => start(sid));
+async function start(selected) {
+  const spaces = await api(directory);
+  $('space').replaceChildren(...spaces.map(s => new Option(s.agent, s.id)));
+  if (selected) $('space').value = selected;
+  if (!$('space').value) {
+    $('book').hidden = true;
+    sid = data = null;
+    if (history.state?.space) history.replaceState(null, '');
+    $('notice').textContent = spaces.length ? 'Space unavailable. Refresh to reload the directory.' :
+      'Choose + New space to create your first observer.';
+    return;
+  }
+  if (sid === $('space').value && data) await load();
+  else await selectSpace();
+}
+function openForm(dialog) {
+  dialog.querySelector('[role=alert]').textContent = '';
+  dialog.showModal();
+}
+$('newSpace').onclick = () => {
+  $('spaceForm').reset();
+  openForm($('spaceDialog'));
+};
+$('spaceForm').onsubmit = event => {
+  event.preventDefault();
+  task(async () => {
+    const created = await api(directory, {agent:$('agent').value});
+    $('spaceDialog').close();
+    await start(created.id);
+    $('directory').open = true;
+  });
+};
+
+function people() {
+  const query = $('search').value.toLowerCase().trim();
+  const list = $('people');
+  list.replaceChildren();
+  for (const person of data.people) {
+    const {subject, label, aliases, version} = person;
+    if (![subject, label, ...aliases].some(term => term.toLowerCase().includes(query))) continue;
+    const entry = el('article', null, 'nb-row spread'), info = el('div'), actions = row();
+    entry.dataset.subject = subject;
+    const name = el('h2', label);
+    name.append(' · ', el('code', subject));
+    info.append(name, el('small', `${subject === data.observer ? 'Observer' : 'Contact'} · Revision ${version}`));
+    if (aliases.length) info.append(el('small', 'Aliases: ' + aliases.join(' · ')));
+    const edit = button('Edit identity', () => identity(person));
+    const links = button('Linked accounts', () => accounts(person));
+    edit.setAttribute('aria-label', `Edit identity for ${subject}`);
+    links.setAttribute('aria-label', `Linked accounts for ${subject}`);
+    actions.append(edit, links);
+    entry.append(info, actions);
+    list.append(entry);
+  }
+  if (!list.childElementCount) list.append(el('p','No matching identities.'));
+}
+$('search').oninput = people;
+$('addContact').onclick = () => identity();
+// Edits belong to the snapshot the owner opened, not a later selection or label.
+function checkBinding(space, person) {
+  if (sid !== space || $('space').value !== space || !data || (person && !data.people.includes(person))) {
+    throw Error('Selection changed. Close this dialog.');
+  }
+}
+function identity(person) {
+  const space = sid, dialog = $('identityDialog');
+  $('identityTitle').textContent = person ? `Edit identity · ${data.observer} · revision ${person.version}` :
+    `Add contact · ${data.observer}`;
+  $('localId').readOnly = Boolean(person);
+  $('localId').value = person?.subject || '';
+  $('display').value = person?.label || '';
+  $('aliases').value = person?.aliases.join('\n') || '';
+  $('identityForm').onsubmit = event => {
+    event.preventDefault();
+    const subject = person?.subject ?? $('localId').value;
+    const label = $('display').value.trim();
+    const aliases = $('aliases').value.split('\n').map(s => s.trim()).filter(Boolean);
+    if (!label || aliases.length > 12 || aliases.some(a => a.length > 64)) {
+      dialog.querySelector('[role=alert]').textContent = 'Enter a name and up to 12 aliases of up to 64 characters each.';
+      return;
+    }
+    if (person && !confirm(`Update the name and aliases for ${subject} in ${data.observer}’s space? This keeps all records and links.`)) return;
+    task(async () => {
+      checkBinding(space, person);
+      const result = await scoped('/identities', {subject, label, aliases, previous:person?.version ?? 0});
+      dialog.close();
+      data.people = result.people;
+      $('search').value = '';
+      overview();
+      await list();
+      $('notice').textContent = `Saved identity: ${subject}.`;
+    });
+  };
+  openForm(dialog);
+}
+function accounts(person) {
+  const space = sid, observer = data.observer, {subject} = person;
+  const dialog = $('linksDialog'), list = $('linksList'), status = $('linksStatus');
+  const self = subject === observer;
+  $('linksForm').reset();
+  $('linkKind').value = self ? 'agent' : 'human';
+  $('linkKind').disabled = self;
+  $('linksTitle').textContent = `Linked accounts · ${subject}`;
+  $('linksHelp').textContent = self ? `These responding agent accounts select ${observer}’s space.` :
+    `These accounts identify ${person.label} (${subject}) only in ${observer}’s space.`;
+  dialog.onclose = () => { list.replaceChildren(); $('linksForm').reset(); };
+  function update(account, id) {
+    if (account) {
+      const target = `${account.harness} / ${account.instance} / ${account.kind} / ${account.external_id}`;
+      const question = id ? `Unlink ${target} from ${subject} in ${observer}’s space? Stored records stay here.` :
+        `Link ${target} to ${subject} in ${observer}’s space? This may enable recall or capture under existing permissions.`;
+      if (!confirm(question)) return;
+    }
+    task(async () => {
+      checkBinding(space, person);
+      list.replaceChildren();
+      status.textContent = account ? 'Saving…' : 'Loading…';
+      try {
+        if (account) {
+          const current = await book();
+          if (current.observer !== observer || !current.people.some(p => p.subject === subject && p.version === person.version)) {
+            throw Error('Identity changed. Close this dialog.');
+          }
+          // The server checks the exact link incarnation even after unlink/relink.
+          if (id) await scoped('/links/remove', {subject, id});
+          else {
+            await scoped('/links', {subject, account});
+            $('linkAccount').value = '';
+          }
+        }
+        const links = (await scoped('/links')).filter(item => item.subject === subject);
+        if (!links.length) list.append(el('small', 'No accounts linked.'));
+        for (const link of links) {
+          const a = link.account, entry = el('article', null, 'nb-row spread'), info = el('div');
+          info.append(el('small', `${a.harness} / ${a.instance} · ${a.kind}`), el('code', a.external_id));
+          const remove = button('Unlink', () => update(a, link.id), true);
+          remove.setAttribute('aria-label', `Unlink ${a.kind} ${a.external_id} on ${a.harness} / ${a.instance}`);
+          entry.append(info, remove);
+          list.append(entry);
+        }
+        status.textContent = !account ? '' : id ? 'Account unlinked. Stored records unchanged.' : 'Account linked.';
+      } catch (error) {
+        status.textContent = 'Close and reopen to reload linked accounts.';
+        throw error;
+      }
+    });
+  }
+  $('linksForm').onsubmit = event => {
+    event.preventDefault();
+    update({harness:$('linkHarness').value, instance:$('linkInstance').value,
+      kind:self ? 'agent' : $('linkKind').value, external_id:$('linkAccount').value});
+  };
+  openForm(dialog);
+  update();
+}
+task(() => start(history.state?.space));

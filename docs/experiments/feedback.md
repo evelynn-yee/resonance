@@ -47,22 +47,12 @@ for scope checks. A fresh reading still confused remembering with unsolicited
 reminders once, and some assigned Person statements to the observer. Review
 must remain advisory, not a source or automatic correction.
 
-## Reproduce
+## Historical reproduction
 
-From `apps/observatory`, in the application environment, `PYTHONPATH=. python
-tests/feedback_replay.py` runs the offline checks. No training or real account
-link is needed. For an explicitly authorized model run only, use a new external
-scratch folder, the configured agent and a verified model. The Gateway runner
-substitutes only transport in the comparison workflow, supplies the output
-schema in the prompt and validates the returned JSON. It does not use a live
-Observatory installation or send private records. Keep the answer logs private.
-
-```sh
-export PYTHONPATH=.
-python tests/feedback_gateway.py --agent "$AGENT" --model "$MODEL" --folder "$OUT"
-python tests/feedback_controls.py "$OUT" "$AGENT"
-python tests/feedback_bypass.py "$OUT" "$AGENT"
-```
+The manual reader and its feedback replay runners were retired in schema 18.
+These observations refer to the earlier implementation, not the notebook.
+Use a matching historical checkout in isolation to reproduce them. The
+standalone fictional question set in `tests/feedback_loop.py` remains available.
 
 No semantic detector can be inferred from labelled inputs. New event IDs or
 mislabelled manual reports can still create false support. Independent host
@@ -82,6 +72,3 @@ This is a model readout, not a live profile deployment. Separately a disposable
 WebChat Gateway and recording server verified the approved line on the wire,
 the absence of a stale approval and an unreviewed rule, and unchanged disk text.
 A counter-control retains a blanket rule when that exact rule really is approved.
-
-With model authorization, run from `apps/observatory` with a new scratch directory:
-`PYTHONPATH=. python tests/feedback_profile.py --agent "$AGENT" --model "$MODEL" --folder "$OUT"`.

@@ -1,4 +1,4 @@
-"""Optional one-result semantic expansion. Never stores cues or supplies evidence."""
+"""Batch embeddings for the memory worker and bounded single-cue queries for recall."""
 import json
 import math
 import os
@@ -57,9 +57,6 @@ class Semantic:
         return vectors(json.loads(raw, object_pairs_hook=_unique), self.profile.model, len(texts))
 
     def query(self, cue, deadline):
-        return self.bounded(lambda: self.embed([cue])[0], deadline)
-
-    def bounded(self, operation, deadline):
         # Socket timeouts alone cannot bound DNS, streaming or JSON parsing.
         # One in-flight worker, no backlog; late results never reach this turn.
         end = min(deadline, time.monotonic() + self.budget)
@@ -70,7 +67,7 @@ class Semantic:
 
         def work():
             try:
-                result = operation()
+                result = self.embed([cue])[0]
             except Exception:
                 self.retry = time.monotonic() + 5
                 result = None

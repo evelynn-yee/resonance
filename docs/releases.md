@@ -1,8 +1,9 @@
 # Releasing on Gitea
 
-Use **one reviewed component tag** per release. A merge to main runs tests;
-it never publishes. Keep the Actions variable `PUBLISH_IMAGES=false` until the
-team has reviewed the workflow, checked the runner and approved a first release.
+Use **one reviewed component tag** per release. Pushes to `development` and
+`main` run CPU tests, never publication. Keep the Actions variable
+`PUBLISH_IMAGES=false` until the team has reviewed the workflow, checked the
+runner and approved a first release.
 Never tag the three imported pilot versions: the publisher refuses them.
 
 ## Rehearse without publishing
@@ -19,6 +20,43 @@ The runner must be disposable: the bundle, images and Docker caches are local
 to the job. No registry login, push, tag, Gitea draft or attachment is made
 in rehearsal. Offline tests simulate publication and failure cases; they
 cannot prove registry access or Gitea token permissions.
+
+## Observatory release checks
+
+**The notebook cutover is unreleased.** Published Observatory 0.5.1 is the
+synthetic scoring pilot. The unchanged source version and Compose tag are not
+proof of compatibility. Do not republish 0.5.1 or use floating updates for
+the cutover. Review the [schema 18 procedure](memory-first.md#cutover-and-rollback):
+stop all writers and readers, verify a paired cold backup, migrate copies and
+verify them offline. Check that fresh stores omit manual tables and upgrades
+retain the notebook and identity links, freeze history in `archive_*`, clear
+old grants and import nothing. Rehearse rollback with **both** old mounts and
+the matching old build. Keep all checks isolated from production.
+
+`python3 scripts/test_release.py` checks the ZIP against the Git index, not
+unstaged changes. Check the dashboard, notebook, static assets and synthetic
+examples independently of the packager. Check `.dockerignore` separately:
+a file in the ZIP can still be missing from the image.
+
+With `apps/observatory/.venv` available (or `OBSERVATORY_PYTHON` set to its
+absolute interpreter path), the release tests check access to `/` and
+`/notebook` from a freshly extracted ZIP, first anonymously and then with
+synthetic owner credentials. They also request the pages' linked scripts and
+styles as the owner. Without an app environment this check skips; confirm it
+ran before release. CPU CI runs `scripts/bootstrap` first.
+
+Run these optional gates when reviewing the corresponding feature. Record
+passes, failures and skipped gates separately; CPU CI covers neither.
+
+- **Browser:** with the Observatory venv active, Node, `playwright-core` and
+  its matching Chromium available, run `TMPDIR=/tmp sh tests/browser.sh`
+  from the extracted `observatory/` directory. Keep loopback port 18765 free.
+  Use a disposable host and synthetic data only.
+- **OpenClaw connector:** from the repository root, not the standalone ZIP,
+  run `TEST_UNIFIED=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw` with the pinned
+  local SDK and Node versions in the [connector test guide](../plugins/openclaw-observatory/README.md#tests).
+  Use disposable state and
+  loopback fixtures, never a live Gateway, real credentials or a provider.
 
 ## CI and publishing prerequisites
 

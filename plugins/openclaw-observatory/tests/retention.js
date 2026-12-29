@@ -13,7 +13,7 @@ import { getGlobalHookRunner } from "openclaw/plugin-sdk/plugin-runtime";
 import { resolveAgentHarnessBeforePromptBuildResult as build } from "openclaw/plugin-sdk/agent-harness-runtime";
 import { makeLegacyControl } from "./legacy.js";
 import { makeHooks } from "../reader.js";
-import { linkedHooks } from "../linked.js";
+import { unifiedHooks } from "../linked.js";
 import { host, audience, request } from "./support.js";
 import { rehearsal } from "../fixture.js";
 
@@ -104,13 +104,13 @@ async function prepareUnified(binding, history) {
     channelContext: { sender: { id: "kit" }, chat: { id: "kit" } },
     channel: "webchat", messageProvider: "webchat", inputProvenance: { kind: "external_user" } };
   const writes = [], reads = [];
-  const hooks = linkedHooks("studio", ({ cue, observer, sender }) => {
+  const hooks = unifiedHooks("studio", ({ cue, observer, sender }) => {
     reads.push(cue);
-    return { scope: { observer, sender }, expiresAt: Date.now() + 900,
-      cards: { soul: { values: [unifiedMarkers[0]] }, person: {}, relationship: { trust: ["echo-canary"] } },
+    return { scope: { observer, sender }, expiresAt: Date.now() + 900, binding: "c".repeat(64),
+      cards: { soul: { values: [{ tentative: unifiedMarkers[0] }] }, person: {}, relationship: { trust: [{ tentative: "echo-canary" }] } },
       memories: [{ kind: "interpretation", value: unifiedMarkers[1] }],
-      mentions: [{ label: "Nell", person: { interests: [unifiedMarkers[2]] }, relationship: {} }] };
-  }, { unified: true, capture: true, observe: data => writes.push(data) });
+      mentions: [{ label: "Nell", person: { interests: [{ tentative: unifiedMarkers[2] }] }, relationship: {} }] };
+  }, { capture: true, observe: data => writes.push(data) });
   const typedHooks = [["before_prompt_build", hooks.check], ["before_model_request", hooks.attach],
     ["agent_end", hooks.end]].map(([hookName, handler]) => ({ hookName, handler, pluginId: "observatory" }));
   initializeGlobalHookRunner({ hooks: [], plugins: [{ id: "observatory" }], typedHooks });
@@ -136,6 +136,7 @@ async function prepareUnified(binding, history) {
       clean([built, event]);
       const outgoing = result.payload.messages.findLast(m => m.role === "user").content;
       assert.ok(outgoing.endsWith(input));
+      assert.ok(!JSON.stringify(result).includes("c".repeat(64)));
       for (const marker of [...unifiedMarkers, "echo-canary"]) assert.equal(outgoing.split(marker).length, 2);
       for (const marker of unifiedMarkers) assert.equal(JSON.stringify(result.payload).split(marker).length, 2);
       if (pass) assert.deepEqual(result.payload.messages.slice(-2), event.payload.messages.slice(-2));
@@ -145,6 +146,7 @@ async function prepareUnified(binding, history) {
     await runner.runAgentEnd({ success: true, messages: [...event.messages, {role: "assistant", content: "echo-canary"}] }, ctx);
     assert.equal(writes.length, 1);
     assert.equal(writes[0].text, input);
+    assert.equal(writes[0].binding, "c".repeat(64));
     clean(writes);
     return source;
   } finally {

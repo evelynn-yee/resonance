@@ -6,8 +6,9 @@ from pathlib import Path
 
 import httpx
 
-from observatory import active, identities, library, spaces
-from test_handoff import Stage
+from observatory import identities, notebook, spaces
+import synthetic_active as active
+from synthetic_handoff import Stage
 
 
 class Active(unittest.TestCase):
@@ -53,13 +54,21 @@ class Active(unittest.TestCase):
         self.assertEqual(self.read(query)["cards"], empty)
         rid = self.stage.add("First")
         self.assertEqual(self.read(query)["cards"], [{"id": "kit", "fields": {"person": "First"}}])
-        self.stage.correct(rid, "Second")
+        rid = self.stage.add("Second", replaces=rid)
         self.assertEqual(self.read(query)["cards"][0]["fields"], {"person": "Second"})
         self.stage.withdraw(rid)
         self.assertEqual(self.read(query)["cards"], empty)
         self.stage.add("Multiple")
         self.stage.add("Different")
         self.assertEqual(self.read(query)["cards"], empty)
+
+    def test_recall_disabled_denies_both_directory_and_selection(self):
+        self.stage.add("Private")
+        query = self.query()
+        with self.stage.store.connection() as db:
+            notebook.change(db, notebook.Control(action="hide", generation=0))
+        self.read(self.route, 403)
+        self.read(query, 403)
 
     def test_unlink_and_relink_never_restore_an_inflight_grant(self):
         query = self.query()
@@ -72,12 +81,11 @@ class Active(unittest.TestCase):
 
     def test_reviewed_alias_changes_invalidate_selection(self):
         query = self.query()
-        key = self.stage.keys["kit"]
-        item = spaces.Memory(synthetic=True, experienced=spaces.now()[:10], field="aliases", text="Dove, Jay")
-        rid = spaces.remember(self.stage.store, key, item)["id"]
+        self.stage.add("Secret alias", field="aliases", hold=True)
+        self.assertNotIn("Secret alias", json.dumps(self.read(self.route)))
+        rid = self.stage.submit("Dove, Jay", field="aliases")
         self.assertNotIn("Dove", json.dumps(self.read(self.route)))
-        with self.stage.store.connection() as db:
-            library.edit(db, key, library.Edit(field="aliases", value=item.text, proposal=rid, previous=0))
+        self.stage.consolidate()
         self.read(query, 403)
         updated = self.query()
         row = next(r for r in self.read(self.route)["directory"] if r["id"] == "kit")

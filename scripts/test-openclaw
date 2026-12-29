@@ -1,6 +1,10 @@
 #!/bin/sh
 # Test against an existing OpenClaw installation; no install, service or network required.
 set -eu
+if [ "${TEST_LINKED+x}" = x ] || [ "${TEST_CARDS+x}" = x ]; then
+  echo 'TEST_LINKED and TEST_CARDS have been retired. Unset both; use TEST_UNIFIED=1 for notebook recall.' >&2
+  exit 2
+fi
 cd "$(dirname "$0")/.."
 : "${OPENCLAW_ROOT:?Set OPENCLAW_ROOT to the installed OpenClaw package directory}"
 sdk=$(cd "$OPENCLAW_ROOT" && pwd -P)
@@ -46,26 +50,14 @@ if [ "${TEST_WEBCHAT:-}" = 1 ]; then
     OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
     "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/webchat_rehearsal.py)
 fi
-for mode in linked cards unified; do
-  unified=0
-  if [ "$mode" = linked ]; then
-    [ "${TEST_LINKED:-}" = 1 ] || continue
-    cards=0
-  elif [ "$mode" = unified ]; then
-    [ "${TEST_UNIFIED:-}" = 1 ] || continue
-    unified=1
-    cards=1
-  else
-    [ "${TEST_CARDS:-}" = 1 ] || continue
-    cards=1
-  fi
+if [ "${TEST_UNIFIED:-}" = 1 ]; then
   for channel in discord webchat; do
-    mkdir -m 700 "$tmp/$mode-$channel"
-    (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/$mode-$channel" PROBE_ROOT="$tmp" \
-      TEST_UNIFIED="$unified" TEST_LINKED=1 TEST_CARDS="$cards" OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
+    mkdir -m 700 "$tmp/unified-$channel"
+    (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/unified-$channel" PROBE_ROOT="$tmp" \
+      TEST_UNIFIED=1 OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
       "${OBSERVATORY_PYTHON:-.venv/bin/python}" "tests/${channel}_rehearsal.py")
   done
-done
+fi
 if [ "${TEST_EMBEDDED:-}" = 1 ]; then
   mkdir -m 700 "$tmp/embedded"
   (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/embedded" PROBE_ROOT="$tmp" \

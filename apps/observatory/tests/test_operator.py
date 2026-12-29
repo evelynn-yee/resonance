@@ -117,7 +117,12 @@ class Operator(unittest.TestCase):
         b = self.wait(self.post('intake', item, 202)['id'])
         self.assertNotEqual(a['id'], b['id'])
         self.assertEqual(b['scope'], 'personal')
-        self.assertEqual(self.request('/api/v1/cards')['sources'][0]['scope'], 'personal')
+        inbox = {row['id']: row['scope'] for row in self.request('/api/v1/inbox')}
+        self.assertEqual(inbox[b['id']], 'personal')
+        self.assertEqual(inbox[a['id']], 'synthetic')
+        # Neither an authorized personal sample nor a preset grants notebook access.
+        self.assertEqual(self.request('/api/v1/spaces'), [])
+        self.request('/api/v1/cards', code=404)
         self.post('intake', dict(item, candidate_id='cross', parent=a['id']), 409)
         review = dict(item, candidate_id='retry', sample={'evidence':'unclear'})
         j = self.wait(self.post('intake', review, 202)['id'])

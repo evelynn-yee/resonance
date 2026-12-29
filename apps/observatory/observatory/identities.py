@@ -1,4 +1,6 @@
 """Harness-independent account routing. No name matching, memory reads or implicit links."""
+import hashlib
+import json
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
@@ -62,6 +64,12 @@ class Resolution:
     subject: str
     # Opaque link incarnations for in-flight reads, never exposed to the model.
     links: tuple[str, str]
+
+    def capture_binding(self, generation: int) -> str:
+        # Correlation only, not a credential. Both immutable random link IDs
+        # change on replacement, even when the public resolution is identical.
+        parts = ['capture-v1', self.space, self.observer, self.subject, *self.links, generation]
+        return hashlib.sha256(json.dumps(parts, separators=(',', ':')).encode()).hexdigest()
 
     def public(self):
         return dict(space=self.space, observer=self.observer, subject=self.subject)

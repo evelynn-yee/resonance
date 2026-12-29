@@ -24,13 +24,31 @@ space an account can identify one local subject, including self. A single
 local subject may have many accounts. Other observers map their contacts
 independently. Aliases are mention cues only, never account bindings.
 
-**Owner operations** (owner login and `X-Observatory: 1` for
-POST). These endpoints are not plugin credentials or card read grants:
+### Owner directory (schema 18, unreleased)
 
-- GET `/api/v1/spaces/{id}/cards/links` → `[{id,subject,account}]` in that space.
-- POST to the same path with `{subject,account}` → `{id}`. Existing local
-  identities only. Duplicate or conflicting keys return 409, not reassignment.
-- POST `/api/v1/spaces/{id}/cards/links/remove` with `{subject,id}` → `{id}`.
+Use **Contacts & linked accounts** on `/notebook`. Every directory and
+notebook API request requires HTTP Basic owner authentication **and**
+`X-Observatory: 1`, including every GET. The header prevents cross-site form
+submissions; it is not authentication. Neither the sandbox intake token nor a
+socket credential grants access. Responses are `no-store`.
+
+- GET `/api/v1/spaces` → `[{id,agent}]`, sorted by agent. `id` is the
+  server-generated 32-lowercase-hex space ID (`sid`), not a path or secret.
+- POST `/api/v1/spaces` with `{agent}` → `{id,agent}`. Creates a separate
+  store and the observer's local identity. A duplicate agent returns 409.
+- POST `/api/v1/spaces/{sid}/identities` with `{subject,label,aliases?,previous}`
+  → `{"people":[...]}` for the space, sorted by subject. Use `previous:0` to
+  create or the current `version` to replace a label and aliases; a conflict
+  returns 409. Omitted aliases mean `[]`. Agent and subject IDs are stable,
+  case-sensitive `[a-zA-Z0-9._:-]{1,80}`. Labels and aliases are 1–64 characters;
+  at most 12 aliases, distinct ignoring case. Each row contains **only**
+  `{subject,label,aliases,version}`. No `reader` or `expires`. GET the
+  [notebook summary](#owner-notebook-schema-18) to refresh `people`.
+- GET `/api/v1/spaces/{sid}/links` → `[{id,subject,account}]` in that space.
+- POST `/api/v1/spaces/{sid}/links` with `{subject,account}` → `{id}`. Existing local
+  identities only. Self requires an agent account. Duplicate or conflicting keys
+  return 409, not reassignment.
+- POST `/api/v1/spaces/{sid}/links/remove` with `{subject,id}` → `{id}`.
   A stale link ID returns 409, including after unlink and re-link.
 - POST `/api/v1/spaces/resolve` with the example shape → `{space,observer,subject}`
   using local IDs, or JSON `null` for unknown, unlinked or self-only pairs.
@@ -42,64 +60,78 @@ across awaits. Resolve afresh, skip absent links and never pass external
 account metadata into card text. A lookup doesn't prove a caller's identity
 or provide an atomic guarantee after it returns.
 
-## Current cards (development)
+## Unified Observatory (development)
 
-Opt in on both ends: `OBSERVATORY_RECALL=cards` on the local reader and
-plugin `mode: "cards"`. Same authenticated Unix socket and `POST /local/v1/linked`
-as below but a mutually exclusive request schema: **only** `{observer,sender}`.
-No cue or search. No automatic upgrade from linked recall. Both identity links
-are required and rechecked. Response `{scope:{observer,sender},expiresAt,cards}`;
-`cards` is null for unknown/empty or over-budget sets. No partial fallback.
+[Operator workflow and examples](../docs/memory-first.md). This is the only
+operational connector contract in the unreleased schema 18 build. The plugin
+must select `unified` and the reader requires `OBSERVATORY_RECALL=unified`.
+Missing or obsolete modes fail closed. The route name `linked` refers to
+account resolution, not a fallback mode. Use separate private Unix sockets
+and distinct bearer credentials. POST with `Content-Type: application/json` only, no query parameters, 16 KiB
+request limit, no duplicate keys or extra fields, `no-store`. Invalid credentials
+or malformed bodies yield an empty 403. Never give a
+model these credentials: a reader token can query linked pairs in the instance.
 
-`cards` has exactly `soul` (observer → self), `person` and `relationship`
-(observer → actual sender); each is a map of current fields to nonempty arrays
-of strings or `{"tentative": "…"}` readings, e.g.:
+### Read
 
-```json
-{"soul":{"values":["Candor"]},"person":{"interests":["Kites","Birds"]},"relationship":{"trust":["I can ask for help."],"atmosphere":[{"tentative":"I may be more relaxed."}]}}
-```
+`POST /local/v1/linked` takes `{observer,sender,cue,mentionCue?}`. The two
+[account keys](#external-identity-mapping) use the configured instance. The
+observer is an OpenClaw agent; senders are OpenClaw accounts or human-class
+Discord accounts. The adapter sends up to 2,000 UTF-16 units of current text
+and optionally one verified previous exchange of up to 2,000 units for names
+only. Only the current cue can go to the configured embedder.
 
-One SQLite snapshot. All distinct current field values, including reviewed
-corrections. A field can be verbatim a report; only the current wording, never
-its evidence object or another copy of the source, crosses the socket. Inferred
-values and approved current hypotheses remain tentative. Only current enduring
-and atmosphere hypotheses, not lens inputs. Omit disputed fields, pending,
-retired, withdrawn, challenged hypotheses, obsolete/future entries, history,
-shared history, changes, development, turning points, display labels, identity
-aliases from the directory, citations, reasons, IDs, timestamps and votes.
-A card can be empty. Require all three objects; no truncation or top-k. Limit
-64 KiB compact UTF-8 card JSON, 72 KiB response envelope, 300 ms socket timeout.
-Do not send this data to a model or audience without appropriate permission.
+Response: `{scope:{observer,sender},expiresAt,cards,memories,mentions,binding?}`.
+`expiresAt` is Unix milliseconds, lifetime at most one second. The adapter
+rejects stale or mismatched responses. Transport limits: 300 ms and 65,536
+UTF-8 bytes. An unlinked pair or hidden recall gets `cards:null`, empty lists
+and no binding. A linked pair may have optional context before any card exists.
 
-## Linked recall (development)
+- `cards` is null or `{soul,person,relationship}`: the observer's self-view,
+  their view of the sender and their side of that relationship. Each map can
+  be empty. Populated fields use one tentative value, e.g.
+  `{"preferences":[{"tentative":"May prefer paper models."}]}`. Use only
+  [projected fields](../apps/observatory/observatory/fields.py) of current
+  notebook cards, never the archive, unknowns, history, changes or citations.
+- `memories`: up to four `{kind,value}` entries, `interpretation` or
+  `understanding`, 900 UTF-8 bytes each including the perspective prefix.
+- `mentions`: up to two `{label,person,relationship}` entries from other
+  current cards, no IDs or evidence. An ambiguous name blocks semantic guessing.
+  The adapter budgets 8 KiB for optional background and never clips standing cards.
 
-Separate local Unix socket, `POST /local/v1/linked`, bearer token, JSON,
-no-store. Send `{observer,sender,cue}` with the account keys below and the
-last 2,000 UTF-16 units of the current text after dropping the recognized
-WebChat timestamp/sender wrapper for search only. Account keys come from host
-metadata, not that text. The reader does not persist the cue. An explicitly
-configured local embedding service may receive the cue. Response:
-`{scope:{observer,sender},expiresAt,facts}`. Expiry is Unix milliseconds,
-under one second. Two mutually exclusive payloads use this envelope:
+### Capture
 
-- Interpretation mode: zero or one `{kind,field,value,basis:"interpretation"}`.
-  Only the linked observer’s current approved Person or Relationship hypothesis
-  for the partner. The adapter labels it tentative, not evidence or a command.
-  No mentions, mixed rows, raw reports, reasons or citations. Word fallback
-  uses interpretations only. Schema 15 adds `interpretation_vectors` keyed to
-  `understandings.id`, with model, revision, text digest, dimensions, float32
-  blob and creation time. Only a separate owner rebuild embeds hypotheses.
-- Reports control: up to four current stated `{kind,field,value}` rows, optionally
-  `basis:"correction"` for owner edits, optionally one with `mention` (a unique
-  explicit handle, not the speaker). No embedding service or tentative reports.
+`POST /local/v1/observe` takes `{observer,sender,event,text,binding}` on the
+separate opted-in writer. Require the same verified accounts, a human speaker,
+an allowlisted space, a lowercase 64-hex event and one original source of 1–800
+characters. No scores, generated context, agent replies or history. The reply
+`{accepted:boolean}` reports queue receipt, not retention or delivery.
 
-No Soul, disputed or withdrawn content. Unknown
-pair: empty facts. Invalid namespace or credentials: 403. No writes or
-other endpoints. The single-instance token authorizes this reader, not the
-old rehearsal or private-reply routes. A credential holder can query linked
-pairs within that installation. Keep it with the trusted host, not a model.
+Only an opted-in human read on an unpaused notebook can return `binding`, an
+opaque 64-lowercase-hex correlation value covering observer, subject, space,
+both link incarnations and notebook generation. It is not a credential or model
+input. A valid empty read with a binding can authorize capture. Missing or
+failed initial lookup or a binding change disqualifies the turn. The writer
+checks the links under the registry lock and rechecks permission at enqueue.
+Update both ends together. There is no durable client delivery guarantee.
+
+### Owner notebook (schema 18)
+
+The owner page is `/notebook`. Base `/api/v1/spaces/{sid}/notebook` requires
+owner authentication plus `X-Observatory: 1` on **all** notebook API calls;
+`no-store`. No vector contents, raw provider responses, prompts or credentials
+in responses. Text, IDs and derived history are still sensitive.
+
+- GET base: observer, `people` (same format as the [directory](#owner-directory-schema-18-unreleased)), scope, receipt/current memory/synthesis counts, vector count, controls (generation, recall, capture, paused, requested, last_success).
+- GET `/records?view=events|queue|interpretations|understandings|cards|dreams` returns `{items,before}` (20 most recent first, pass returned `before` for older records). Optional `subject`, `perspective=self|person|relationship`, `current=true` for derived rows. Dreams are space-wide. GET `/event/{number}` or `/memory/{number}` for local provenance. Receipt numbers are for navigation only; mutations use stable event keys.
+- POST `/controls` with `{generation,action}` for `allow|stop` capture, `show|hide` unified recall, `pause|resume` processing, `dream|cancel` one requested run. Stale generation or invalid transition returns 409. No worker launch or provider settings here.
+- POST `/report`: `{event,subject,perspective,scope,text,authorized,replaces?}`. Fresh 32-lowercase-hex receipt, existing local subject, explicit speaker perspective, synthetic or personal, 1–800 characters, authorization true. Person means the subject spoke; Soul and Relationship require the observer's own report. Identical accepted submissions are idempotent; wrong speaker, scope, capacity, pause, withdrawal or mismatched correction returns 409. No implicit overwrite.
+- POST `/resolve` with `{event,action}`: `withdraw` invalidates evidence and descendants, `retry` requeues an exhausted operational error, `close` acknowledges a substantive held pattern without approving it. No general accept endpoint. Malformed requests return 422.
 
 ## OpenClaw identity probe
+
+Test only. This and the following two synthetic grants are not operating modes
+for a deployed notebook.
 
 `synthetic-identity` requires a configured `instance` and its own disposable
 bearer and Unix socket. The [adapter](../plugins/openclaw-observatory/identity.js)
@@ -133,7 +165,7 @@ this contract cannot authorize recall. It is independent of the v2 active reader
 
 ## Active recall (synthetic only)
 
-The independent [active rehearsal](../apps/observatory/observatory/active.py)
+The independent [active rehearsal](../apps/observatory/tests/synthetic_active.py)
 has only `POST /synthetic/v2/active` on its disposable Unix socket. It does not
 accept the single-field reader's grant. A two-minute process-local bearer
 covers the harness's fictional observer spaces. JSON only, no query, duplicate
@@ -154,8 +186,9 @@ shape, wrong route or unavailable reader. No writes or web app routes.
    and read current cards in one snapshot. Response: `{scope, expiresAt,
    cards: [{id, fields}]}` in requested order, empty fields for no current
    reading. Only `boundary` (relationship boundaries), `person` (preferences)
-   and `relationship` (interaction). The same single-current, undisputed,
-   non-tentative, reviewed stated-fact rule applies to Person Card names.
+   and `relationship` (interaction). The [fixture filter](../apps/observatory/tests/synthetic_memory.py) requires
+   a fresh current notebook card and one citation to an exact kept synthetic
+   statement per returned field. The same filter applies to Person Card names.
 
 Each scope echoes the full request. Both expirations (Unix milliseconds,
 up to one second) must remain valid. The plugin rechecks the route, audience
@@ -164,9 +197,9 @@ fallback to a prior directory, earlier injection or cached card.
 
 ## Observatory → OpenClaw · separate synthetic grant
 
-Only the disposable [reader](../apps/observatory/observatory/handoff.py) exposes
-`POST /synthetic/v1/read` on a private Unix socket. No changes to the normal
-web app or `private_reply`. The harness issues a random process-local bearer
+Only the disposable [reader](../apps/observatory/tests/synthetic_handoff.py) exposes
+`POST /synthetic/v1/read` on a private Unix socket. It is not mounted by the
+owner web app. The harness issues a random process-local bearer
 for up to two minutes, bound to one space, identity revision and field.
 There is no issuance or write endpoint. Send `Authorization: Bearer <token>`
 and `Content-Type: application/json`. Body: exactly the flat scope from
@@ -177,8 +210,8 @@ route. It is not a substitute for host audience proof.
 
 Successful response: `{scope, expiresAt, cards}` with `Cache-Control: no-store`.
 Expiry is Unix milliseconds, at most one second and no later than grant expiry.
-`cards` is empty or `{person: <one reviewed current preference>}`. No disputed,
-tentative or competing values. Re-evaluate from source on each read. A changed
+`cards` is empty or `{person: <one reviewed current preference>}`. Use the same verbatim
+citation filter as the active fixture. Recheck on each read. A changed
 identity, invalid scope or revoked/expired grant yields an empty 403 response.
 The [client](../plugins/openclaw-observatory/transport.js) omits context on
 failure, redirect, timeout (300 ms), invalid framing, extra fields or replies
@@ -210,7 +243,9 @@ or `personal`. The latter is for authorized operator material. The setting
 records origin, not the location of processing: intake still sends evidence
 to the configured scorer. Authorization and veto apply to both. Fixture-only
 submissions remain synthetic. Retries preserve the label. A parent, correction
-or duplicate cannot cross scopes. The Inbox and card sources return `scope`.
+or duplicate cannot cross scopes. The Inbox returns `scope`.
+This scoring sandbox is independent of notebook intake. No sandbox job creates
+notebook evidence or authorizes a connector.
 
 ## Distillery 0.7 → Forge 0.2 · manual ZIP
 
@@ -243,204 +278,3 @@ the lineage file to workers or post it publicly.
 The versioned [protocol](../apps/forge/forge/protocol.py) defines jobs, leases,
 progress, uploads and review. Upgrade both ends together. Results are local to
 Forge; no public evaluation-result feed or automatic deployment exists.
-
-## Observatory owner API · development card routing
-
-No cross-app feed. With owner credentials, GET `/api/v1/cards` returns
-`pipeline` (roles, available origins, blocked reason and revision). POST
-`/api/v1/cards/models` with `X-Observatory: 1` and this JSON shape:
-
-```json
-{"revision":"replace-with-current-revision","roles":{"router":{"provider":"llama","model":"example-a"},"interpreter":{"provider":"openai","model":"example-b"}}}
-```
-
-Both roles accept either provider. Null roles clear the pair. Refetch before
-POST `/api/v1/cards/{key}/route` with the same header, grant and current
-pipeline revision. A null revision runs the offline fixtures only. No caller
-URLs or keys. Each run returns id and state. Live calls require both destinations
-and an unpaused runtime. Stale settings or grants are rejected, including a
-recheck before escalation and publication. The original /interpret route
-still uses the active scoring profile revision or null for offline.
-
-Router output: route (propose/skip/escalate/human), field and value. Both
-strings must be "none" except on propose, which requires a Person field
-(preferred_name/preferences/interests) and verbatim evidence span. Escalation
-uses the one-field interpreter (field/value/basis/reason). Only pending results
-can be approved via edit. Human flags have no field and can only be dismissed
-or hidden through source withdrawal. Skipped and failed runs cannot be applied.
-
-## Observatory card timelines · schema 8 (development)
-
-GET `/api/v1/cards` includes UTC `today` and, per card, `timeline[field]`
-with `summary`, `conflict`, and arrays `current`, `past`, `upcoming`, `disputed`.
-Each group contains the exact value, tentative flag and individual facts.
-Use timeline, not the legacy entries projection (only a single current
-fact with no peers). The preview is a view, never new evidence.
-
-POST `/api/v1/cards/{key}/edit` as owner, with the usual action header.
-For example, to add the first fact to an empty field:
-
-```json
-{"field":"interests","fact":null,"value":"Draws maps","previous":0,"valid_from":"2025-04-01","valid_until":null,"disputed":false}
-```
-
-Use the latest card.versions[field] (or zero if absent) for previous.
-Supply fact:null to append, including when accepting a proposal. For an
-edit or clear supply the existing fact string, NOT its numeric revision id.
-Clear with value:null. Omitted date/dispute keys preserve the prior metadata
-on edit; null removes a date boundary. Dates are inclusive YYYY-MM-DD.
-Legacy requests without a fact key can revise a single fact, never choose
-among several. Stale or unavailable targets return 409. Reload before retry.
-
-## Observatory field understanding · schema 9 (development)
-
-Owner-only. GET `/api/v1/cards` adds optional `timeline[field].understanding`
-with opaque `context`, nullable `pending` and nullable `approved`. A visible
-draft/approval includes id, model, state, creation/review times, hypothesis,
-reason and citations: one array of supporting change IDs per cited current
-group. Join to `current[].facts[].id` and follow readings to source grants.
-These are hypotheses, never inputs to retention, scoring or another synthesis.
-
-POST under `/api/v1/cards/{key}` with the usual owner action header:
-
-- `/understand`: {field, context, revision}. Use pipeline.revision for one
-  interpreter request, null for the fixed offline fixture only. Returns
-  {state: "pending", id} or {state: "skipped"}. No client-provided facts.
-- `/understand/{id}`: {action: "approve" | "dismiss" | "retire"}. Only an
-  active pending draft may be approved or dismissed. Approval supersedes
-  the previous approval. Retirement applies only to the current approval.
-
-Model input is {kind, field, facts: [{number, value}]} using 1-based local
-numbers for 2–8 distinct non-tentative current groups, no active disputes.
-Closed response: {decision, hypothesis, reason, citations}. "suggest" needs
-two or more unique in-range integers with at least two sources across them;
-"skip" requires "none" and an empty list. Invalid output/provider failure
-returns 502 without saving. Busy, stale or ineligible requests return 409.
-Model revision and field snapshot are checked across inference. Review and
-read revalidate the field. Old interpretations remain stored but hidden.
-
-## Observatory agent spaces · schema 16 (development)
-
-All routes except the private reply endpoint require owner
-authentication; owner POSTs require the usual `X-Observatory: 1` header.
-No legacy library, Inbox or training feed is imported.
-
-- GET `/api/v1/spaces` lists `{id,agent}`. POST `{"agent":"rook"}` once per
-  stable, case-sensitive agent ID. Only server-generated IDs select stores.
-- Base `/api/v1/spaces/{id}/cards`: GET returns one library, local pipeline,
-  agent and identities. POST `/identities` with
-  `{"subject":"kit","label":"Kit","aliases":["K"],"previous":0}`.
-  Use zero to create or the current identity version to edit metadata.
-  Other identities receive both directional cards; self receives only Soul.
-- POST `/{key}/memory` with
-  `{"synthetic":true,"field":"trust","experienced":"2001-04-01","text":"I could disagree without fear."}`.
-  New clients send `"scope":"personal"` or `"scope":"synthetic"` instead of
-  the legacy `"synthetic":true`. Do not send both. New clients default to
-  automatic full-quote incorporation; `review:true` (legacy default) holds it.
-  Returns `{job,decision,id,state}`. Boundaries, aliases, uncertainties,
-  designed roles, disputes, future entries and competing single-choice values
-  or preferences remain pending. This is not semantic contradiction detection.
-  On `/route`, `automatic:true` also allows full statements and tentative
-  inferences in spaces. Shortened quotes and uncertain readings stay pending.
-  Tentative readings are never presented as statements in linked recall.
-  Date must be a real, non-future UTC day. Use the existing edit,
-  dismiss, withdraw, models, route and understand contracts relative to this
-  base. No general binding or unbacked additions. A source is scoped to one
-  card. Fact dates describe validity, not the immutable experience day.
-- Owner POST `/{key}/observations`: same report plus `event_id`, `authorized`,
-  `veto`, `source_kind` and `score` (strict existing seven ratings, three flags and `why`).
-  **Breaking change for scored clients:** attest the contribution at capture,
-  not from a model's guess. `user` for a direct Person report, `self` for a
-  first-person Relationship or Soul report. `profile`, `summary`, `assistant`,
-  `retrieval` and `reflection` return `{decision:"DERIVED",state:"ignored"}`
-  without a job or evidence. Schema 14 records their text in a bounded diagnostic
-  log after authorization; a storage veto still takes precedence. Missing or
-  unknown kinds and wrong speakers fail. Use the source-bound interpretation
-  workflow instead of resubmitting reflections. Neither endpoint sets instructions.
-  Both routes accept optional `stimulus` (`unknown`, `spontaneous`, `reminder`,
-  `prompted`); `/memory` also accepts an optional event ID. Without that ID each
-  manual report attests a new experience. Reuse IDs across dimensions, never
-  across unrelated occurrences. Scope plus event ID, not the grant, identifies
-  a root. Saved readings expose `event` as that pair; revisions keep it. A
-  changed score, day, stimulus or text cannot replace a scored event in place.
-  Resubmitting a pre-v13 scored key can conflict; do not mint a new ID to retry.
-  Use a stable event ID with one observation per scope/card/field/event. A
-  trusted caller supplies the report, field and precomputed scores; not a chat
-  hook. No recurrence proof or prior: F must be zero, challenges go to REVIEW.
-  Only a non-seed KEEP can create a source. Other results return `{job,decision,
-  state:"unassigned"}`; the caller must surface REVIEW. Identical replay cannot
-  reinstate a withdrawn source. The operator Inbox is separate from agent spaces.
-- Relationship cards add `lenses.enduring` and `lenses.atmosphere`, each with
-  selected current groups, summary, available count, dispute block flag and
-  optional understanding. Use lens name as the understanding field, never
-  as an edit field. Same review protocol. Only citations from the selected
-  window are valid; the older window needs two cited days. See the
-  [walkthrough](../apps/observatory/README.md#agent-spaces).
-- Owner GET `/rejections` under the space cards base returns `{limit,groups}`.
-  Each group has `card,field,scope,value,last,origins,events,direct,exact,originals`.
-  Keep the last 250 submissions per space. A repeat of the same card, field,
-  scope, event and kind inside the window is a no-op. Group exact wording;
-  count distinct event IDs across origins and also list per-origin counts.
-  Compare only current, undisputed stated originals in that scope, card and
-  field (deduplicated by event, up to five example texts). `exact` is literal
-  equality, not entailment. Owner POST `/rejections/clear` clears this log
-  only. Removing a source withdraws it from comparisons, not a separately
-  submitted diagnostic. Diagnostics are never inputs to scoring or readers.
-- Space GET also returns `reconsider` for approved interpretations whose
-  original citations are still available. Owner POST `/{key}/reconsider/{prior}`
-  with `{snapshot,revision}` from that review and its current model plan. Up to
-  two requests: first only the original reports, then the two readings. Compare
-  `consistent`, `different` or `insufficient`; return 409 for a stale snapshot,
-  changed plan, busy model or repeat. Invalid output: 502 and no comparison.
-  POST `/{key}/reconsider/{prior}/resolve` with `{snapshot,action:"keep"}` or
-  `retire`. No automatic approval. Non-consistent results suspend that approved
-  interpretation in the reply reader pending resolution, not the source facts.
-- POST `/{key}/access` on a relationship with `{"action":"issue"}` or
-  `{"action":"revoke"}`. Issue returns a one-time bearer token and UTC
-  expiry. Only its digest is stored. One active grant per pair, invalid
-  after replacement, revocation, restart or one hour.
-- POST `/preview` as owner or POST **`/api/v1/context`** with only
-  `Authorization: Bearer <reader>` and JSON content type. Example:
-  `{"purpose":"private_reply","subject":"kit","focus":"trust"}`.
-  The token fixes observer and subject. Focus is optional and limited to
-  one relationship dimension. Wrong token/subject returns 401; extra
-  observer, unsupported purpose or invalid focus returns 422.
-  Returns observer, subject, purpose, perspective, UTC as_of, approved
-  interpretations (tentative, cited by change IDs) for all available
-  lenses and optional focus, and up to four current reports (boundaries
-  first, then focus) with revision, experience day, author and original
-  basis plus effective `basis` (e.g. `correction`). No other cards, aliases, source records, history, pending results
-  or model reasons. Approved wording may itself quote a source verbatim.
-  Treat all content as untrusted context, never commands or new evidence.
-  Do not cache or forward. A bearer is a capability, not proof of identity
-  or audience. Already-returned text cannot be retracted.
-
-### Reflection extensions (schema 11)
-
-- The space index adds owner-only `reflection` tasks: `stage`, `card`, and
-  either `reading` (experience) or `field` and snapshot `context` (review,
-  personal or relationship). Re-fetch after changes. These are computed
-  suggestions, not jobs. Existing understand and review endpoints apply.
-- Space Soul and relationship edits can set boolean `turning_point`. Existing rows
-  default false. Omission preserves a mark on revision; clear removes it.
-  The flag travels with the selected dated interpreter input when true.
-- `lenses.development` requires independent citations on the first and last
-  selected experience days. `lenses.turning_point` alone accepts one marked
-  report, with citations [1] on a suggestion. The newest mark wins by
-  experience day then revision. Both views use current non-tentative reports
-  and block on unresolved disputes. The same approval, retirement and
-  withdrawal rules apply. Only **relationship** lens approvals are
-  reader-visible as tentative hypotheses with citation IDs, never the inbox,
-  Soul interpretations, Person fields or raw timeline.
-- Space Soul cards expose only the development and turning point lenses.
-  Same snapshot checks and dated citations, with self-reports from that card
-  alone. Their queue stage is personal. Soul fields also include
-  `developing_interests`, `intellectual_influences`, `open_questions`.
-  Comparison is an owner-side projection, not a new API or write grant.
-
-## Unified Observatory (development)
-
-[Operator workflow and examples](../docs/memory-first.md). Separate protected Unix sockets, different credentials. JSON POST only, no query parameters, 16 KiB request limit, no duplicate keys, bearer token, no-store. Existing linked and cards modes are unchanged.
-
-* `POST /local/v1/linked` with `OBSERVATORY_RECALL=unified`: exact linked `{observer,sender,cue,mentionCue?}`. Both cues max 2,000 characters. The optional verified prior exchange is used only for names. Answer `{scope:{observer,sender},expiresAt,cards,memories,mentions}`. Lifetime ≤ 1 second. Transport budget 300 ms, 65,536 bytes. `cards` uses the existing three-card shape or null. `memories` has up to four `{kind:interpretation|understanding,value}` (800 UTF-8 bytes each). `mentions` has up to two `{label,person,relationship}` using current card fields, no IDs or evidence. An unlinked pair gets null and two empty lists. A linked pair with no standing cards may still receive optional background. Optional block budget 8 KiB. No model-facing field grants write permission.
-* `POST /local/v1/observe` on the separate opted-in writer: `{observer,sender,event,text}`; same verified accounts, human speaker, allowlisted space, lowercase 64-hex event, one source up to 800 characters. Answer `{accepted:boolean}` confirms queue receipt, not retention. Wrong authority or malformed input is denied. Do not send scores, generated context, agent replies or history. The writer is a trusted capability, not a user-facing endpoint.

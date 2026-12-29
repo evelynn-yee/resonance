@@ -1,4 +1,4 @@
-"""Opt-in protocol test. Disposable Gateway, synthetic principals, no memory grant."""
+"""Opt-in protocol test. Disposable Gateway, synthetic principals, optional unified recall."""
 import json
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import re
 import uvicorn
 
 from observatory import identities, identity_reader, spaces, storage
-from linked_fixture import UNIFIED, CARDS, LINKED, MODE, ProbeReader, insert, serve
+from linked_fixture import UNIFIED, MODE, ProbeReader, serve
 import signal
 import socket
 import subprocess
@@ -50,9 +50,13 @@ def accounts(home):
         for local, key, role in (("local-" + agent, agent, "agent"), (subject, sender, kind)):
             account = identities.Account(harness="openclaw", instance="studio", kind=role, external_id=key)
             identities.link(root, sid, identities.Link(subject=local, account=account))
-        if LINKED:
-            insert(root, sid, subject)
-    if LINKED:
+        if UNIFIED:
+            from test_unified_recall import seed_unified
+            store = spaces.lookup(root, sid)
+            seed_unified(store, subject)
+            with store.connection() as db:
+                db.execute('UPDATE notebook SET capture=1')
+    if UNIFIED:
         return ProbeReader(root)
     return identity_reader.IdentityGrant(root, "openclaw", "studio")
 
@@ -69,7 +73,6 @@ def prepare(home, recorder_port):
     config["plugins"]["entries"]["observatory"]["config"] = dict(mode=MODE, instance="studio")
     if UNIFIED:
         config['plugins']['entries']['observatory']['config']['capture'] = True
-    if LINKED:
         config['hooks'] = {'internal': {'enabled': True}}
         config["agents"]["entries"]["rook"]["workspace"] = str(home / "workspace")
         config['plugins']['entries']['observatory']['config']['reviewedProfile'] = dict(
@@ -105,11 +108,10 @@ def exercise(home, server, grant):
                OPENCLAW_CONFIG_PATH=str(cfg), OPENCLAW_STATE_DIR=str(home / "state"),
                OPENCLAW_ROOT=str(sdk), OPENCLAW_LOG_DIR=str(home / "logs"), OPENCLAW_NO_RESPAWN="1",
                OPENCLAW_DISABLE_BONJOUR="1", OPENCLAW_NO_AUTO_UPDATE="1")
-    if LINKED:
-        env.update(OBSERVATORY_LINK_SOCKET=str(home / "identity.sock"), OBSERVATORY_LINK_TOKEN=grant.token)
     env.update(OBSERVATORY_REHEARSAL_SOCKET=str(home / "identity.sock"), OBSERVATORY_REHEARSAL_TOKEN=grant.token)
     if UNIFIED:
-        env.update(OBSERVATORY_CAPTURE_SOCKET=str(home/'capture.sock'), OBSERVATORY_CAPTURE_TOKEN=write_token)
+        env.update(OBSERVATORY_LINK_SOCKET=str(home / "identity.sock"), OBSERVATORY_LINK_TOKEN=grant.token,
+                   OBSERVATORY_CAPTURE_SOCKET=str(home/'capture.sock'), OBSERVATORY_CAPTURE_TOKEN=write_token)
     log = home / "gateway-output"
     with log.open("w") as out:
         gateway = subprocess.Popen(["node", str(sdk / "openclaw.mjs"), "gateway", "run"], cwd=home,
@@ -152,7 +154,7 @@ def exercise(home, server, grant):
     titles = followups = 0
     for body in server.calls:
         assert body["model"] == "no-inference" and "store" not in body
-        if not LINKED or (not CARDS and body["messages"][-1]["role"] == "tool") or body["messages"][0]["content"].startswith("Generate a concise session title"):
+        if not UNIFIED or body["messages"][0]["content"].startswith("Generate a concise session title"):
             assert "Observatory ·" not in json.dumps(body, ensure_ascii=False)
         if body["messages"][0]["content"].startswith("Generate a concise session title"):
             titles += 1
@@ -163,16 +165,13 @@ def exercise(home, server, grant):
             assert any(t in body["messages"][-1]["content"] for t in ("Paper bird?", "Relay paper now.", "Agent paper."))
         assert not any(t in json.dumps(body) for t in (grant.token, "local-rook", "local-owl", "corvid"))
     assert len(server.calls) - titles == 8 and followups == 1, "Unexpected turn count"
-    if CARDS:
-        if UNIFIED:
-            assert all('cue' in q for q,_ in grant.results)
-            for space in spaces.registry(grant.root):
-                with spaces.lookup(grant.root,space['id']).connection() as db:
-                    messages = [r[0] for r in db.execute("SELECT source FROM experiences WHERE state='pending'")]
-                assert sorted(messages) == (['Paper bird?', 'Relay paper now.'] if space['agent']=='local-rook' else []), (space['agent'],len(messages),[len(t) for t in messages])
-            print('Unified: only the two successful linked human messages captured, no echoes or tool duplicates')
-        else:
-            assert all(set(q) == {'observer','sender'} for q, _ in grant.results)
+    if UNIFIED:
+        assert all('cue' in q for q,_ in grant.results)
+        for space in spaces.registry(grant.root):
+            with spaces.lookup(grant.root,space['id']).connection() as db:
+                messages = [r[0] for r in db.execute("SELECT source FROM experiences WHERE state='pending'")]
+            assert sorted(messages) == (['Paper bird?', 'Relay paper now.'] if space['agent']=='local-rook' else []), (space['agent'],len(messages),[len(t) for t in messages])
+        print('Unified: only the two successful linked human messages captured, no echoes or tool duplicates')
         assert [bool(r['cards']) for _, r in grant.results] == [False, False, True, True, True, True], len(grant.results)
         wires = [json.dumps(b, ensure_ascii=False) for b in server.calls]
         assert all('never-leak' not in w for w in wires)
@@ -185,27 +184,17 @@ def exercise(home, server, grant):
                 user = next(m['content'] for m in reversed(body['messages']) if m['role'] == 'user')
                 assert (tag == 'indigo') == ('Agent paper.' in user)
                 assert tag + ' candor' in user
-                if UNIFIED:
-                    assert tag + ' paper cranes' in user
+                assert tag + ' paper cranes' in user
                 for value in ['candor', 'terrariums', 'mutual candor is possible']:
                     assert wire.count(tag + ' ' + value) == 1
                 if tag == 'amber':
                     assert 'Prefer blue paper for the kite.' in wire
         assert any('amber candor' in w and b['messages'][-1]['role'] == 'tool' for b, w in zip(server.calls, wires))
-        print('Current cards: full owner + peer perspectives, original user on tool follow-up; no titles or cron')
-        return
-    if LINKED:
-        assert len(grant.results) == 5, len(grant.results)
-        assert [bool(r[1]['facts']) for r in grant.results] == [False, False, True, True, True]
-        assert sum('paper lapwing' in json.dumps(b) for b in server.calls) == 3
-        wires = [json.dumps(b) for b in server.calls]
-        owner_turns = [w for w in wires if 'paper lapwing' in w and 'Agent paper.' not in w]
-        assert owner_turns and all('Prefer blue paper for the kite.' in w for w in owner_turns)
         assert all('Never discuss paper projects in groups.' not in wire for wire in wires), 'Unreviewed line reached model'
         assert all('Prefer the missing directive.' not in wire for wire in wires), 'Stale approval reached model'
         assert 'Never discuss' in (home/'workspace/USER.md').read_text()
         print('Bootstrap profile: reviewed line only on wire; source unchanged')
-        print('Linked WebChat: two owner requests and one peer with context; no title or tool injections')
+        print('Unified WebChat: owner and peer perspectives, original user on tool follow-up; no titles or cron')
         return
     print(f"WebChat: 7 turns, one tool follow-up, {titles} title requests; no cards, clean shutdown")
 

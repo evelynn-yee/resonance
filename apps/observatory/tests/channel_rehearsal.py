@@ -14,8 +14,7 @@ import uvicorn
 
 from authority_rehearsal import BUILD, REQUEST, memory_slot
 from embedded_rehearsal import Recorder, configure
-from observatory import handoff
-from test_handoff import Stage
+import synthetic_handoff as handoff
 
 
 PREFERENCES = {"blue": "Channel-canary: prefer cobalt", "red": "Channel-canary: prefer crimson"}
@@ -122,7 +121,7 @@ def exercise(home, server, grant, mode, profile):
 
 def run(home, mode, profile=""):
     home.mkdir(mode=0o700)
-    stage = Stage(home / "cards")
+    stage = handoff.Stage(home / "cards")
     card = PREFERENCES.get(profile, PREFERENCES["blue"])
     rid = stage.add(card)
     app = handoff.reader(stage.grant)

@@ -1,5 +1,8 @@
-"""Owner-selected card roles. Destinations and secrets are deployment settings only."""
-import hashlib
+"""Stateless memory worker transports and local joint screening.
+
+The operator selects one interpreter per invocation. Provider destinations and
+credentials come only from deployment settings, never from a space or input.
+"""
 import json
 import os
 import re
@@ -8,30 +11,17 @@ from urllib.parse import urlsplit
 
 from pydantic import Field
 
-from . import llama
-from .policy import Identifier, Strict
-from .processor import Reject
+from . import llama, policy
 
 OPENAI = "https://api.openai.com"
+FIT = ('supported', 'unclear', 'contradicted')
+JOINT = dict(type='object', additionalProperties=False, required=[*policy.Score.model_fields, 'fit'],
+             properties={**llama.SCHEMA['properties'], 'fit': dict(type='string', enum=list(FIT), maxLength=16)})
 
 
-class Role(Strict):
+class Interpreter(policy.Strict):
     provider: Literal["llama", "openai"]
     model: str = Field(min_length=1, max_length=180, pattern=r"^[\w./:+-]+$")
-
-    @property
-    def label(self):
-        return f"{self.provider}: {self.model}"
-
-
-class Pair(Strict):
-    router: Role
-    interpreter: Role
-
-
-class Configure(Strict):
-    revision: Identifier
-    roles: Pair | None
 
 
 def destinations():
@@ -47,34 +37,6 @@ def destinations():
     if os.getenv("ENABLE_OPENAI") == "yes" and os.getenv("OPENAI_API_KEY", "").strip():
         origins["openai"] = OPENAI
     return origins
-
-
-def settings(db):
-    raw, paused = db.execute("SELECT card_models,paused FROM runtime").fetchone()
-    roles = Pair.model_validate_json(raw) if raw else None
-    origins = destinations()
-    revision = hashlib.sha256(json.dumps([raw, origins], sort_keys=True).encode()).hexdigest()
-    blocked = None
-    if not roles:
-        blocked = "Choose both card models first."
-    elif any(role.provider not in origins for role in (roles.router, roles.interpreter)):
-        blocked = "Provider unavailable. Check LLAMA_ORIGIN or OpenAI enablement and key."
-    elif paused:
-        blocked = "Live requests paused."
-    return dict(roles=roles, origins=origins, revision=revision, blocked=blocked)
-
-
-def configure(db, item):
-    if settings(db)["revision"] != item.revision:
-        raise Reject(409, "Card settings changed. Refresh before saving.")
-    db.execute("UPDATE runtime SET card_models=?", (item.roles.model_dump_json() if item.roles else None,))
-
-
-def resolve(db, revision):
-    info = settings(db)
-    if info["revision"] != revision or info["blocked"]:
-        raise Reject(409, info["blocked"] or "Card settings changed. Confirm the destinations again.")
-    return info["roles"]
 
 
 def generate(role, prompt, payload, schema):
@@ -103,3 +65,17 @@ def generate(role, prompt, payload, schema):
         return part["text"]
     except (KeyError, TypeError, ValueError):
         raise llama.Failure("invalid-envelope") from None
+
+
+def joint_score(profile, text, reading):
+    """Keep the interpretation separate from evidence; validate fit and salience independently."""
+    payload = json.dumps(dict(memory=text, interpretation=reading), ensure_ascii=False)
+    raw = llama.generate(profile, payload)
+    if not isinstance(raw, str) or len(raw) > 4096:
+        raise ValueError('Invalid joint score')
+    data = json.loads(raw, object_pairs_hook=policy._unique)
+    if not isinstance(data, dict) or data.get('fit') not in FIT:
+        raise ValueError('Missing or invalid source fit')
+    fit = data.pop('fit')
+    score = policy.Score.model_validate(data)
+    return policy.route(score.model_dump_json(), threshold=profile.threshold), fit

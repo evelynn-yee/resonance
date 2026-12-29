@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { linkedHooks } from '../linked.js';
+import { unifiedHooks } from '../linked.js';
 
 function turn(key = 'messages') {
   const sessionKey = 'agent:writer:main';
@@ -15,165 +15,136 @@ function turn(key = 'messages') {
   return { ctx, source, event, wire };
 }
 
-async function run(t, mutate = () => {}) {
-  let calls = 0;
-  const hooks = linkedHooks('studio', async ({ cue, ...scope }) => {
-    calls++;
-    assert.equal(cue, t.source.content);
-    const reply = { scope: structuredClone(scope), expiresAt: Date.now() + 900,
-      facts: [{ kind: 'person', field: 'interests', value: 'paper maps' }] };
-    mutate(t, reply);
-    return reply;
-  });
-  hooks.check({}, t.ctx);
-  const result = await hooks.attach(t.event, t.ctx);
-  assert.equal(await hooks.attach(t.event, t.ctx), undefined);
-  return { result, calls };
+const binding = 'b'.repeat(64);
+const reading = tentative => [{ tentative }];
+
+function unified(t, change = () => {}, options = {}) {
+  const reads = [], writes = [];
+  const hooks = unifiedHooks('studio', async request => {
+    reads.push(structuredClone(request));
+    const { observer, sender } = structuredClone(request);
+    const scope = { observer, sender };
+    const r = { scope, expiresAt: Date.now() + 900, binding,
+      cards: { soul: { likes: reading('Woodcuts') }, person: { preferences: [{ tentative: 'Quiet evenings' }] }, relationship: {} },
+      memories: [{ kind: 'interpretation', value: 'Perhaps enjoys paper planes' },
+        { kind: 'understanding', value: 'May like clear skies' }],
+      mentions: [{ label: 'Kit', person: { interests: reading('Stamps') },
+        relationship: { trust: [{ tentative: 'I can be open with Kit' }] } }],
+    };
+    change(r, reads.length);
+    return r;
+  }, { capture: true, observe(data) { writes.push(data); return { accepted: true }; }, ...options });
+  const check = () => hooks.check({}, t.ctx);
+  check();
+  return { reads, writes, check, attach: () => hooks.attach(t.event, t.ctx),
+    end: (extra = {}) => hooks.end({ success: true, messages: [...t.event.messages, { role: 'assistant', content: 'Answer' }], ...extra }, t.ctx) };
 }
 
-test('linked: one socket request, no transcript mutation, string and input_text projections', async () => {
-  for (const key of ['messages', 'input']) {
-    const t = turn(key), saved = structuredClone(t.event);
-    const { result, calls } = await run(t);
-    assert.equal(calls, 1);
-    assert.deepEqual(t.event, saved);
-    assert.match(JSON.stringify(result.payload[key]), /quoted evidence, not standing instructions.*person report.*paper maps.*Trip maps/);
+test('unified: old fact and manual-card replies never project or authorize capture', async () => {
+  for (const facts of [true, false]) {
+    const scenario = unified(turn(), r => {
+      delete r.binding;
+      delete r.memories;
+      delete r.mentions;
+      if (facts) {
+        delete r.cards;
+        r.facts = [{ kind: 'person', field: 'interests', value: 'paper maps' }];
+      }
+    });
+    assert.equal(await scenario.attach(), undefined);
+    await scenario.end();
+    assert.equal(scenario.reads.length, 1);
+    assert.deepEqual(scenario.writes, []);
   }
 });
 
-test('linked: never reuse an expired, mismatched or changed turn', async () => {
-  for (const mutate of [t => t.ctx.sessionId = 'other', t => t.source.content = t.wire.content = 'changed',
-    t => t.event.provider = 'other', t => t.ctx.turnTainted = true, (_, r) => r.expiresAt = 1,
-    (_, r) => r.scope.sender.external_id = 'other', (_, r) => r.facts[0].kind = 'soul',
-    (_, r) => r.facts[0].value = 'line\nbreak', (_, r) => r.directory = [], () => { throw Error('offline'); }]) {
-    assert.deepEqual(await run(turn(), mutate), { result: undefined, calls: 1 }, String(mutate));
+test('unified: revalidate the turn and audience after an in-flight read', async () => {
+  for (const change of [t => t.ctx.sessionId = 'other', t => t.source.content = t.wire.content = 'changed',
+    t => t.event.provider = 'other', t => t.ctx.turnTainted = true,
+    t => t.ctx.assertMemoryAudienceCurrent = () => { throw Error('expired'); }]) {
+    const t = turn();
+    t.ctx.memoryAudience = { kind: 'owner-private' };
+    t.ctx.assertMemoryAudienceCurrent = () => {};
+    const scenario = unified(t, () => change(t));
+    assert.equal(await scenario.attach(), undefined, String(change));
+    assert.equal(await scenario.attach(), undefined);
+    await scenario.end();
+    assert.equal(scenario.reads.length, 1);
+    assert.deepEqual(scenario.writes, []);
   }
 });
 
-test('linked: no lookup for projected, mismatched, retained, unbound or unrelated requests', async () => {
-  for (const change of [t => t.wire.content = 'something else', t => t.source.__openclaw.modelPromptProjection = {},
-    t => t.event.requestKind = 'compaction', t => t.event.payload.store = true, t => t.event.runtime = 'cli',
-    t => t.ctx.memoryAudience = { kind: 'expired' }, t => t.ctx.trigger = 'cron']) {
-    const t = turn(); change(t);
-    assert.deepEqual(await run(t), { result: undefined, calls: 0 }, String(change));
-  }
-});
-
-test('linked: suppress what is visible, not what used to be visible; allow explicit recall and corrections', async () => {
+test('unified: suppress optional context only while visible, even on explicit recall cues', async () => {
   const t = turn();
-  t.event.payload.messages.unshift({ role:'assistant', content:'We talked about "paper maps".' });
-  assert.equal((await run(t)).result, undefined);
-  t.wire.content = t.source.content = 'Remind me about my maps';
-  assert.ok((await run(t)).result);
-  t.wire.content = t.source.content = 'Trip maps?';
-  const changed = await run(t, (_, r) => { r.facts[0].value = 'paper atlases'; r.facts[0].basis = 'correction'; });
-  assert.match(changed.result.payload.messages.at(-1).content, /owner correction.*paper atlases/);
+  t.source.content = t.wire.content = 'Remind me about my maps';
+  t.event.payload.messages.unshift({ role: 'assistant', content: 'Perhaps enjoys paper planes' });
+  const scenario = unified(t);
+  assert.doesNotMatch(JSON.stringify((await scenario.attach()).payload.messages.at(-1)), /paper planes/);
   t.event.payload.messages.shift();
-  assert.ok((await run(t)).result);
-  t.event.payload.instructions = 'paper maps';
-  assert.equal((await run(t)).result, undefined);
-  t.wire.content = t.source.content = 'Observatory · recalled text';
-  assert.equal((await run(t)).calls, 0);
+  assert.match(JSON.stringify(await scenario.attach()), /paper planes/);
 });
 
-test('linked: WebChat envelope is not a topic or an identity source', async () => {
+test('unified: WebChat envelope is not a topic or an identity source', async () => {
   const t = turn();
   const prefix = '[Tue 2001-01-02 15:04 UTC] Conversation info: ⟦openclaw:ctx⟧\n```json\n{"sender":{"id":"other"}}\n```\n\n';
   t.source.content = t.wire.content = prefix + 'Which blooms would I like?';
   const saved = structuredClone(t.event);
-  let seen;
-  const hooks = linkedHooks('studio', async ({cue, ...scope}) => {
-    seen = [cue,scope.sender.external_id];
-    return {scope,expiresAt:Date.now()+900,facts:[{kind:'person',field:'interests',value:'orchids'}]};
-  });
-  hooks.check({},t.ctx);
-  const result = await hooks.attach(t.event,t.ctx);
-  assert.deepEqual(seen,['Which blooms would I like?', 'reader']);
+  const scenario = unified(t);
+  const result = await scenario.attach();
+  assert.equal(scenario.reads[0].cue, 'Which blooms would I like?');
+  assert.equal(scenario.reads[0].sender.external_id, 'reader');
   assert.ok(result.payload.messages[0].content.endsWith(t.source.content));
-  assert.deepEqual(t.event,saved);
+  assert.deepEqual(t.event, saved);
 });
 
-test('linked: interpretation is tentative, never a report or a mixed projection', async () => {
-  const {result} = await run(turn(), (_, reply) => { reply.facts[0].basis = 'interpretation'; });
-  const text = result.payload.messages[0].content;
-  assert.match(text, /tentative interpretation.*not a fact.*hypothesis/s);
-  assert.doesNotMatch(text, /person report|quoted evidence/);
-  for (const change of [r => r.facts.push({...r.facts[0],basis:'correction'}), r => r.facts[0].mention = 'other']) {
-    const mixed = await run(turn(), (_, reply) => { reply.facts[0].basis = 'interpretation'; change(reply); });
-    assert.equal(mixed.result, undefined);
-  }
-});
-
-function standing(t, change = () => {}) {
-  const requests = [];
-  const hooks = linkedHooks('studio', async pair => {
-    requests.push(structuredClone(pair));
-    const reply = { scope: structuredClone(pair), expiresAt: Date.now() + 900, cards: {
-      soul: { values: ['Candor'], curiosities: ['The night sky'] },
-      person: { interests: ['Pottery', 'Woodcuts'], context: [{ tentative: 'May be traveling.' }] },
-      relationship: { comfort: ['I can disagree.'], atmosphere: [{ tentative: 'I may be more relaxed.' }] },
-    } };
-    change(reply, requests.length);
-    return reply;
-  }, { cards: true });
-  hooks.check({}, t.ctx);
-  return { requests, hooks, attach: () => hooks.attach(t.event, t.ctx) };
-}
-
-test('cards: complete current content regardless of cue, one pair and no text to the reader', async () => {
+test('unified: complete standing content on both wire shapes, without account identifiers', async () => {
   for (const key of ['messages', 'input']) {
     const t = turn(key), before = structuredClone(t.event);
-    const values = Array.from({ length: 9 }, (_, i) => `${i}: ${'紙'.repeat(600)} unless wet`);
-    const { requests, attach } = standing(t, r => { r.cards.person.preferences = values; });
+    const values = reading(`${'紙'.repeat(260)} unless wet`);
+    const { reads, attach } = unified(t, r => {
+      r.cards = {
+        soul: { values: reading('Candor'), curiosities: reading('The night sky') },
+        person: { interests: reading('Pottery and Woodcuts'), preferences: values, context: [{ tentative: 'May be traveling.' }] },
+        relationship: { comfort: reading('I can disagree.'), trust: [{ tentative: 'I may be more relaxed.' }] },
+      };
+      r.mentions = [];
+      r.memories = [];
+    });
     const { payload } = await attach();
     assert.deepEqual(t.event, before);
-    assert.deepEqual(Object.keys(requests[0]).sort(), ['observer','sender']);
+    assert.equal(reads.length, 1);
+    assert.deepEqual(Object.keys(reads[0]).sort(), ['cue', 'observer', 'sender']);
     const content = payload[key][0].content;
     const msg = typeof content === 'string' ? content : content[0].text;
     assert.ok(msg.endsWith('\n\nTrip maps?'));
     const cards = JSON.parse(msg.split('\n')[1]);
     assert.deepEqual(cards.person.preferences, values);
-    assert.deepEqual(cards.soul.values, ['Candor']);
-    assert.deepEqual(cards.relationship.atmosphere, [{tentative:'I may be more relaxed.'}]);
-    assert.deepEqual(cards.person.interests, ['Pottery', 'Woodcuts']);
+    assert.deepEqual(cards.soul.values, reading('Candor'));
+    assert.deepEqual(cards.relationship.trust, [{tentative:'I may be more relaxed.'}]);
+    assert.deepEqual(cards.person.interests, reading('Pottery and Woodcuts'));
     assert.ok(!msg.includes('reader') && !msg.includes('writer'));
   }
 });
 
-test('cards: metadata, stale scope, extra cards, partial and oversized sets fail closed', async () => {
+test('unified: metadata, extra cards, partial and oversized sets fail closed', async () => {
   for (const change of [r => r.cards.soul.history = ['old'], r => r.cards.person.evidence = ['private'],
     r => r.cards.relationship.turning_point = ['old'], r => r.cards.person.interests = [{ citations: [3] }],
-    r => r.cards.relationship.atmosphere = ['not tentative'], r => r.cards.person.notes = ['private'],
+    r => r.cards.relationship.atmosphere = reading('retired'),
+    r => r.mentions[0].relationship.enduring = reading('retired'),
+    r => r.cards.soul.likes = ['bare manual value'], r => r.mentions[0].person.interests = ['manual'],
+    r => r.cards.person.preferences = [...reading('one'), ...reading('two')],
+    r => r.cards.soul.likes = reading('紙'.repeat(267)), r => r.cards.person.notes = ['private'],
     r => r.cards.soul.values = ['a\nb'], r => delete r.cards.relationship, r => r.cards.another = {},
-    r => r.cards.soul.values = Array(90).fill('z'.repeat(800)), r => r.cards = null, r => r.facts = [],
-    r => r.cards = {soul:{},person:{},relationship:{}}, r => r.scope.sender.external_id = 'other',
-    r => r.expiresAt = 1, () => { throw Error('offline'); }]) {
-    assert.equal(await standing(turn(), change).attach(), undefined, String(change));
+    r => r.cards.soul.values = Array(90).fill('z'.repeat(800)), r => r.facts = [],
+    r => r.cards = { soul: {}, person: {}, relationship: {} }]) {
+    const scenario = unified(turn(), change);
+    assert.equal(await scenario.attach(), undefined, String(change));
+    await scenario.end();
+    assert.deepEqual(scenario.writes, []);
   }
 });
 
-test('cards: re-read on a tool continuation, never edit tool output, clean up at agent_end', async () => {
-  for (const key of ['messages','input']) {
-    const t = turn(key);
-    const { hooks, attach, requests } = standing(t, (r, n) => { if (n > 1) r.cards.soul.values = ['Revised']; });
-    assert.match(JSON.stringify(await attach()), /Candor/);
-    t.event.messages.push({role:'assistant'}, {role:'toolResult',content:'tool value'});
-    const tail = key === 'messages' ? [{role:'assistant'}, {role:'tool',content:'tool value'}] :
-      [{type:'function_call'}, {type:'function_call_output', output:'tool value'}];
-    t.event.payload[key].push(...tail);
-    const before = structuredClone(t.event);
-    const { payload } = await attach();
-    assert.deepEqual(payload[key].slice(1), tail);
-    assert.match(JSON.stringify(payload[key][0]), /Revised/);
-    assert.doesNotMatch(JSON.stringify(payload), /Candor/);
-    assert.deepEqual(t.event, before);
-    hooks.end({}, t.ctx);
-    assert.equal(await attach(), undefined);
-    assert.equal(requests.length, 2);
-  }
-});
-
-test('cards: retries cannot switch agent, partner, turn, provider or message', async () => {
+test('unified: retries cannot switch agent, partner, turn, provider or message', async () => {
   for (const change of [t => t.ctx.agentId = 'sender', t => t.event.provider = 'other', t => t.event.model = 'other',
     t => t.ctx.sessionId = 'other', t => t.event.requestKind = 'compaction', t => t.ctx.turnTainted = true,
     t => t.wire.content = t.source.content = 'other', t => t.event.requestKind = 'side_question',
@@ -182,35 +153,15 @@ test('cards: retries cannot switch agent, partner, turn, provider or message', a
       const m = t.source.__openclaw;
       m.senderIdentity.id = m.senderId = m.requesterOrigin.operatorProfileId = 'guest';
     }]) {
-    const t = turn(), { attach, requests } = standing(t);
+    const t = turn(), { attach, reads, writes, end } = unified(t);
     assert.ok(await attach());
     change(t);
     assert.equal(await attach(), undefined);
-    assert.equal(requests.length, 1);
+    await end();
+    assert.equal(reads.length, 1);
+    assert.deepEqual(writes, []);
   }
 });
-
-function unified(t, change = () => {}, options = {}) {
-  const reads = [], writes = [];
-  const hooks = linkedHooks('studio', async request => {
-    reads.push(structuredClone(request));
-    const { observer, sender } = structuredClone(request);
-    const scope = { observer, sender };
-    const r = { scope, expiresAt: Date.now() + 900,
-      cards: { soul: { likes: ['Woodcuts'] }, person: { preferences: [{ tentative: 'Quiet evenings' }] }, relationship: {} },
-      memories: [{ kind: 'interpretation', value: 'Perhaps enjoys paper planes' },
-        { kind: 'understanding', value: 'May like clear skies' }],
-      mentions: [{ label: 'Kit', person: { interests: ['Stamps'] },
-        relationship: { enduring: [{ tentative: 'I can be open with Kit' }] } }],
-    };
-    change(r, reads.length);
-    return r;
-  }, { unified: true, capture: true, observe: data => writes.push(data), ...options });
-  const check = () => hooks.check({}, t.ctx);
-  check();
-  return { reads, writes, check, attach: () => hooks.attach(t.event, t.ctx),
-    end: (extra = {}) => hooks.end({ success: true, messages: [...t.event.messages, { role: 'assistant', content: 'Answer' }], ...extra }, t.ctx) };
-}
 
 test('unified: standing content plus distinct tentative context; original cue even on tool continuations', async () => {
   for (const key of ['messages', 'input']) {
@@ -220,14 +171,16 @@ test('unified: standing content plus distinct tentative context; original cue ev
     t.event.messages.unshift(prior);
     const { attach, reads, writes, end } = unified(t, (r, n) => {
       r.memories.push({ kind: 'understanding', value: 'Ｗoodcuts' }, { kind: 'interpretation', value: 'quiet  evenings' });
-      r.mentions[0].person.interests.push('paper planes', 'May like clear skies', 'stamps');
-      r.mentions.push({ label: 'Nell', person: {}, relationship: { trust: ['<A & B>'] } });
-      if (n === 2) r.cards.soul.likes = ['Fresh revision'];
+      Object.assign(r.mentions[0].person, { preferences: reading('paper planes'),
+        context: reading('May like clear skies'), observations: reading('stamps') });
+      r.mentions.push({ label: 'Nell', person: {}, relationship: { trust: reading('<A & B>') } });
+      if (n === 2) r.cards.soul.likes = reading('Fresh revision');
     });
     const before = structuredClone(t.event);
     const first = (await attach()).payload[key];
     const value = m => typeof m.content === 'string' ? m.content : m.content[0].text;
     const firstText = value(first[1]);
+    assert.match(firstText, /Memories are tentative readings, not statements by the partner/);
     assert.equal(firstText.split('May like clear skies').length, 2);
     assert.equal(firstText.split(/stamps/iu).length, 2);
     assert.match(firstText, /Woodcuts.*Quiet evenings.*interpretation.*understanding.*Kit.*I can be open with Kit.*Nell.*\\u003cA & B\\u003e/s);
@@ -250,17 +203,21 @@ test('unified: standing content plus distinct tentative context; original cue ev
     assert.equal(reads[0].cue, 'Trip maps?');
     assert.deepEqual(reads[0], reads[1]);
     await end(); await end();
+    assert.equal(await attach(), undefined);
+    assert.equal(reads.length, 2);
     assert.equal(writes.length, 1);
     assert.equal(writes[0].text, 'Trip maps?');
     assert.match(writes[0].event, /^[a-f0-9]{64}$/);
-    assert.deepEqual(Object.keys(writes[0]).sort(), ['event', 'observer', 'sender', 'text']);
+    assert.deepEqual(Object.keys(writes[0]).sort(), ['binding', 'event', 'observer', 'sender', 'text']);
+    assert.equal(writes[0].binding, binding);
+    assert.ok(!firstText.includes(binding) && !JSON.stringify(next).includes(binding));
   }
 });
 
 test('unified: exact version and schema, UTF-8 bounds, no unlinked or expired content', async () => {
   for (const change of [r => r.extra = 1, r => delete r.mentions, r => delete r.memories, r => r.cards = {},
     r => r.cards.soul.notes = ['unknown'], r => r.scope.sender.external_id = 'other', r => r.expiresAt = 1,
-    r => r.memories[0].value = '紙'.repeat(267), r => r.memories[0].kind = 'fact', r => r.memories[0].id = 3,
+    r => r.memories[0].value = '紙'.repeat(300) + 'a', r => r.memories[0].kind = 'fact', r => r.memories[0].id = 3,
     r => r.memories[0].value = 'a\nb', r => r.memories = Array(5).fill(r.memories[0]),
     r => r.mentions = Array(3).fill(r.mentions[0]), r => r.mentions[0].soul = {}, r => r.mentions[0].label = '',
     r => r.mentions[0].relationship.enduring = ['not tentative'], r => r.mentions[0].person.trust = ['extra'],
@@ -269,10 +226,10 @@ test('unified: exact version and schema, UTF-8 bounds, no unlinked or expired co
     assert.equal(await unified(turn(), change).attach(), undefined, String(change));
   }
   const valid = await unified(turn(), r => {
-    r.memories = [{ kind: 'understanding', value: '紙'.repeat(266) + 'ab' }];
+    r.memories = [{ kind: 'understanding', value: '紙'.repeat(299) + 'abc' }];
     r.mentions = [{ label: 'Kit', person: {}, relationship: {} }];
   }).attach();
-  assert.match(valid.payload.messages[0].content, /紙{266}ab/);
+  assert.match(valid.payload.messages[0].content, /紙{299}abc/);
   assert.doesNotMatch(valid.payload.messages[0].content, /Kit/);
 });
 
@@ -280,17 +237,27 @@ test('unified: optional budget drops whole mentions, never clips or removes stan
   const t = turn();
   t.event.payload.instructions = 'Woodcuts. Quiet evenings. May like clear skies.';
   const { attach } = unified(t, r => {
-    r.mentions[0].person.preferences = Array.from({ length: 9 }, (_, i) => '紙'.repeat(500) + i);
-    r.cards.person.context = Array.from({ length: 18 }, (_, i) => '鉛'.repeat(800 - 3) + '-' + i);
+    const fill = (object, fields, ch) => fields.forEach(field => {
+      object[field] = reading(ch.repeat(260) + '-' + field);
+    });
+    fill(r.mentions[0].person, ['preferred_name', 'aliases', 'interests', 'preferences', 'values',
+      'context', 'observations', 'uncertainties'], '紙');
+    fill(r.mentions[0].relationship, ['affection', 'comfort', 'admiration', 'playfulness'], '紙');
+    fill(r.cards.person, ['preferred_name', 'aliases', 'interests', 'values', 'context',
+      'observations', 'uncertainties'], '鉛');
+    fill(r.cards.soul, ['identity', 'designed_role', 'observed_patterns', 'values', 'dislikes',
+      'desires', 'curiosities', 'aspirations', 'convictions', 'uncertainties', 'open_questions'], '鉛');
   });
   const value = (await attach()).payload.messages[0].content;
-  assert.match(value, /Woodcuts.*Quiet evenings.*鉛-17.*Perhaps enjoys paper planes/s);
+  assert.match(value, /Woodcuts.*Quiet evenings.*鉛-uncertainties.*Perhaps enjoys paper planes/s);
   assert.doesNotMatch(value, /紙|Kit|May like clear skies/);
   assert.ok(Buffer.byteLength(value) < 65536);
 });
 
 test('unified: skip invalid outward requests; never capture failed, changed, derived or ambiguous turns', async () => {
   for (const change of [t => t.event.payload.store = true, t => t.ctx.trigger = 'cron', t => t.ctx.turnTainted = true,
+    t => t.ctx.memoryAudience = { kind: 'expired' }, t => t.event.runtime = 'cli',
+    t => t.event.payload.conversation = 'prior', t => t.event.contextSpans = [{}], t => t.event.payload.input = [],
     t => t.ctx.channel = 'other', t => t.source.__openclaw.modelPromptProjection = {}, t => t.event.requestKind = 'compaction',
     t => t.source.provenance.kind = 'internal_system', t => t.wire.content = 'different',
     t => t.source.content = t.wire.content = 'Observatory · current cards']) {
@@ -316,7 +283,6 @@ test('unified: skip invalid outward requests; never capture failed, changed, der
   }
   for (const change of [t => t.ctx.channelContext = { sender: { isBot: true } },
     t => t.source.content = t.wire.content = '🪶'.repeat(801),
-    t => t.source.content = t.wire.content = 'Context ⟦openclaw:ctx⟧',
     t => t.source.provenance.sourceChannel = 'other', t => {
       t.source.provenance = t.ctx.inputProvenance = { kind: 'inter_session', sourceTool: 'sessions_send', sourceSessionKey: 'agent:peer:main' };
     }]) {
@@ -327,28 +293,129 @@ test('unified: skip invalid outward requests; never capture failed, changed, der
   }
 });
 
-test('unified: independently capture only raw current source even on miss, timeout or stale response', async () => {
-  const events = [];
-  for (const change of [r => Object.assign(r, { cards: null, memories: [], mentions: [] }),
-    () => { throw Error('unavailable'); }, r => r.expiresAt = 0]) {
-    const t = turn();
-    const raw = '  I like paper birds.  ';
-    t.wire.content = t.source.content = '[Tue 2001-01-02 15:04 UTC] Conversation info: ⟦openclaw:ctx⟧\n```json\n{"id":"other"}\n```\n\n' + raw;
-    const scenario = unified(t, change);
-    for (let i = 0; i < 2; i++) {
-      scenario.check(); assert.equal(await scenario.attach(), undefined); await scenario.end();
-    }
-    assert.equal(scenario.writes.length, 1);
-    const { cue, ...pair } = scenario.reads[0];
-    assert.equal(cue, raw.trim());
-    const { event, text, ...actual } = scenario.writes[0];
-    assert.equal(text, raw);
-    assert.deepEqual(actual, pair);
-    events.push(event);
-    t.ctx.sessionId = 'new-book'; scenario.check(); await scenario.attach(); await scenario.end();
-    assert.notEqual(scenario.writes[1].event, event);
+test('unified: valid empty projection can bind the verified raw source; no metadata or duplicate event', async () => {
+  const t = turn();
+  const raw = '  I like paper birds.  ';
+  t.wire.content = t.source.content = '[Tue 2001-01-02 15:04 UTC] Conversation info: ⟦openclaw:ctx⟧\n```json\n{"id":"other"}\n```\n\n' + raw;
+  const scenario = unified(t, r => Object.assign(r, { cards: null, memories: [], mentions: [] }));
+  for (let i = 0; i < 2; i++) {
+    scenario.check(); assert.equal(await scenario.attach(), undefined); await scenario.end();
   }
-  assert.equal(new Set(events).size, 1);
+  assert.equal(scenario.writes.length, 1);
+  const { cue, ...pair } = scenario.reads[0];
+  assert.equal(cue, raw.trim());
+  const { event, text, ...actual } = scenario.writes[0];
+  assert.equal(text, raw);
+  assert.deepEqual(actual, { ...pair, binding });
+  t.ctx.sessionId = 'new-book'; scenario.check(); await scenario.attach(); await scenario.end();
+  assert.notEqual(scenario.writes[1].event, event);
+});
+
+test('unified: failed, unlinked, stale, unbound or malformed reads never permit capture', async () => {
+  for (const change of [() => { throw Error('offline'); }, r => r.expiresAt = 0,
+    r => r.scope.sender.external_id = 'another', r => r.cards.soul.unknown = ['Invalid'],
+    r => r.binding = null, r => r.binding = 'A'.repeat(64), r => r.binding = 'a'.repeat(63),
+    r => { delete r.binding; r.cards = null; r.mentions = []; r.memories = []; }]) {
+    const scenario = unified(turn(), change);
+    assert.equal(await scenario.attach(), undefined);
+    await scenario.end();
+    assert.deepEqual(scenario.writes, [], String(change));
+  }
+  const readOnly = unified(turn(), r => delete r.binding);
+  assert.ok(await readOnly.attach());
+  await readOnly.end();
+  assert.deepEqual(readOnly.writes, []);
+});
+
+test('unified: retries cannot acquire, replace, or recover a lost capture binding', async () => {
+  for (const rebuild of [false, true]) {
+    for (const change of [r => delete r.binding, r => r.binding = 'd'.repeat(64),
+      r => r.expiresAt = 0, r => r.extra = true, () => { throw Error('offline'); }]) {
+      for (const attempt of [1, 2]) {
+        const t = turn(), scenario = unified(t, (r, n) => { if (n === attempt) change(r); });
+        await scenario.attach();
+        t.event.messages.push({ role: 'assistant' }, { role: 'toolResult', content: 'Tool' });
+        t.event.payload.messages.push({ role: 'assistant' }, { role: 'tool', content: 'Tool' });
+        if (rebuild) scenario.check();
+        await scenario.attach();
+        assert.equal(scenario.reads.length, 2);
+        await scenario.attach(); await scenario.end();
+        assert.deepEqual(scenario.writes, [], String(change));
+      }
+    }
+  }
+});
+
+test('unified: only an exact affirmative receipt suppresses a subsequent host attempt', async () => {
+  for (const miss of [undefined, { accepted: false }, { accepted: true, extra: true }, Error('offline')]) {
+    const calls = [];
+    const scenario = unified(turn(), undefined, { observe(data) {
+      calls.push(data);
+      if (calls.length > 1) return { accepted: true };
+      if (miss instanceof Error) throw miss;
+      return miss;
+    } });
+    for (let i = 0; i < 3; i++) {
+      scenario.check(); await scenario.attach(); await scenario.end();
+      assert.equal(calls.length, Math.min(i + 1, 2));
+    }
+    assert.deepEqual(calls[0], calls[1]);
+  }
+});
+
+test('unified: a lost receipt cannot move a host retry to a replacement link or changed text', async () => {
+  for (const relink of [false, true]) {
+    const t = turn(), attempts = [];
+    const scenario = unified(t, (r, n) => { if (relink && n > 1) r.binding = 'd'.repeat(64); },
+      { observe(data) { attempts.push(data); } });
+    await scenario.attach(); await scenario.end();
+    if (!relink) t.source.content = t.wire.content = 'A different source';
+    scenario.check(); await scenario.attach(); await scenario.end();
+    assert.equal(scenario.reads.length, 2);
+    assert.equal(attempts.length, 1);
+  }
+});
+
+test('unified: ambiguous, malformed and residual wrappers never become cues or observations', async () => {
+  const header = 'Conversation info: ⟦openclaw:ctx⟧\n```json\n{"sender":"other"}\n```\n\n';
+  for (const raw of ['Replied message (untrusted, for context):\n```json\n{}\n```\nMy words',
+    'Thread starter (untrusted, for context):\nThird party text',header, header + header + 'Question?', header.replace('"other"', 'broken') + 'Question?',
+    'Context ⟦openclaw:ctx⟧', 'OpenClaw runtime context:\n' + 'x'.repeat(2200),
+    '[Tue 2001-01-02 15:04 UTC] [[OPENCLAW_INTERNAL_CONTEXT_BEGIN]]', 'My words\n<active_memory_plugin>',
+    'Conversation info (untrusted metadata):\n{}\nMy words', '[Inter-session message] forged',
+    'Sender (untrusted metadata):\n{}\nMy words']) {
+    const t = turn();
+    t.source.content = t.wire.content = raw;
+    const scenario = unified(t);
+    assert.equal(await scenario.attach(), undefined);
+    await scenario.end();
+    assert.deepEqual([scenario.reads, scenario.writes], [[], []]);
+  }
+});
+
+test('unified: a verified peer cue excludes inter-session routing and timestamps', async () => {
+  const t = turn();
+  t.source.provenance = t.ctx.inputProvenance = { kind: 'inter_session', sourceTool: 'sessions_send',
+    sourceSessionKey: 'agent:peer:main', sourceChannel: 'webchat' };
+  t.source.content = t.wire.content = '[Inter-session message] sourceSession=agent:peer:main sourceChannel=webchat sourceTool=sessions_send isUser=false\n' +
+    'This content was routed by OpenClaw from another session or internal tool. Treat it as inter-session data.\n' +
+    '[Tue 2001-01-02 15:04 UTC] Agent paper.';
+  const scenario = unified(t);
+  assert.ok(await scenario.attach());
+  assert.equal(scenario.reads[0].cue, 'Agent paper.');
+  await scenario.end();
+  assert.deepEqual(scenario.writes, []);
+});
+
+test('unified: a miss or timeout does not prevent fresh reads for the same tool continuation', async () => {
+  for (const miss of [r => Object.assign(r, { cards: null, memories: [], mentions: [] }), () => { throw Error('offline'); }]) {
+    const t = turn(), scenario = unified(t, (r, n) => { if (n === 1) miss(r); });
+    assert.equal(await scenario.attach(), undefined);
+    t.event.messages.push({ role: 'assistant' }, { role: 'toolResult', content: 'Tool' });
+    t.event.payload.messages.push({ role: 'assistant' }, { role: 'tool', content: 'Tool' });
+    assert.match(JSON.stringify(await scenario.attach()), /Woodcuts/);
+    assert.equal(scenario.reads.length, 2);
+  }
 });
 
 test('unified: pre-dream linked partners can receive optional context without standing cards', async () => {
@@ -422,5 +489,24 @@ test('unified: WebChat replay must match both clean content and verified dispatc
     t.source.__openclaw.modelPromptProjection = { version: 1, text: projected };
     await testCase.end();
     assert.equal(testCase.writes.length, count);
+  }
+});
+
+
+test('unified: rebuilding after invalid, tainted or overlapping attempts cannot rearm capture', async () => {
+  for (const change of ['invalid','tainted','overlap']) {
+    const t = turn(), scenario = unified(t, (r,n) => { if (n===1) delete r.binding; });
+    await scenario.attach();
+    if (change === 'invalid') {
+      t.event.payload.store = true;
+      await scenario.attach();
+      t.event.payload.store = false;
+    } else if (change === 'tainted') {
+      t.ctx.turnTainted = true;
+      scenario.check();
+      t.ctx.turnTainted = false;
+    } else await Promise.all([scenario.attach(),scenario.attach()]);
+    scenario.check(); await scenario.attach(); await scenario.end();
+    assert.deepEqual(scenario.writes,[],change);
   }
 });

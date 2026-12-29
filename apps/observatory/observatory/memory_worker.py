@@ -7,7 +7,7 @@ import subprocess
 import threading
 from pathlib import Path
 
-from . import card_models, learning, llama, memory_models, memory_store, semantic, shadow, spaces
+from . import learning, llama, memory_inference, memory_models, memory_store, semantic, spaces
 from .policy import _unique
 from .storage import Store
 
@@ -40,6 +40,7 @@ def main():
     p.add_argument('--similarity',type=float,default=.56)
     args = p.parse_args()
     root = Store(Path(os.environ['OBSERVATORY_CONFIG']), Path(os.environ['OBSERVATORY_DATA']))
+    spaces.require_current(root)
     store = spaces.lookup(root, args.space)
     store.status()
     if args.action in ('withdraw','retry') and not args.event:
@@ -58,15 +59,7 @@ def main():
                 print(json.dumps({table:[dict(r) for r in db.execute('SELECT * FROM '+table)]},ensure_ascii=False))
         return
     if args.action == 'retry':
-        # Only operational errors, never override a substantive review decision.
-        with store.connection() as db:
-            db.execute('BEGIN IMMEDIATE')
-            n = db.execute("""UPDATE experiences SET state='pending',attempts=0,reason=NULL
-                WHERE event=? AND state='review' AND reason IS NOT NULL""",(args.event,)).rowcount
-            n += db.execute("""UPDATE synthesis_jobs SET state='pending',attempts=0,reason=NULL
-                WHERE memory IN (SELECT id FROM memories WHERE event=? AND state='current')
-                AND state='review' AND reason IS NOT NULL""",(args.event,)).rowcount
-            print('Requeued:',n)
+        print('Requeued:', memory_store.retry(store, args.event))
         return
     model = semantic.configured()
     if model is None:
@@ -77,11 +70,11 @@ def main():
     if not args.interpreter or not args.profile:
         p.error('Explicit interpreter and scorer profile required')
     provider,name = args.interpreter.split('/',1)
-    role = card_models.Role(provider=provider,model=name)
+    role = memory_inference.Interpreter(provider=provider,model=name)
     settings = json.loads(args.profile.read_text(), object_pairs_hook=_unique)
     if 'prompt' not in settings:
         p.error('Supply a matching joint prompt')
-    profile = llama.Profile(**(settings | dict(output=shadow.JOINT)))
+    profile = llama.Profile(**(settings | dict(output=memory_inference.JOINT)))
     brain = memory_models.Models(role,profile,generate=gateway if args.gateway else None)
     worker = learning.Worker(store,brain,model,similarity=args.similarity,dream_interval=args.dream_seconds)
     if args.action == 'run':

@@ -37,7 +37,7 @@ class AccountRoutes(unittest.TestCase):
 
     def new(self, agent, subject):
         sid = self.post(self.base, dict(agent=agent))["id"]
-        url = f"{self.base}/{sid}/cards"
+        url = f"{self.base}/{sid}"
         self.post(url + "/identities", dict(subject=subject, label="Kit", aliases=["Finch"], previous=0))
         return url
 
@@ -62,9 +62,9 @@ class AccountRoutes(unittest.TestCase):
         self.start()
         self.assertEqual(self.resolve(other, second), expected)
         self.assertEqual(len(self.request(self.a + "/links")), 4)
-        self.assertNotIn("acct:One", str(self.request(self.a)))
+        self.assertNotIn("acct:One", str(self.request(self.a + "/notebook")))
         self.assertNotIn("acct:One", str(self.request(self.base)))
-        self.assertEqual(len(self.request(self.a)["cards"]), 3)
+        self.assertEqual(len(self.request(self.a + "/notebook")["people"]), 2)
 
     def test_observer_local_contact_and_agent_to_agent(self):
         self.link(self.a, "kit", self.kit)
@@ -135,7 +135,7 @@ class AccountRoutes(unittest.TestCase):
         self.link(self.a, subject, self.kit)
         self.post(self.a + "/links/remove", remove, 409)
         self.assertEqual(self.resolve(self.kit)["subject"], subject)
-        self.assertEqual(len(self.request(self.a)["cards"]), 5)
+        self.assertEqual(len(self.request(self.a + "/notebook")["people"]), 3)
 
 
 class Migration(unittest.TestCase):
@@ -166,6 +166,7 @@ class Migration(unittest.TestCase):
                 store = spaces.lookup(root, sid)
                 with store.connection() as db:
                     spaces.identify(db, spaces.Identity(subject="kit", label="Kit", aliases=["Finch"], previous=0))
+                    db.execute("INSERT INTO library VALUES(1,'rook','kit','person')")
                     cards = list(map(tuple, db.execute("SELECT * FROM library ORDER BY id")))
             root.start()
             spaces.recover(root)
@@ -174,5 +175,5 @@ class Migration(unittest.TestCase):
             pair = identities.Conversation(observer=account("rook", "agent"), sender=account("kit"))
             self.assertIsNone(identities.resolve(root, pair))
             with store.connection() as db:
-                self.assertEqual(cards, list(map(tuple, db.execute("SELECT * FROM library ORDER BY id"))))
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 16)
+                self.assertEqual(cards, list(map(tuple, db.execute("SELECT * FROM archive_library ORDER BY id"))))
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 18)

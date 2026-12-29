@@ -85,11 +85,18 @@ test("Discord: refuse swapped speakers or a changed message during lookup", asyn
 });
 
 test('unified Discord capture needs a proven external human; native message ID survives run retries', async () => {
-  const { linkedHooks } = await import('../linked.js');
+  const { unifiedHooks } = await import('../linked.js');
   for (const type of ['direct', 'channel']) {
     const writes = [];
-    const hooks = linkedHooks('studio', () => undefined, { unified: true, capture: true, discord: 'direct-and-guild', observe: data => writes.push(data) });
-    const t = turn(type);
+    const reads = [];
+    const hooks = unifiedHooks('studio', ({ observer, sender, cue }) => {
+      reads.push(cue);
+      return { scope: { observer, sender }, expiresAt: Date.now() + 900,
+        cards: null, memories: [], mentions: [], binding: 'd'.repeat(64) };
+    }, { capture: true, discord: 'direct-and-guild',
+      observe(data) { writes.push(data); return { accepted: true }; } });
+    const t = turn(type), body = t.user.content;
+    t.user.content = 'Conversation info: ⟦openclaw:ctx⟧\n```json\n{"group_space":"elsewhere"}\n```\n\n' + body;
     Object.assign(t.event, { runtime: 'embedded', payload: { messages: [{ role: 'user', content: t.user.content }] } });
     async function submit() {
       hooks.check({}, t.ctx); await hooks.attach(t.event, t.ctx);
@@ -104,7 +111,8 @@ test('unified Discord capture needs a proven external human; native message ID s
     t.ctx.runId = 'retried'; await submit();
     assert.equal(writes.length, 1);
     assert.deepEqual(writes[0].sender, pair(kit).sender);
-    assert.equal(writes[0].text, t.user.content);
+    assert.equal(writes[0].text, body);
+    assert.ok(reads.every(cue => cue === body));
     t.meta.transport.messageId = '666666666666666666'; await submit();
     assert.equal(writes.length, 2);
     assert.notEqual(writes[0].event, writes[1].event);

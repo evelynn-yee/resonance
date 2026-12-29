@@ -1,5 +1,4 @@
 """Single-process durable queue. SQLite transactions never span scorer calls."""
-from contextlib import nullcontext
 import hashlib
 import json
 import logging
@@ -60,11 +59,7 @@ class Processor:
             db.execute("UPDATE jobs SET state='queued' WHERE state='running'")
 
     def submit(self, item: Candidate, *, verified: Verified | None = None,
-               sample: Sample | llama.Evidence | None = None, _reference=False, revision=None, retry_of=None,
-               transaction=None, scored=False, provenance=None):
-        # Commit an already scored observation and its card update atomically.
-        if scored and (not isinstance(sample, Sample) or verified or item.duplicate_of):
-            raise Reject(422, "Expected one scored observation")
+               sample: Sample | llama.Evidence | None = None, _reference=False, revision=None, retry_of=None):
         live = isinstance(sample, llama.Evidence)
         if live != bool(revision) or (live and (verified or item.duplicate_of)):
             raise Reject(422, "Wrong scorer for submission")
@@ -88,11 +83,8 @@ class Processor:
         key = (item.scope, item.event_id, item.candidate_id)
         payload = sample.model_dump_json() if sample else ""
         fingerprint = hashlib.sha256((item.model_dump_json() + str(verified) + payload).encode()).hexdigest()
-        if provenance:
-            fingerprint = hashlib.sha256((fingerprint + json.dumps(provenance)).encode()).hexdigest()
-        with (self.store.connection() if transaction is None else nullcontext(transaction)) as db:
-            if transaction is None:
-                db.execute("BEGIN IMMEDIATE")
+        with self.store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             old = db.execute("SELECT id,fingerprint FROM jobs WHERE scope=? AND event_id=? "
                              "AND candidate_id=?", key).fetchone()
             if old:
@@ -137,9 +129,6 @@ class Processor:
             if item.duplicate_of:
                 db.execute("UPDATE jobs SET state='done',decision='LINK',rule='retelling',"
                            "case_number=NULL,finished=? WHERE id=?", (now(), job))
-            elif scored:
-                decision = route(sample.mock_response, verified_f=0, prior=sample.prior is not None)
-                self._finish(db, job, sample, decision)
             elif verified:
                 action = "PIN" if verified is Verified.PIN else "KEEP"
                 if verified is Verified.CORRECT:

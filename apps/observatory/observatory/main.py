@@ -3,7 +3,7 @@ import base64
 import secrets
 import logging
 from . import operator_api as ops
-from . import card_api, spaces
+from . import notebook, space_api, spaces
 import os
 import sqlite3
 from contextlib import asynccontextmanager
@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
 from . import VERSION
-from .processor import Processor, Reject, now
+from .processor import Processor, Reject
 from .policy import Submission
 from .storage import FIXTURE, Settings, Store
 
@@ -52,8 +52,6 @@ def create_app(config: Path | None = None, data: Path | None = None):
             raise RuntimeError("Cannot initialize mounts. Check /config and /data paths and UID/GID.") from None
         if len(password)<16 or (ingest and (len(ingest)<24 or ingest==password)):
             raise RuntimeError('Set OBSERVATORY_PASSWORD (16+ characters); optional distinct OBSERVATORY_INGEST needs 24+.')
-        with store.connection() as db:
-            db.execute("UPDATE readings SET state='failed',error='interrupted',finished=? WHERE state='running'", (now(),))
         processor.start()
         try:
             yield
@@ -72,9 +70,7 @@ def create_app(config: Path | None = None, data: Path | None = None):
             is_owner=secrets.compare_digest(provided,auth)
             is_client=(ingest and path=='/api/v1/intake' and request.method=='POST'
                        and secrets.compare_digest(provided,('Bearer '+ingest).encode()))
-            # The context handler validates its own pair-specific bearer, never owner/ingest auth.
-            reader = path == '/api/v1/context' and request.method == 'POST'
-            if not (is_owner or is_client or reader):
+            if not (is_owner or is_client):
                 return JSONResponse({'detail':'Owner login required'},401,
                                     headers={'WWW-Authenticate':'Basic realm="Observatory"'})
         response=await call_next(request)
@@ -83,7 +79,8 @@ def create_app(config: Path | None = None, data: Path | None = None):
         return response
 
     ops.install(app,processor,local_action)
-    card_api.install(app,processor,local_action)
+    space_api.install(app,store,local_action)
+    notebook.install(app,store,local_action)
 
     @app.exception_handler(Reject)
     async def rejected(request, exc):

@@ -1,417 +1,110 @@
-# Observatory 0.5.1 · Unraid handoff
+# Observatory · Unraid handoff
 
-> Memory-first development path: [setup, scheduled consolidation and synthetic example](../../docs/memory-first.md). Off by default; do not enable on a production profile.
+**Unreleased source, schema 18.** Published **0.5.1** is the synthetic scoring
+pilot, not this notebook build. Version strings and the local Compose image tag
+have not been bumped. Record the exact build; do not use a registry override
+or a floating image for this upgrade. For the published pilot, follow the
+README bundled with its release instead.
 
-What deserves to be remembered? Run observations through a scoring and review queue.
+Observatory runs one FastAPI web service with SQLite WAL and two bind mounts.
+It does not train models or send data to Distillery. Choose a workflow:
 
-[Resonance](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/README.md) · [Architecture](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/docs/architecture.md) · [Contracts](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/contracts/README.md)
+- **Dashboard** (`/`): run 18 preset cases offline or configure a llama.cpp
+  scoring profile and review Inbox jobs. This sandbox does not feed the notebook.
+- **Memory notebook** (`/notebook`): manage observer spaces, contacts and
+  linked accounts, queue original reports and inspect the resulting memories.
+  Processing needs a separate worker. Compose starts neither that worker nor
+  an OpenClaw reader or writer. Collection is off by default.
 
-A single-container memory processing lab. FastAPI, SQLite WAL, a
-durable queue and optional llama.cpp inference and OpenAI card requests. Nothing connects to OpenClaw,
-reads conversations, trains a model or enables unattended private retention.
-Development builds accept personal observations for local experiments. Keep
-them outside the checkout, use only authorized endpoints and check any saved
-scorer prompts that still describe all inputs as invented. No private rubric, pins, credentials or model weights are in the image.
-The shipped prompt is a generic demo, not the protected scoring policy.
+Use invented examples for trials. Keep authorized personal data outside the
+checkout. A scope label is **not** a network control: Inbox sends evidence to
+its active scorer and the notebook worker sends text to its configured models.
+Check saved prompts and destinations first. The included prompt is a generic
+demo; no private scoring policy, credentials or model weights are included.
 
-The personal data options described here require the development source,
-not the published 0.5.1 image. A data label is not a network setting:
-Inbox sends to the active scoring endpoint. Adding a memory directly in
-an agent space stores the report locally without calling a model.
+## Upgrade to schema 18
 
-## Coming from Asterkeep
+**Breaking change.** Fresh databases have no manual card tables or archives.
+On upgrade the owner service migrates the root and each registered space. It
+preserves existing notebook evidence, revisions, controls, dream history,
+identities and account links. It clears retired reader grants and preserves
+historical manual data and settings in read-only `archive_*` tables. Nothing
+is imported from these tables into the notebook, even before its first dream.
+The archives still contain sensitive data. There is no online editor or reader
+for them.
 
-Observatory continues the Asterkeep 0.5.0 pilot. The Compose service,
-image and Python module are now `observatory`. The file **asterkeep.db** stays
-unchanged. Keep both original absolute mount paths for a migration, including
-when following the backup example below; its sample paths are for new installs.
-Use fresh, separate mounts and another port to run a comparison instead.
+1. Record the exact old build, Compose project, mount paths, instance name,
+   diagnostic ID, active profile, known job and space IDs. Check destinations
+   and drain or pause sandbox work before shutdown; pending jobs can resume.
+2. Disable the connector. Stop **all readers and writers**, including private
+   sockets, workers, scheduled jobs and the owner service. Make and verify a
+   [paired cold backup](#cold-backup-and-restore) with the matching old build
+   **before** first startup. Rehearse on isolated copies, never production data.
+3. Use a clean source directory and the previous project name, UID/GID, port
+   and absolute mount paths for the intended pair. Never share mounts between
+   builds. Configure the owner password as for a fresh install. Keep old and
+   new environments separate, including worker credentials.
+4. [Start](#start) only the owner service. Check the markers and all spaces,
+   then stop it and verify the migrated pair with the new build. If migration
+   or verification fails, keep everything stopped. Do not mix migrated and
+   unmigrated spaces. Review links, capture and recall permissions, pending
+   work and model destinations before reconnecting matching components.
 
-Compose accepts legacy `ASTERKEEP_PASSWORD` and `ASTERKEEP_INGEST` when their
-new variables are unset. Prefer `OBSERVATORY_*` (also for direct Python runs,
-including CONFIG and DATA). Old clients may still send `X-Asterkeep: 1`.
-Use `user` for the human origin on new submissions; old stored labels are not rewritten.
-Stop the old service and take a cold backup before testing on copies.
+**Rollback:** stop everything again. Restore **both** pre-upgrade mounts from
+one verified backup into empty locations with the matching **old build** and
+environment. Verify those copies before starting. Keep the migrated data
+separate. Never downgrade in place or restore just one mount. Later writes
+are not present in the backup.
 
-## Upgrade from 0.1.0 or 0.2.0
+<a id="person-card-experiment"></a>
+<a id="card-library--unreleased-development-version"></a>
 
-1. In the old project, record the instance name and a diagnostic ID if available.
-   Stop it with `docker compose stop`. Back up both complete bind mounts, the
-   previous source, and .env before changing anything. See Cold backup below.
-2. Extract into a clean folder. Preserve the existing Compose project name
-   (use `docker compose -p OLD_NAME` if needed). Copy your previous .env with
-   the same **absolute** CONFIG_PATH and DATA_PATH, UID/GID and port settings.
-   Do not run two instances against the same mounts.
-3. **New requirement:** add OBSERVATORY_PASSWORD to .env. Use a unique random
-   ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
-   The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
-   Never post the file or the full rendered Compose config.
-4. Follow Start below. This development branch migrates schemas 1–15 to 16 on first boot. Existing
-   settings, diagnostic IDs and jobs should survive. Check these before use.
-   Running old code on the migrated database is not a rollback.
+### Historical card experiments
 
-For rollback: stop this release, restore the matching pre-upgrade mounts into
-separate empty folders and point the old source and environment at those copies.
-Keep the newer data intact. The old release cannot see changes made after backup.
+The offline Person Card prototype and subsequent library tested how to
+separate reports from an observer's assumptions. Both are retired. A name
+change in today's directory updates metadata, not evidence. Only screened
+notebook records can support a current card.
 
-## Card library · unreleased development version
+### Coming from Asterkeep
 
-**Local experiment.** Starting this code migrates the database to schema 16.
-Use empty directories or stopped test copies, never operational mounts. To try it
-from this directory after development setup, in a fresh shell:
+Keep the filename `asterkeep.db`. The service, image and module are now
+`observatory`. Compose accepts `ASTERKEEP_PASSWORD` and `ASTERKEEP_INGEST`
+when the new variables are unset. Prefer `OBSERVATORY_PASSWORD` and
+`OBSERVATORY_INGEST`; use `user` for the human origin on new submissions.
 
-    t=$(mktemp -d)
-    export OBSERVATORY_CONFIG="$t/config" OBSERVATORY_DATA="$t/data"
-    export OBSERVATORY_PASSWORD=$(openssl rand -hex 18)
-    printf 'Temporary owner password: %s\n' "$OBSERVATORY_PASSWORD"
-    .venv/bin/python -m uvicorn observatory.main:app --host 127.0.0.1 --port 18765 --no-access-log
+## Memory notebook
 
-Open http://127.0.0.1:18765/cards as **owner** on the same machine. Use Ctrl-C
-to stop. The test data remains in the temporary directory until removed.
+Choose **+ New space** for a stable observer ID. In **Contacts & linked
+accounts**, add local contacts, then link the observer's agent account and
+partners' exact accounts. Display names and aliases do not authenticate anyone.
+Use **+ New report** for original wording only. Person means the contact's
+report; Soul and Relationship require the observer's own report. Confirm
+permission for storage and all configured processors. Inspect receipts,
+queue outcomes, interpretations, understandings, cited cards and dream runs.
+Correct or withdraw the source rather than editing a derived card.
 
-1. **Try example** creates a new synthetic agent, three cards and three retained
-   example records, without inference. On Soul choose **Run example rules** for
-   the mapmaking statement. On Person use "Call me Kit." On Relationship use
-   "You are my mentor." Other combinations skip. **Review or revise** compares
-   the source and current value. Approve or dismiss. Try editing an entry.
-2. **New card** opens or creates a perspective by exact, case-sensitive IDs.
-   Each observer gets one Soul. Person and Relationship require another ID,
-   human or agent. To see the reverse direction, create it separately. Never
-   identify people by display name. Use **+ Add field** for the first fact
-   and **+ Add fact** for another independent claim in that field.
-3. Assign only authorized, direct KEEP records with origin self
-   (Soul) or user (another speaker). The owner attests the speaker, not the
-   model. Person and Relationship share assignments within one direction.
-   Withdrawal hides dependent readings and edits, including history, without
-   erasing stored data. Corrections require a new assignment. Independent
-   manual entries remain; review them separately. Clearing retains history.
-4. **Optional**: with explicit permission to send the selected evidence, activate
-   a JSON Schema llama.cpp profile in Profiles. Check the destination before
-   **Ask directly**. Each confirmed request sends one observation plus fixed
-   card-type instructions and schema, not IDs, card history or scoring prompt.
-   The profile supplies endpoint, model and generation limits. Requests are
-   synchronous, serialized with scoring; busy, paused or changed profiles
-   can require a manual retry. Activity refreshes every four seconds while
-   visible. Failures and abstentions never modify the card. No auto-retries.
-5. Inspect **Change history** and **Interpretation history**. Owner entries
-   are labeled even when accepting an unchanged suggestion. There is no
-   live agent connection, automatic identity matching, multi-source synthesis,
-   model training or write to agent instructions. This small test library
-   loads the full owner view, not a paginated production data set.
+Under **Collection, recall & dreaming**, pausing stops intake and processing,
+clears capture and cancels a pending dream, but leaves reads separate. Hiding
+recall also disables capture. Resuming or showing recall does not re-enable
+capture. These controls do not start services or recall requests already sent.
+The dashboard pause is independent.
 
-## Interpretation vectors (schema 15)
-
-Migration adds an empty per-database index, not a data export or backfill.
-See [interpretation recall](../../docs/openclaw-connector.md#local-semantic-expansion)
-for explicit per-space indexing, privacy, model revision and reader settings.
-
-## Rejected echoes (schema 14)
-
-Choose **Agent spaces → a space → Rejected echoes** to inspect newly submitted
-derived material that was refused as evidence. Search by claim, person, field or
-origin. Claims without exact matches come first, then the most repeated ones.
-Compare the wording with up to five original reports or open the card. The
-number of reports in a field does not mean they support this claim. A paraphrase
-may also be reasonable without an exact match. There is no confidence score.
-
-The log retains the last 250 authorized derived submissions in each space,
-including their text. Rejections are diagnostics, not observations. Clearing
-this log does not change cards. Nothing is backfilled. No live listener captures
-edits to host profiles or model turns; only the scored endpoint feeds this log.
-Storage vetoes, unauthorized input, low-scoring PASS events and ordinary review
-dismissals do not enter it. Refresh the panel with **Reload**.
-
-## Evidence and blind review (schema 13)
-
-Submit only direct reports in **Add memory**. Record whether a choice was
-spontaneous, suggested or followed a reminder, if known. The label does not
-change its importance. A card entry, edited wording and subsequent readings
-of the same event share the same original. Distinct IDs alone cannot prove
-independence; the trusted caller must not relabel a retelling as a fresh report.
-Existing reports keep their original IDs; no speculative historical merges.
-
-In a space, open **Reconsider** on an approved understanding. Review the
-reports before **Blind second opinion**. Changed evidence, pending direct reports,
-disputes and a 30-day check are surfaced in the reflection queue on refresh.
-Use the manual option before broader or consequential use. No timer or automatic
-provider call. The interpreter sees original active reports for this dimension
-or time window, including pending or disputed evidence labelled as such. It
-never sees the old interpretation in pass one. The second request compares
-readings; it cannot change a card. Read both and check the sources before
-keeping or retiring the earlier interpretation. A previous approval cannot
-be revived after a correction or withdrawal via this panel. Resolved snapshots
-are not re-run. Missing cited reports hide the review. Over 12 events or 5,500
-UTF-8 input bytes, the review stops instead of silently dropping counterexamples.
-A disagreement is held out of reply context, not erased. A fresh reading can
-still be wrong. Use normal synthesis to propose a replacement.
-
-### Agent spaces
-
-Use **Agent spaces** on the dashboard or open `/spaces` in the same test
-instance. The original `/cards` library and dashboard Inbox remain separate
-owner tools. An upgrade never infers ownership or copies existing observations.
-An Observatory agent is configured here, not discovered from another system.
-
-1. **New space** → invent an agent ID like `rook`. It gets one Soul Card,
-   its own database and independent Card model settings. The service owner
-   administers all spaces; issued readers cannot browse them. Provider
-   destinations, credentials and the model lock are service-wide.
-2. **Add person** → choose a stable ID like `kit` and a display name. This
-   creates both Person and Relationship cards. Edit identity to rename or
-   add search aliases. The same label can describe different IDs. Neither
-   labels nor aliases transfer access or link observations.
-3. **Add memory** on a card. Choose Invented example or Personal observation. Use the date the experience happened, not
-   today's date for a late arrival. On Soul, enter the agent's self-report;
-   on Person, what the person told the agent; on Relationship, the agent's
-   own experience with that person. **Save report** adds routine reports
-   directly. Tick **Review before adding to card** to hold a report. When
-   held, use **Review or revise** and **Approve value**. Boundaries, uncertain
-   fields and competing preferences wait for review. No model calls on save.
-   Every entry needs an assigned source. A reviewed
-   correction stays linked to the original. Withdrawal removes card use,
-   not the stored observation or independent copies.
-4. Try these four invented Relationship reports exactly, one per entry:
-   - Trust, 60 days ago: *I felt safe admitting a mistake.*
-   - Comfort, 30 days ago: *I could disagree without fear.*
-   - Tension, yesterday: *I felt tense after our argument.*
-   - Affection, today: *I was relieved when we spoke again.*
-5. **Try offline synthesis** in each period. These are fixed examples,
-   not model predictions. Check the linked evidence. Approve, dismiss,
-   replace or retire a hypothesis. Withdraw the newest report: the recent
-   interpretation disappears while the longer bond stays visible.
-
-**External identities** (schema 12). Use invented IDs in a test space:
-
-1. Select the Soul Card → **External identities**. Link the responding agent,
-   e.g. harness `paper`, instance `stage`, type Agent, account `bot-17`.
-2. On a Person or Relationship Card, open the same control. Link a human or
-   agent sender, e.g. `paper` / `stage` / Human / `contact-52`. To recognize
-   the same contact elsewhere, link another account from another harness or
-   installation to that same local identity. Use the actual stable account ID for a local link, never a credential.
-3. Repeat the contact link in a second observer’s space only if intended.
-   The same sender can have different local IDs and different reviewed cards.
-   Links do not follow names, aliases or labels. Use **Unlink** to correct a
-   mistake, then explicitly link the account to its intended identity.
-
-This is owner-managed routing, not a login or a read grant. It doesn't create,
-merge, update or delete memories. Existing installations start with no links.
-The registry lives in the owner database; restore both mounts together and
-review links after restoring an old backup, which can bring old links back.
-See the [resolver contract](../../contracts/README.md#external-identity-mapping).
-
-**Current atmosphere** uses the last 14 UTC calendar days including today.
-**Enduring bond** uses older, still-valid reports on at least two distinct
-days. This is a pilot cutoff, not a psychological claim. The experience
-date never changes on edit. Optional fact validity dates determine whether
-a report still applies, not which period it belongs to.
-
-Each period selects up to eight distinct approved, non-tentative reports,
-preferring different dimensions then recency. A disputed report blocks
-its period. Duplicate wordings and repeated use of one source cannot count
-twice. Each dimension still has its own timeline and optional interpretation.
-The two periods synthesize reports directly, never those interpretations.
-For non-example synthesis, **Suggest understanding** requires configured
-models and confirmation. In addition to the usual field input, the Tier 2
-interpreter gets dimension and experience date for each selected report.
-It can abstain. Review remains mandatory. No score or reciprocal feeling
-is assumed. A change can invalidate a review; no automatic re-generation.
-
-**Developmental history** combines current reports from both periods. The
-eight slots prioritize the endpoints, then marked moments, then gaps in
-time. Review the dated list. Changes need two independent days, including
-the first and last selected days. Try *I kept my sketches private.* then
-*I invited them to see a rough draft.* on separate days on a new card.
-
-**Possible turning point** is a separate review of the latest marked report.
-In its editor, mark *I felt profoundly relieved when they defended my work.*
-and try offline synthesis. One moment can matter without proving a pattern.
-A mark is a reviewer's choice, not a model finding. A dispute in either
-period blocks both cross-period views. Older marks remain in the timeline.
-An interpretation can be mistaken even with valid citations. Compare its
-reader-visible sentence to the dates and reports: check for both inflation
-and understatement, missing qualifications, and mistaken reciprocity.
-
-**Soul development** uses the same dated selection and marking rules on
-self-reports only. Use Convictions for beliefs, Developing interests,
-Intellectual influences, Open questions and Aspirations for their distinct
-purposes. An influence can be independent; a challenge need not persuade.
-Try *I counted only totals.* followed by *I started checking rates as well.*
-on different days in a fresh Soul card. Run the offline example in
-Developmental history. Then try marking *I felt startled when a rate reversed
-my ranking.* and use Possible turning point. An approved Soul interpretation
-stays in the owner view. It never goes to the relationship reader.
-
-**Compare perspectives** shows up to three newest current, non-tentative
-reports per card, excluding fields with open disputes. Select a person by ID
-to navigate the three accounts in this space. This is not an assertion that
-reports are related. Similar ideas, matching dates, gratitude or affection
-do not establish who changed whom. There is no copying between cards.
-
-**Reflection queue** updates on refresh. Jump to reports, drafts, eligible
-personal fields (including Soul) and relationship views. Steps are optional;
-choose each call and review separately. A dismissed or retired draft stops
-being suggested for that snapshot; a skipped call leaves no record. Changed
-evidence can prompt a new review. Neither summaries nor generated replies
-become observations. Preview, then **Record next experience** opens a blank
-form for another report. Do not paste a model inference back as
-evidence. This is an owner-driven cycle, not background ingestion.
-
-**Private reply context** previews what a reader can see for this exact
-pair. An optional focus adds one relationship dimension. A reader can select
-any dimension of that relationship, not just the preview selection. **Issue
-reader** replaces any existing token. Treat it like a password: shown once,
-expires in one hour or at service restart; revoke it here sooner if needed.
-Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-16-development).
-The offline [study protocol](tests/influence.md) exercises hypothetical
-transfer with fixed notes. The synthetic host rehearsal in
-`observatory/rehearsal.py` tests explicit channel, conversation, sender, agent,
-audience, provider, focus, purpose and consent checks on mock metadata. It
-re-reads the existing capability, keeping only the focused interpretation,
-boundary and focus reports. This is not authentication. A caller can construct
-mock envelopes; do not expose them. Cadence plans use an external clock and
-usage count, default to zero calls and schedule nothing. The stopped-copy
-check requires an independent per-space withdrawal ledger, not one restored
-from backup. It flags withdrawn grants, not outdated corrections or erased
-bytes. No real ledger, downstream invalidation or backup purge is implemented.
-No live chat integration exists. The service cannot verify that a token holder
-really is in a private conversation or that invented observations are true.
-
-**Backup:** stop the service and copy both full mounts together, including
-both `spaces/` subtrees. The matching verifier checks registered databases
-and their agent markers and linked subjects. Do not mix different backups, serve a child as the
-owner database, or point any experiment at real state. A missing or mismatched
-registered database blocks startup rather than silently creating a replacement.
-Restore the entire matching backup, not individual files.
-
-### Dated facts and consolidation
-
-Try adding *Collects maps* and *Draws coastlines* to Interests. Give the
-first an end date in the past: it moves under **Past** without erasing it
-or changing the second fact. Add a future start date for a plan, or check
-**Disputed** to withhold an unresolved claim from the current summary.
-
-- The reviewer sets optional **Valid from** and **Valid through** dates
-  (inclusive calendar days, compared to UTC). Blank is unbounded. The
-  recorded date is when the fact was entered, not when it became true.
-  Unknown starts stay unknown, including on upgraded cards. The old
-  single-value history stays history, not a list of simultaneous facts.
-- **Edit** corrects one fact, preserving its source and recorded date.
-  To record a genuine change over time, end one fact and add the next.
-  **Clear** removes a fact from the timeline, not its revision history.
-  Approving a proposal adds a separate fact; it never closes another one.
-- Exact repeats share a heading within their time/status group. Each
-  supporting entry retains its own dates and provenance. Repetition is
-  not a confidence score. Different active preferred names are held for
-  review, not settled by whichever was recorded last. Mark other
-  disagreements manually. Keep contextual exceptions in the wording.
-- The short preview is rebuilt on read from approved current wording,
-  not generated by another model. It shows up to three distinct claims,
-  counts omissions and never clips a condition mid-claim. Tentative
-  proposals remain labeled. Past, upcoming and disputed entries stay
-  separate. Withdrawal removes dependent facts from the next view and
-  preview, but cannot retract independent entries or erase storage.
-
-### Understanding · a hypothesis, not another fact
-
-Try it offline: create a Soul card, add **A lighthouse keeper** to Identity,
-then **+ Add fact** → **Chart maker** in that same field. Select **Try
-offline synthesis**. This exact pair has a scripted navigation example.
-Follow the links to check both facts. Approve or dismiss the draft. End
-either fact in the past and the interpretation disappears on refresh.
-Upgrading adds empty storage, not interpretations.
-
-For other examples, configure Card models below. **Suggest understanding**
-asks the Tier 2 interpreter directly, once, after confirmation. It receives
-only the type, field and numbered current wording shown, plus fixed instructions
-and schema. No automatic calls, router, dates, other fields, raw evidence, IDs,
-previous interpretations or history. Wording itself can contain identifying
-details: check the destination before sending. Both configured providers must be available.
-
-- Requires 2–8 distinct, non-tentative current groups in one field, at least
-  two sources and no active dispute. Manual entries count separately; these
-  checks cannot establish independence or recognize every paraphrase.
-- The interpreter can abstain. It must cite at least two different groups
-  with separate support. Check the meaning and exceptions yourself: valid
-  references do not prove the conclusion.
-- Approval replaces the prior understanding, never the facts or their
-  preview. Dismissing a new draft keeps the approved interpretation. Retire
-  it to stop displaying it. Neither draft nor approval feeds new synthesis. Current approved readings can
-  reach reply requests in the opt-in [connector](../../docs/openclaw-connector.md).
-- Revisions, changes to visible support or crossing a validity boundary in
-  this field hide stale results, including drafts. Request a new review if
-  needed. Hiding is not erasure: old rows and backups can retain text.
-
-### Two-tier card review
-
-Open **Card library → Card models**. Set each provider and model ID independently.
-Saving the pair does not activate a scoring profile, validate a model against a
-server or send data. **Clear roles** disables live routing. The separate direct
-llama.cpp and offline controls still work. Try **Run example rules** for an
-offline walkthrough: the exact demo name takes the short path; Soul and
-Relationship go to the scripted interpreter. These are fixtures, not predictions.
-
-- **llama.cpp**: set the trusted server's exact origin in `LLAMA_ORIGIN` (no
-  path or trailing slash). This also pins the dashboard's llama.cpp requests.
-  Set `LLAMA_KEY` if needed; outside Compose set `LLAMA_KEY_ORIGIN` too.
-  Choose a served ID that supports JSON Schema. Limit: 384 generated tokens.
-- **OpenAI**: disabled by default. Only after authorizing external processing
-  and cost, set `OBSERVATORY_ENABLE_OPENAI=yes` and `OBSERVATORY_OPENAI_API_KEY`
-  in the protected Compose environment (direct Python: `ENABLE_OPENAI=yes`
-  and `OPENAI_API_KEY`). Use an API model ID with strict structured output
-  support on the Responses API, not a gateway alias. Fixed HTTPS origin,
-  store=false, 2048 output tokens including reasoning. This is not a guarantee
-  of zero retention. No spending ledger or budget enforcement in this pilot.
-- Apply changed environment settings by recreating the test container. Keys
-  are not card settings. Never paste secrets into model IDs.
-
-**Route evidence** asks for confirmation covering both destinations. Each
-call has a 60-second client timeout. The router sees the selected
-observation even if it flags it as sensitive. Use only data permitted at
-**both** destinations. No background ingestion, automatic retries or provider
-fallback. The router can:
-
-1. Propose an exact quote for a routine Person name, preference or interest.
-   A substring check cannot prove speaker, meaning or scope. Review all three.
-2. Skip unsupported observations.
-3. Escalate once. Only the original observation and fixed card instructions
-   and schema go to the interpreter; no first-pass claims or card history.
-4. Flag for human review without a proposed value or second call. Inspect
-   the source, withdraw if needed, or dismiss the flag. A flag is not consent.
-
-The activity list records the route and requested model labels. Failures never
-become writes. Withdrawal stops future use, not already transmitted requests.
-See the [remaining work](../../ROADMAP.md#card-memory-before-live-use).
-
-## Person card experiment
-
-From `apps/observatory` with the development environment installed:
-
-    .venv/bin/python -m observatory.card_demo
-
-This scripted example creates temporary settings and a temporary database,
-prints three views of the same relationship and removes the temporary files.
-It doesn't use configured mounts, a model or a network. In contrast, **starting
-the application** on this branch upgrades its database to schema 16. Use clean
-test directories or a stopped copy, not an operational installation.
-
-The trusted fixture binds a retained observation to one observer and one
-speaker. No earlier records are assigned automatically. The card references
-source IDs and is recomputed on read. Corrections invalidate the old source;
-the replacement needs its own assignment. Withdrawing card use leaves the
-original record intact. An explicit claim is a report, not verified truth.
-
-The interpreter recognizes only the invented phrases in the demo. Two distinct
-request events suggest a feedback pattern; conflicting role statements remain
-disputed until resolved. There is no account matching, authenticated multi-user
-access, general language understanding, agent recall, or training export.
-The Python functions are internal test code, not access controls.
+For an isolated development setup, see the [worker and connector guide](../../docs/memory-first.md)
+and [owner API](../../contracts/README.md#external-identity-mapping) in the
+matching Resonance checkout. Only plugin mode `unified` with an explicit
+`OBSERVATORY_RECALL=unified` on the reader is supported. Old modes fail closed.
+Do not enable it on a production profile.
 
 ## Fresh install
 
 Use Docker Compose v2+ with build access to Python's image and PyPI. No host
-Python or GPU needed. Keep the extracted source outside the two mounts. Copy
+Python or GPU needed for the web service. Keep the extracted source outside the two mounts. Copy
 dotfiles too. In apps/observatory or the standalone directory run `cp -n .env.example .env`.
-Set OBSERVATORY_PASSWORD as above. Match PUID and PGID to your directories
+Set `OBSERVATORY_PASSWORD` to a unique random ASCII password of 16+ characters
+(e.g. generate locally with `openssl rand -hex 24`). Log in as `owner`. Restrict
+access with `chmod 600 .env`. Never post it or a rendered Compose config.
+Match PUID and PGID to your directories
 (check `id nobody`; 99:100 is an example). Pick the actual local Unraid pool,
 not /mnt/user, SMB or NFS, and keep live appdata out of mover activity. Only
 for NEW paths, adjust and run as administrator:
@@ -422,7 +115,7 @@ The example binds 127.0.0.1:8765 on Unraid. Use a secure tunnel, or set BIND_IP
 to your Unraid LAN address on a trusted private network. HTTP Basic auth is NOT
 encryption: prefer TLS or a tunnel, never expose this service to the internet.
 Only the two health endpoints are anonymous. Docker administrators can see
-environment secrets. Use one worker per database.
+environment secrets. Run one web process and at most one notebook worker per space.
 
 ## Start
 
@@ -452,7 +145,7 @@ to this origin. Do not put credentials in URLs or profiles. No proxy inheritance
 redirects, cloud fallback or model installation. With no origin lock, the owner
 can choose a destination in Profiles. Verify it before every live experiment.
 
-### Operator workflow
+### Scoring sandbox workflow
 
 1. **Overview:** Rename instance and Run check. Note the check ID. Check 18 cases
    runs preset scores locally; expect 18/18, including 11 retained records,
@@ -498,8 +191,10 @@ can choose a destination in Profiles. Verify it before every live experiment.
 
 ### API and testing
 
-Owner-authenticated /openapi.json describes the routes. Use X-Observatory: 1
-on POST/PUT. Optionally set OBSERVATORY_INGEST to a distinct random 24+ character
+Owner-authenticated `/openapi.json` describes the routes. Send `X-Observatory: 1`
+on writes and on **every** directory and notebook API call, including GET.
+The header does not replace owner authentication. Optionally set
+`OBSERVATORY_INGEST` to a distinct random 24+ character
 token for POST /api/v1/intake only (Authorization: Bearer TOKEN). It cannot
 browse, edit or override. Grant it only to an intake client trusted to submit data to the configured scorer.
 With an active profile, this example prompts for the owner password:
@@ -521,32 +216,32 @@ synthetic cases only. It does not accept external policy bundles.
 
 ### Cold backup and restore
 
-Pause and drain live work if applicable (let pending jobs finish before pausing).
-Stop the service. Copy the **entire** config and data directories together,
-including SQLite WAL/SHM files if present, with ownership intact. Keep the
-matching .env and source snapshot securely with the backup. Do not copy a running
-database file by itself. Example for the default paths, using a new, private
-backup directory on a separate device:
+After draining or pausing work, stop the connector, every private reader,
+writer and worker, and the owner service. Disable automatic restarts. Copy
+**both complete mounts together**, including `spaces/`, WAL/SHM files and
+ownership. Secure the matching build, Compose files and environment with the
+backup. Example for default paths and a new private directory on a separate
+device (adjust both paths for existing installations):
 
     docker compose stop
     base=/mnt/cache/appdata/observatory
     dest=/mnt/backup/observatory-$(date +%Y%m%d-%H%M%S)
     mkdir -m 0700 "$dest" && cp -a "$base/config" "$base/data" .env "$dest/"
-    docker compose start
 
-Check the copy succeeded and save the source snapshot separately. To restore,
-keep the original stopped, copy the backed-up directories to fresh paths,
-restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, original spaces for 10, reflection for 11, identity links for 12, blind review for 13, rejected echoes for 14, legacy interpretation vectors for 15, this branch for 16):
+Check every copy succeeded. Keep the backup intact. Restore both directories
+to fresh paths for verification. In an isolated Compose project with the
+**matching build** and credentials, point `CONFIG_PATH` and `DATA_PATH` at
+those copies. Confirm the paths and exact image before running:
 
-    docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify
-    docker compose up -d
 
-Verification checks settings, SQLite integrity and foreign keys, draft and
-referenced profiles. Only start if verification passed. A restored queue may
-resume pending work; check destinations before starting. Compare instance name,
-check ID, active revision and a known job. Run a new diagnostic.
+The verifier does not migrate. Use the pre-upgrade verifier for old backups,
+not this branch's verifier. Schema 18 checks the registry and spaces, SQLite
+integrity, foreign keys, memory indexes and referenced profiles. Stop on any
+error. Before starting a restored service, check destinations, permissions and
+links (a backup can restore revoked access). Check the instance name, diagnostic
+ID, active revision and a known job, then run a new diagnostic. Keep optional
+processes disconnected until you have tested a synthetic correction and withdrawal.
 
 ### Unraid acceptance checklist (still requires Docker host)
 
@@ -568,19 +263,3 @@ conservative UTF-8 estimate plus response allowance, not exact tokenization;
 reduce input or verify server capacity before increasing it. No auto-truncation.
 
 [Licensing](LICENSING.md) · Software: AGPL-3.0-only · Documentation: CC BY-SA 4.0
-
-
-### Optional paired conversation study
-
-The fixed [fictional scenarios](tests/relationships.json) use prewritten
-summaries, not private data or a live reader. From this app's directory
-with its environment active, a configured OpenClaw Gateway and explicit
-permission for the destination and any costs, run:
-
-    PYTHONPATH=. python tests/relationship_study.py --agent AGENT --route PROVIDER/MODEL --output ../../exports/dialogue.jsonl --send-synthetic
-
-Create the ignored exports directory first. Choose an unused output path.
-This makes 32 calls, two turns per case with and without context. Choose a
-configured local provider/model to test locally later. Never assume a local
-endpoint cannot forward requests. A provider/model mismatch stops the run.
-Score both turns together against the fixture key, with labels hidden.

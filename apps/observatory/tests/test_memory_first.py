@@ -49,12 +49,11 @@ class Storage(Setup):
         with patch.object(storage, 'MIGRATIONS', storage.MIGRATIONS[:15]):
             old = self.space('owl')
             with old.connection() as db:
-                key = db.execute("SELECT id FROM library WHERE kind='person'").fetchone()[0]
-            spaces.remember(old, key, spaces.Memory(scope='synthetic', text='paper birds',
-                            field='interests', experienced='2024-03-09'))
+                from test_spaces import manual_history
+                manual_history(db, 'owl', 'fern')
         old.start()
         with old.connection() as db:
-            self.assertEqual(db.execute('SELECT value FROM changes').fetchone()[0], 'paper birds')
+            self.assertEqual(db.execute('SELECT value FROM archive_changes').fetchone()[0], 'paper birds')
             self.assertFalse(db.execute('SELECT * FROM memories').fetchall())
             self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
 
@@ -161,18 +160,22 @@ class Learning(Setup):
 
 class Ingress(Setup):
     def test_separate_socket(self):
-        from observatory import identities, learning, private_reader
+        from observatory import identities, learning, linked, private_reader
         from fastapi.testclient import TestClient
         sid = spaces.registry(self.root)[0]['id']
         sender = dict(harness='openclaw',instance='test',kind='human',external_id='reader')
         observer = dict(sender,kind='agent',external_id='pilot')
         for local,account in [('kite',observer),('fern',sender)]:
             identities.link(self.root,sid,identities.Link(subject=local,account=account))
+        with self.store.connection() as db:
+            db.execute('UPDATE notebook SET capture=1')
+        reader = linked.LinkedReader(self.root, 'test', 'a'*64, unified=True)
+        binding = reader.project(dict(observer=observer, sender=sender, cue='paper birds'))['binding']
         grant = learning.Capture(self.root,'test','b'*64,[sid],'synthetic')
         path = '/local/v1/observe'
         with TestClient(private_reader.private_reader(grant,path,16384)) as app:
             def submit(key='b', **changes):
-                q = dict(observer=observer,sender=sender,text='I collect paper birds.',event='a'*64)
+                q = dict(observer=observer,sender=sender,binding=binding,text='I collect paper birds.',event='a'*64)
                 return app.post(path,json=q|changes,headers={'Authorization':'Bearer '+key*64})
             self.assertEqual(submit('a').status_code,403)
             self.assertEqual(submit(sender=dict(sender,external_id='someone')).status_code,403)
@@ -195,7 +198,7 @@ class Recall(Setup):
         self.observer = dict(self.sender,kind='agent',external_id='pilot')
         for local,account in [('kite',self.observer),('fern',self.sender)]:
             identities.link(self.root,sid,identities.Link(subject=local,account=account))
-        self.worker = learning.Worker(self.store,Script(),self.model)
+        self.worker = learning.Worker(self.store,DreamScript(),self.model)
         self.reader = linked.LinkedReader(self.root,'test','a'*64,self.model, unified=True)
         self.put('a','clay')
         self.put('b','pottery')
@@ -218,19 +221,44 @@ class Recall(Setup):
         self.assertEqual(len(self.read()['memories']),1)
 
     def test_mentions_and_timeout(self):
+        from observatory import dreaming
         with self.store.connection() as db:
             for subject, label in [('lark','Paper Kite'),('moon','Paper')]:
                 spaces.identify(db,spaces.Identity(subject=subject,label=label,previous=0,aliases=['Star']))
-            keys = dict(db.execute("SELECT subject,id FROM library WHERE kind='person'"))
-        for name, value in [('lark','violet'),('moon','indigo'),('fern','amber')]:
-            spaces.remember(self.store,keys[name],spaces.Memory(scope='synthetic',field='interests',text=value,experienced='2020-01-01'))
+        self.put('lark','violet',subject='lark')
+        self.put('moon','indigo stars',subject='moon')
+        while self.worker.step():
+            pass
+        dreaming.consolidate(self.worker)
         with patch.object(self.model,'query',side_effect=TimeoutError):
             response = self.read('clay',mentionCue='Do you know Paper Kite?')
-            self.assertEqual(response['cards']['person'],{'interests':['amber']})
+            self.assertIn('Possibly', response['cards']['person']['preferences'][0]['tentative'])
             self.assertEqual([x['label'] for x in response['mentions']],['Paper Kite'])
+            self.assertIn('violet', json.dumps(response['mentions']))
+            self.assertNotIn('indigo', json.dumps(response))
             self.assertEqual(len(response['memories']),1)
             self.assertFalse(self.read('Star')['mentions'])
             self.assertFalse(self.read('ceramics')['memories'])
+        # A unique vector hit must not resolve an ambiguous alias or redirect
+        # an explicit question about the speaker or observer to someone else.
+        self.assertEqual([m['label'] for m in self.read('Who likes stars?')['mentions']], ['Paper'])
+        for cue in ('Who is Star? Stars?', 'Who is Finch? Stars?', 'Who is Kite? Stars?'):
+            self.assertFalse(self.read(cue)['mentions'], cue)
+        self.assertFalse(self.read('Who likes stars?', mentionCue='Ask Star')['mentions'])
+        self.assertFalse(self.read('Who is Star?', mentionCue='Ask Paper Kite')['mentions'])
+        current = self.read('Who is Paper?', mentionCue='Ask Paper Kite')
+        self.assertEqual([m['label'] for m in current['mentions']], ['Paper'])
+        self.assertFalse(self.read('Who likes violet?')['mentions'])  # tied with the speaker
+
+    def test_labeled_memory_includes_full_utf8_body(self):
+        text = '🌙' * 200
+        self.put('max', text, perspective='relationship', origin='self')
+        with patch.object(self.worker.models, 'interpret', return_value=text):
+            while self.worker.step():
+                pass
+        value = 'Your side of this relationship: ' + text
+        self.assertIn(dict(kind='interpretation',value=value), self.read()['memories'])
+        self.assertLessEqual(len(value.encode()), 900)
 
 
 class DreamScript(Script):
@@ -335,8 +363,11 @@ class Lifecycle(Setup):
             for account, who in [(observer,agent),(sender,'fern')]:
                 identities.link(self.root,sid,identities.Link(subject=who,account=account))
             grant = learning.Capture(self.root,'demo','d'*64,[sid],'synthetic')
+            with store.connection() as db:
+                db.execute('UPDATE notebook SET capture=1')
             for char,text in [('a','tried clay'),('b','tried coding')]:
-                self.assertTrue(grant.project(dict(observer=observer,sender=sender,event=char*64,
+                binding = reader.project(pair[agent])['binding']
+                self.assertTrue(grant.project(dict(observer=observer,sender=sender,event=char*64,binding=binding,
                                                    text=marker+' '+text))['accepted'])
             worker = learning.Worker(store,DreamScript(),self.model)
             while worker.step():

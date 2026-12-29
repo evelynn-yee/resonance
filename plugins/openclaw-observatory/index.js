@@ -4,11 +4,11 @@ import { rehearsal } from "./fixture.js";
 import { activeHooks } from "./active.js";
 import { identityHooks } from "./identity.js";
 import { profileHook } from "./authority.js";
-import { linkedHooks } from "./linked.js";
-import { captureSocket, linkedSocket, activeSocket, identitySocket, socketReader } from "./transport.js";
+import { unifiedHooks } from "./linked.js";
+import { captureSocket, unifiedSocket, activeSocket, identitySocket, socketReader } from "./transport.js";
 import { makeHooks } from "./reader.js";
 
-const schema = buildJsonPluginConfigSchema(manifest.configSchema, { cacheKey: "observatory:pilot9" });
+const schema = buildJsonPluginConfigSchema(manifest.configSchema, { cacheKey: "observatory:pilot10" });
 
 export default definePluginEntry({
   id: manifest.id,
@@ -21,15 +21,14 @@ export default definePluginEntry({
     const { mode, instance, discord } = config.data;
     const unified = mode === "unified";
     if (config.data.capture === true && !unified) return;
-    const linked = mode === "linked" || mode === "cards" || unified;
-    const mapped = mode === "synthetic-identity" || linked;
+    const mapped = mode === "synthetic-identity" || unified;
     if (mapped !== (instance !== undefined) || (discord !== undefined && !mapped)) return;
     // A missing recall socket must not bring previously filtered claims back.
-    if (linked && config.data.reviewedProfile) {
+    if (unified && config.data.reviewedProfile) {
       api.registerHook("agent:bootstrap", profileHook(config.data.reviewedProfile), {
         name: "observatory-reviewed-profile", description: "Project exact operator-reviewed workspace directives" });
     }
-    const prefix = linked ? "OBSERVATORY_LINK" : "OBSERVATORY_REHEARSAL";
+    const prefix = unified ? "OBSERVATORY_LINK" : "OBSERVATORY_REHEARSAL";
     const path = process.env[prefix + "_SOCKET"], token = process.env[prefix + "_TOKEN"];
     if (!path || !token) return;
     let observe;
@@ -39,15 +38,17 @@ export default definePluginEntry({
         try { observe = captureSocket(socket, secret); } catch { /* Invalid writer settings disable only capture. */ }
       }
     }
-    const hooks = linked
-      ? linkedHooks(instance, linkedSocket(path, token, mode), {
-          discord, cards: mode === "cards", unified, capture: config.data.capture, observe })
-      : mode === "synthetic-identity"
-      ? identityHooks(instance, identitySocket(path, token), match =>
-          api.logger?.debug?.(match ? "Observatory identity linked" : "Observatory identity unlinked"), { discord })
-      : mode === "synthetic-active"
-      ? activeHooks(activeSocket(path, token))
-      : makeHooks(rehearsal, socketReader(path, token));
+    let hooks;
+    if (unified) {
+      hooks = unifiedHooks(instance, unifiedSocket(path, token), { discord, capture: config.data.capture, observe });
+    } else if (mode === "synthetic-identity") {
+      hooks = identityHooks(instance, identitySocket(path, token), match =>
+        api.logger?.debug?.(match ? "Observatory identity linked" : "Observatory identity unlinked"), { discord });
+    } else if (mode === "synthetic-active") {
+      hooks = activeHooks(activeSocket(path, token));
+    } else if (mode === "synthetic") {
+      hooks = makeHooks(rehearsal, socketReader(path, token));
+    } else return;
     api.on("before_prompt_build", hooks.check, { timeoutMs: 500 });
     api.on("before_model_request", hooks.attach, { timeoutMs: 500 });
     if (hooks.end) api.on("agent_end", hooks.end);

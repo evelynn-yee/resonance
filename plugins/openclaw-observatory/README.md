@@ -2,89 +2,82 @@
 
 > Memory-first development path: [setup, scheduled consolidation and synthetic example](../../docs/memory-first.md). Off by default; do not enable on a production profile.
 
-Disabled by default. In an isolated local installation, link the OpenClaw agent
-and partner accounts once in the space editor. Use the same instance name for
-Discord and WebChat. The private reader shares the existing Observatory mounts;
-it does not start a queue or initialize a database. Semantic recall may use an
-embedding provider. Place sockets in directories accessible only to the trusted
-processes.
+### Unified notebook recall (opt-in)
 
-1. Set `OBSERVATORY_CONFIG`, `OBSERVATORY_DATA`, `OBSERVATORY_INSTANCE` on the
-   reader and share `OBSERVATORY_LINK_SOCKET` (absolute path) and a fresh
-   `OBSERVATORY_LINK_TOKEN` (32 random bytes in lowercase hex) with the adapter.
-   Never reuse the owner password. From `apps/observatory`, with its environment:
-   `python -m uvicorn observatory.linked:factory --factory --uds "$OBSERVATORY_LINK_SOCKET" --no-access-log`.
-2. Use plugin config `{"mode":"linked","instance":"studio","discord":"direct-and-guild"}`
-   with the matching instance. Omit `discord` for WebChat and peer agents only;
-   `direct` accepts DMs without guilds. This is one trusted local instance, not
-   an isolation boundary for multiple owners. Stop the reader or rotate the
-   token to disable installation access. Unlink specific accounts in the UI.
-3. The current text cue goes to the socket. Selected facts enter the configured
-   model request and may influence visible answers. Check the destination and
-   participants. The adapter never saves a transcript or modifies stored messages;
-   the host, provider and model output can still retain information. Text-only
-   embedded requests are supported, not CLI or native app-server dispatch.
-   Run `TEST_LINKED=1 OPENCLAW_ROOT=... scripts/test-openclaw` from the repository
-   root for an offline exercise. No live server or credentials required for tests.
+`unified` is the only mode for reading an Observatory notebook. The plugin
+rejects the retired `linked` and `cards` settings. It does not migrate manual
+cards or fall back to the old library. **Leave it off if you cannot send
+message text to the reader.** Review linked accounts, embedding and model
+destinations, and channel audiences before switching.
 
-### Current cards instead of topic search
+1. In an isolated local installation, link the OpenClaw agent and partner
+   accounts in the space editor. Use the same instance name for Discord and
+   WebChat. This is one trusted installation, not a multi-owner boundary.
+2. Set `OBSERVATORY_CONFIG`, `OBSERVATORY_DATA`, `OBSERVATORY_INSTANCE` and
+   `OBSERVATORY_RECALL=unified` on the reader. Share `OBSERVATORY_LINK_SOCKET`
+   (absolute path in a private directory) and a fresh `OBSERVATORY_LINK_TOKEN`
+   (32 random bytes in lowercase hex) with the adapter. Never reuse the owner
+   password. The reader uses the existing Observatory mounts; it does not
+   start a queue or initialize a database. From `apps/observatory` with its
+   environment, run:
 
-Use the same private reader, socket and identity links as above. The rehearsal
-sets `allowConversationAccess`, `allowPromptModification` and `allowModelRequest`
-to `true` under `plugins.entries.observatory.hooks`, not inside `config`.
-Explicitly set `OBSERVATORY_RECALL=cards` on the reader and use this
-plugin configuration for WebChat and linked agent messages:
+   ```sh
+   python -m uvicorn observatory.linked:factory --factory --uds "$OBSERVATORY_LINK_SOCKET" --no-access-log
+   ```
 
-```json
-{"mode":"cards","instance":"studio"}
-```
+3. Set `allowConversationAccess`, `allowPromptModification` and
+   `allowModelRequest` to `true` under `plugins.entries.observatory.hooks`.
+   Under `plugins.entries.observatory.config`, use the matching instance:
 
-No embedding endpoint needed. Use `discord: "direct"` for DMs only if the
-space is appropriate; `direct-and-guild` also exposes the full current card
-context to model requests for linked guild speakers. Do not opt in by default.
-Leave `reviewedProfile` unset to keep the normal workspace profile intact.
-This is request-only context, not a replacement for workspace instructions.
-See [content and limits](../../contracts/README.md#current-cards-development).
-Run `TEST_CARDS=1 OPENCLAW_ROOT=... scripts/test-openclaw` for the invented
-Discord SDK and disposable WebChat Gateway exercises. Set `TEST_LINKED=1`
-as well for the original cue-based controls.
+   ```json
+   {"mode":"unified","instance":"studio"}
+   ```
 
-### Unified context (opt-in, development)
+   This enables WebChat and verified peer messages. Discord is off by
+   default. Add `"discord":"direct"` for DMs only; `"direct-and-guild"`
+   also exposes context to model requests for linked guild speakers. Keep
+   guilds off for private data. Leave `reviewedProfile` unset for normal
+   workspace instructions. Stop the reader or rotate its token to revoke
+   installation access. Unlink individual accounts in the owner UI.
 
-Use the same hook permissions, linked accounts and private reader as `cards`.
-Select `OBSERVATORY_RECALL=unified` on the reader and configure the plugin:
+#### What crosses the socket
 
-```json
-{"mode":"unified","instance":"studio"}
-```
-
-This mode sends more text than `cards`. Each eligible embedded request,
-including a supported retry or tool continuation, makes one 300 ms
+Only text-based embedded requests are supported, not CLI or native app-server
+dispatch. Each eligible request, including a supported retry or tool
+continuation, makes one 300 ms
 `POST /local/v1/linked` with `{observer,sender,cue}`. `cue` is the current
-user's text, not a tool result or a previous injection. A recognized WebChat
-sender wrapper is removed; the last 2,000 UTF-16 units are used for lookup.
-Only unified may also send `mentionCue`: one immediately preceding user and
+user's text, not a tool result or a previous injection. The adapter strips a
+recognized WebChat or Discord timestamp and conversation header, or the
+routing prefix of a verified peer message. It skips ambiguous or residual
+host wrappers before taking the last 2,000 UTF-16 units for lookup. Header
+contents never establish identity or permission.
+The adapter may also send `mentionCue`: one immediately preceding user and
 assistant exchange, separated by a newline, at most 2,000 UTF-16 units total.
 The prior user must resolve to the same pair, and both plain-text messages
 must match the outgoing request. An incomplete, projected, mixed-media,
 ambiguous or overlong exchange is skipped. This extra cue is for mention
-matching only, not semantic search or capture. Choose `cards` instead if
-no message text should reach the reader.
+matching only, not semantic search or capture. The reader may send the
+current cue to a configured embedding provider. See the
+[wire contract](../../contracts/README.md#unified-observatory-development).
 
-The response must be exactly `{scope,expiresAt,cards,memories,mentions}`,
-within 65,536 UTF-8 bytes. Scope is the account pair alone. Standing cards use
-the same complete schema as `cards`, regardless of topic. A linked pair can
+The response is `{scope,expiresAt,cards,memories,mentions,binding?}` within
+65,536 UTF-8 bytes, including the optional binding. Scope is the account pair
+alone. Standing cards contain only current notebook readings for the
+observer, partner and relationship, not the legacy library. A linked pair can
 have no current cards yet (`null`) and still receive optional context; an
-unlinked pair gets `null` and two empty arrays. Up to four memories carry
-`kind` (`interpretation` or `understanding`) and `value` (800 UTF-8 bytes
-maximum). Up to two mentions carry `label`, `person` and `relationship`;
-the two card objects may be empty. Optional values already present on the
+unlinked pair gets `null` and two empty arrays, without a binding. Hiding
+recall gives the same empty response and skips the embedding call. Up to four
+memories carry `kind` (`interpretation` or `understanding`) and `value`
+(900 UTF-8 bytes maximum, including its perspective prefix). Up to two
+mentions carry `label`, `person` and `relationship`; the two card objects
+may be empty. Optional values already present on the
 cards, in this request or earlier in the optional data are suppressed by
 normalized text comparison, not semantic matching. The optional block uses
 at most 8 KiB of remaining space; it never clips standing cards or individual
 values. An invalid response, stale scope or timeout contributes nothing.
 Only the outgoing user-message copy changes, not tool results, the original
-prompt, standing policy or stored history. Replies can still echo context.
+prompt, standing policy or stored history. The host and provider can retain
+information, and replies can still echo context.
 
 #### Optional observation of successful user turns
 
@@ -93,21 +86,36 @@ retaining user text, add `"capture":true` to **unified** config. Supply
 `OBSERVATORY_CAPTURE_SOCKET` (a different absolute private socket path) and
 `OBSERVATORY_CAPTURE_TOKEN` (a different random 32-byte lowercase hex bearer).
 Missing, invalid or reused writer settings disable capture. Check the writer's
-own storage, permissions and destinations first. A reader miss, timeout or
-unlinked result is not a privacy filter: the writer must independently check
-both links and decide whether to accept the observation.
+own storage, permissions and destinations first. Enable capture separately
+in the observer's notebook and allowlist that space on the writer. Hiding
+recall or pausing the notebook stops capture. Resuming does not opt back in.
+
+Only an eligible linked human read on an unpaused, opted-in notebook returns
+`binding`: 64 lowercase hex digits identifying both link incarnations and the
+notebook control generation. This is private correlation data, not a bearer
+token. It never goes into the model request. A valid empty result **with** a
+binding can still lead to capture. A missing, invalid, expired or failed read
+cannot. The first dispatch and every retry must return the same binding;
+a later success cannot restore permission for that turn. The writer resolves
+both links again under the registry write lock and checks the generation in
+the enqueue transaction. Even unlinking and relinking the same account to the
+same subject invalidates an outstanding binding.
 
 A successful `agent_end` must match the validated embedded request, session,
 route, pair and latest user source. The adapter retains a short-lived binding
 and digests, not a copy of the message. It sends `POST /local/v1/observe`
-with exactly `{observer,sender,event,text}`: only the current user text after
-removing the recognized WebChat envelope, up to 800 Unicode characters (skip,
+with exactly `{observer,sender,event,text,binding}`: only the current user text
+after removing the recognized envelope, up to 800 Unicode characters (skip,
 never truncate). No prior exchange, assistant reply, tool data or injected
 background. `event` is a 64-digit lowercase SHA-256 digest scoped to the
 session and native message ID or run ID. No automatic retry or durable client
-queue. The last 256 event digests suppress local duplicates; the receiver
-must deduplicate across restarts. Its JSON response is `{"accepted":true}`
-or `{"accepted":false}`. Capture failures do not affect the reply.
+queue. Concurrent duplicates and the last 256 positively acknowledged events
+are suppressed locally; the receiver deduplicates across restarts. Only
+`{"accepted":true}` confirms queue receipt, not retention. A false, missing or
+malformed receipt permits a later host retry with the same text and binding.
+The adapter remembers only digests for up to 256 unconfirmed events. This
+in-process check cannot survive eviction or restart. Capture failures do not
+affect the reply.
 
 Require an `external_user` source, a verified WebChat profile or an explicitly
 human Discord sender. Discord is separately opt-in as above. Missing or unknown
@@ -118,13 +126,7 @@ Other projections are rejected. Account identity does **not** prove a human was 
 `agent_end` success does not prove delivery. Do not enable capture for shared
 or automated accounts. The adapter cannot detect all human-pasted echoes.
 
-### Topic search
-
-Optional [interpretation-only recall](../../docs/openclaw-connector.md#local-semantic-expansion)
-is a **reader** setting. It does not require a new OpenClaw permission. The original
-shadow observation experiment is a bounded client test, separate from unified capture.
-
-## Original offline controls
+## Offline controls (test only)
 
 Disabled by default. Do not install on a live Gateway. The `synthetic` mode
 only accepts one invented direct conversation and a fictitious embedded
@@ -158,7 +160,7 @@ This mode is separate from `synthetic-active`; no live memory release.
 
 ### Discord account lookup (offline only)
 
-Discord is **off by default**. In `synthetic-identity` only, set `discord` to
+Discord is **off by default**. For the `synthetic-identity` test, set `discord` to
 `direct` for individual DMs or `direct-and-guild` to include guild channels.
 For example, the [offline test](../../apps/observatory/tests/discord_rehearsal.py)
 uses `{"mode":"synthetic-identity","instance":"studio","discord":"direct-and-guild"}`
@@ -204,6 +206,12 @@ recorder. The test adapter is not packaged. It supplies synthetic channel and
 audience facts for the positive cases and accepts only scripted inputs to
 this recorder. No private Gateway data, paid API or live configuration needed.
 
+`TEST_UNIFIED=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
+adds the private notebook reader to both the invented Discord SDK and
+isolated WebChat Gateway exercises. No live credentials are needed. Unset
+`TEST_LINKED` and `TEST_CARDS`: the script rejects either retired flag,
+even when combined with `TEST_UNIFIED`.
+
 Run `TEST_AUTHORITY=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
 for the separate host-permission matrix. It creates eight disposable CLI
 homes, including a no-data native memory registration in test state only.
@@ -242,7 +250,7 @@ See docs/openclaw-connector.md in Resonance for results and remaining tests.
 Software: AGPL-3.0-only. Original documentation: CC BY-SA 4.0.
 
 Optional [reviewed workspace profile](../../docs/openclaw-connector.md#reviewed-workspace-profile-optional):
-`reviewedProfile` in linked mode projects only explicitly approved, still-present
+`reviewedProfile` in unified mode projects only explicitly approved, still-present
 one-line directives before bootstrap injection for one agent. Off by default.
 This changes the prompt for **all bootstrap runs** of that agent, independently
 of account linkage. It does not edit files or approve memories.

@@ -12,7 +12,8 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 from .schema import (PROCESSOR_SCHEMA, LIVE_SCHEMA, OPERATOR_SCHEMA, CARD_SCHEMA,
                      LIBRARY_SCHEMA, TIER_SCHEMA, TIMELINE_SCHEMA, UNDERSTANDING_SCHEMA, SPACE_SCHEMA, REFLECTION_SCHEMA,
-                     EXTERNAL_SCHEMA, EVIDENCE_SCHEMA, REJECTION_SCHEMA, INTERPRETATION_SCHEMA, MEMORY_SCHEMA)
+                     EXTERNAL_SCHEMA, EVIDENCE_SCHEMA, REJECTION_SCHEMA, INTERPRETATION_SCHEMA, MEMORY_SCHEMA, NOTEBOOK_SCHEMA,
+                     DIRECTORY_SCHEMA, RETIRE_MANUAL)
 
 
 class Settings(BaseModel):
@@ -32,8 +33,13 @@ MIGRATIONS = (
      "created_utc TEXT NOT NULL, fixture TEXT NOT NULL, output TEXT NOT NULL)",),
     PROCESSOR_SCHEMA, LIVE_SCHEMA, OPERATOR_SCHEMA, CARD_SCHEMA, LIBRARY_SCHEMA, TIER_SCHEMA,
     TIMELINE_SCHEMA, UNDERSTANDING_SCHEMA, SPACE_SCHEMA, REFLECTION_SCHEMA, EXTERNAL_SCHEMA, EVIDENCE_SCHEMA, REJECTION_SCHEMA,
-    INTERPRETATION_SCHEMA, MEMORY_SCHEMA,
+    INTERPRETATION_SCHEMA, MEMORY_SCHEMA, NOTEBOOK_SCHEMA, RETIRE_MANUAL,
 )
+
+# Pin this baseline to v18. Future migrations are still applied in order.
+BASELINE_VERSION = 18
+BASELINE = (*MIGRATIONS[0], *PROCESSOR_SCHEMA, *LIVE_SCHEMA, *OPERATOR_SCHEMA,
+            *DIRECTORY_SCHEMA, *EXTERNAL_SCHEMA, *MEMORY_SCHEMA, *NOTEBOOK_SCHEMA)
 
 
 class Store:
@@ -61,9 +67,16 @@ class Store:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if not 0 <= version <= len(MIGRATIONS):
                 raise RuntimeError("Unsupported database version; check your image and backup")
+            if version == 0 and len(MIGRATIONS) >= BASELINE_VERSION:
+                for statement in BASELINE:
+                    db.execute(statement)
+                version = BASELINE_VERSION
+                db.execute(f"PRAGMA user_version={version}")
             for index, statements in enumerate(MIGRATIONS[version:], start=version + 1):
                 for statement in statements:
                     db.execute(statement)
+                if index == BASELINE_VERSION and db.execute('PRAGMA foreign_key_check').fetchone():
+                    raise RuntimeError('Broken foreign keys during archive migration')
                 db.execute(f"PRAGMA user_version={index}")
             db.commit()
         self.status()

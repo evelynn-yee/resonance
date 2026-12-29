@@ -39,7 +39,9 @@ test.after(async () => {
 
 function register(pluginConfig) {
   const hooks = [];
-  plugin.register({ pluginConfig, on(hookName, handler, opts) {
+  plugin.register({ pluginConfig, registerHook(hookName, handler) {
+    hooks.push({ pluginId: plugin.id, hookName, handler });
+  }, on(hookName, handler, opts) {
     hooks.push({ pluginId: plugin.id, hookName, handler, ...opts });
   } });
   return hooks;
@@ -53,6 +55,30 @@ test("off by default; only a preflight and request hook; no capture", () => {
   assert.deepEqual(register({ mode: "synthetic-identity", instance: "studio" }).map(h => h.hookName),
     ["before_prompt_build", "before_model_request"]);
   assert.deepEqual(register({ mode: "synthetic" }).map(h => h.hookName), ["before_prompt_build", "before_model_request"]);
+});
+
+test("retired modes fail schema validation and register no hooks, even with reader credentials", t => {
+  process.env.OBSERVATORY_LINK_SOCKET = socket;
+  process.env.OBSERVATORY_LINK_TOKEN = "a".repeat(64);
+  t.after(() => {
+    delete process.env.OBSERVATORY_LINK_SOCKET;
+    delete process.env.OBSERVATORY_LINK_TOKEN;
+  });
+  const reviewedProfile = { agentId: "rook", directives: ["Use plain paper."] };
+  for (const mode of ["linked", "cards"]) {
+    for (const extra of [{}, { capture: true }, { reviewedProfile }]) {
+      const config = { mode, instance: "studio", ...extra };
+      assert.equal(plugin.configSchema.safeParse(config).success, false, mode);
+      assert.deepEqual(register(config), []);
+    }
+  }
+  const config = { mode: "unified", instance: "studio" };
+  assert.equal(plugin.configSchema.safeParse(config).success, true);
+  assert.deepEqual(register({ mode: "unified" }), []);
+  delete process.env.OBSERVATORY_LINK_TOKEN;
+  // Rehearsal credentials must never supply a missing notebook reader.
+  assert.deepEqual(register(config), []);
+  assert.deepEqual(register({ ...config, reviewedProfile }).map(h => h.hookName), ["agent:bootstrap"]);
 });
 
 function setup(t, withAudience = true) {
@@ -126,7 +152,7 @@ test("unified registration: two private sockets, exact 64 KiB boundary, explicit
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       if (write) return res.end(JSON.stringify({ accepted: true }));
       const { observer, sender } = data;
-      const reply = JSON.stringify({ scope: { observer, sender }, expiresAt: Date.now() + 900,
+      const reply = JSON.stringify({ scope: { observer, sender }, expiresAt: Date.now() + 900, binding: "c".repeat(64),
         cards: null, memories: [{ kind: "interpretation", value: "Map paper" }], mentions: [] });
       res.end(reply.padEnd(bytes));
     });
@@ -139,9 +165,7 @@ test("unified registration: two private sockets, exact 64 KiB boundary, explicit
     OBSERVATORY_CAPTURE_SOCKET: capture, OBSERVATORY_CAPTURE_TOKEN: "b".repeat(64) };
   Object.assign(process.env, env);
   t.after(() => { for (const key of Object.keys(env)) delete process.env[key]; });
-  for (const mode of ["cards", "linked", "synthetic-identity"]) {
-    assert.deepEqual(register({ mode, instance: "studio", capture: true }), []);
-  }
+  assert.deepEqual(register({ mode: "synthetic-identity", instance: "studio", capture: true }), []);
   const ctx = { agentId: "rook", sessionKey: "agent:rook:main", sessionId: "page", runId: "run", trigger: "user",
     channel: "webchat", messageProvider: "webchat", turnTainted: false, hookInvocation: { assertActive() {} } };
   const event = request("Where next?");
@@ -162,13 +186,17 @@ test("unified registration: two private sockets, exact 64 KiB boundary, explicit
   assert.equal(calls[0].data.cue, "Where next?");
   bytes++;
   assert.equal(await run({ capture: true }), undefined);
-  assert.equal(calls.length, 3);
-  assert.equal(calls[2].method, "POST");
-  assert.equal(calls[2].path, "/local/v1/observe");
-  assert.equal(calls[2].auth, "Bearer " + env.OBSERVATORY_CAPTURE_TOKEN);
-  assert.equal(calls[2].data.text, "Where next?");
-  assert.deepEqual(Object.keys(calls[2].data).sort(), ["event", "observer", "sender", "text"]);
+  assert.equal(calls.length, 2); // Oversize: no binding, no observation.
   bytes--;
+  const result = await run({ capture: true });
+  assert.ok(result && !JSON.stringify(result).includes("c".repeat(64)));
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].method, "POST");
+  assert.equal(calls[3].path, "/local/v1/observe");
+  assert.equal(calls[3].auth, "Bearer " + env.OBSERVATORY_CAPTURE_TOKEN);
+  assert.equal(calls[3].data.text, "Where next?");
+  assert.equal(calls[3].data.binding, "c".repeat(64));
+  assert.deepEqual(Object.keys(calls[3].data).sort(), ["binding", "event", "observer", "sender", "text"]);
   for (const bad of [{ OBSERVATORY_CAPTURE_SOCKET: linked }, { OBSERVATORY_CAPTURE_TOKEN: "bad" },
     { OBSERVATORY_CAPTURE_TOKEN: env.OBSERVATORY_LINK_TOKEN }, { OBSERVATORY_CAPTURE_SOCKET: "" }]) {
     Object.assign(process.env, env, bad);

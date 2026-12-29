@@ -44,4 +44,7 @@ creates a fresh library. For persistent Docker installs see [deployment](../depl
 
 You've exercised the review process, **not** demonstrated that a model learned.
 For the next step see [Forge's CPU rehearsal](../apps/forge/README.md).
-To explore deciding which events to retain instead, try [Observatory](../apps/observatory/README.md).
+To explore which events to retain, run **Check 18 cases** in the independent
+[Observatory sandbox](../apps/observatory/README.md#scoring-sandbox-workflow).
+No notebook worker or connector is needed. The [memory notebook](memory-first.md)
+is unreleased and not in published Observatory 0.5.1.

@@ -6,53 +6,15 @@ from pathlib import Path
 
 import httpx
 
-from observatory import handoff, library, spaces, storage
-
-
-class Stage:
-    def __init__(self, folder):
-        root = storage.Store(folder / "config", folder / "data")
-        root.start()
-        self.root = root
-        self.store = spaces.lookup(root, spaces.create(root, "rook")["id"])
-        with self.store.connection() as db:
-            for name in ("kit", "fern"):
-                spaces.identify(db, spaces.Identity(subject=name, label=name.title(), previous=0))
-            self.keys = {c["subject"]: c["id"] for c in library.snapshot(db)["cards"]
-                         if c["kind"] == "person"}
-        self.grant = handoff.Grant(self.store)
-        self.add("Other-subject", "fern")
-        self.add("Not-reviewed", approve=False)
-
-    def add(self, text, name="kit", approve=True):
-        item = spaces.Memory(synthetic=True, experienced=spaces.now()[:10], field="preferences", text=text)
-        key = self.keys[name]
-        rid = spaces.remember(self.store, key, item)["id"]
-        if approve:
-            with self.store.connection() as db:
-                card = next(c for c in library.snapshot(db)["cards"] if c["id"] == key)
-                previous = card["versions"].get("preferences", 0)
-                library.edit(db, key, library.Edit(field="preferences", value=text, proposal=rid,
-                                                   previous=previous))
-        return rid
-
-    def correct(self, rid, text):
-        with self.store.connection() as db:
-            row = db.execute("SELECT * FROM changes WHERE reading=? ORDER BY id DESC", (rid,)).fetchone()
-            library.edit(db, row["card"], library.Edit(field="preferences", fact=row["fact"],
-                                                       value=text, previous=row["id"]))
-
-    def withdraw(self, rid):
-        with self.store.connection() as db:
-            db.execute("DELETE FROM card_sources WHERE grant_id=(SELECT grant_id FROM readings WHERE id=?)",
-                       (rid,))
+from observatory import notebook, spaces
+import synthetic_handoff as handoff
 
 
 class Handoff(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.stage = Stage(Path(tmp.name))
+        self.stage = handoff.Stage(Path(tmp.name))
         self.grant = self.stage.grant
         self.transport = httpx.ASGITransport(app=handoff.reader(self.grant))
         self.headers = {"Authorization": "Bearer " + self.grant.token, "Content-Type": "application/json"}
@@ -79,11 +41,19 @@ class Handoff(unittest.TestCase):
         self.assertEqual(self.read(), {})
         rid = self.stage.add("First")
         self.assertEqual(self.read(), {"person": "First"})
-        self.stage.correct(rid, "Second")
+        rid = self.stage.submit("Second", replaces=rid)
+        self.assertEqual(self.read(), {})  # Old source retired; no raw replacement before dreaming.
+        self.stage.consolidate()
         self.assertEqual(self.read(), {"person": "Second"})
         self.stage.withdraw(rid)
         self.assertEqual(self.read(), {})
         self.grant.revoke()
+        self.read(status=403)
+
+    def test_recall_disabled_denies_an_existing_capability(self):
+        self.stage.add("First")
+        with self.stage.store.connection() as db:
+            notebook.change(db, notebook.Control(action="hide", generation=0))
         self.read(status=403)
 
     def test_exact_route_only(self):
@@ -100,7 +70,9 @@ class Handoff(unittest.TestCase):
 
     def test_ambiguity_and_identity_revision(self):
         self.stage.add("First")
-        self.stage.add("Another")
+        self.stage.submit("Another")
+        self.assertEqual(self.read(), {})  # The previous dream is stale.
+        self.stage.consolidate()
         self.assertEqual(self.read(), {})
         with self.stage.store.connection() as db:
             spaces.identify(db, spaces.Identity(subject="kit", label="Revised", previous=1))
