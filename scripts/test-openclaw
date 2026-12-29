@@ -1,0 +1,19 @@
+#!/bin/sh
+# Test against an existing OpenClaw installation; no install, service or network required.
+set -eu
+cd "$(dirname "$0")/.."
+: "${OPENCLAW_ROOT:?Set OPENCLAW_ROOT to the installed OpenClaw package directory}"
+sdk=$(cd "$OPENCLAW_ROOT" && pwd -P)
+node -e 'const p = require(process.argv[1]); if (p.name !== "openclaw" || p.version !== "2026.12.14") throw Error("Unexpected OpenClaw package")' "$sdk/package.json"
+tmp=$(mktemp -d)
+trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$tmp"' EXIT
+tmp=$(cd "$tmp" && pwd -P)
+mkdir "$tmp/node_modules"
+ln -s "$sdk" "$tmp/node_modules/openclaw"
+plugin=plugins/openclaw-observatory
+mkdir "$tmp/plugin"
+cp -R "$plugin"/*.js "$plugin"/*.json "$plugin/tests" "$tmp/plugin/"
+(cd apps/observatory && env -i PATH="$PATH" HOME="$tmp" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
+  "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/connector_rehearsal.py) > "$tmp/cards.json"
+(cd "$tmp/plugin" && env -i PATH="$PATH" HOME="$tmp" OPENCLAW_STATE_DIR="$tmp/state" \
+  REHEARSAL_CARDS="$tmp/cards.json" node --test tests/*.test.js)

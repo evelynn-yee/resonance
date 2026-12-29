@@ -34,6 +34,9 @@ examples and settings, not the Distillery owner password or the source lineage.
 Forge also has an independent CPU experiment for recovering weight differences
 after GGUF quantization. Lower weight error is not evidence of better behaviour.
 
+The [OpenClaw connector prototype](openclaw-connector.md) tests read-only
+prompt assembly offline. It does not collect sessions or call a live service.
+
 ## Where the boundaries are
 
 A correction in one application doesn't erase a previously exported file.

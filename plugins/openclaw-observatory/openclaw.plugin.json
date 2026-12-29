@@ -1,0 +1,14 @@
+{
+  "id": "observatory",
+  "name": "Observatory (synthetic)",
+  "description": "Read-only context rehearsal on a fictional channel and model only.",
+  "categories": ["memory"],
+  "activation": { "onStartup": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "mode": { "type": "string", "enum": ["off", "synthetic"], "default": "off" }
+    }
+  }
+}
