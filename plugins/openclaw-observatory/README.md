@@ -1,15 +1,23 @@
 # Observatory · offline OpenClaw prototype
 
-Disabled by default. Do not install on a live Gateway. The synthetic mode
+Disabled by default. Do not install on a live Gateway. The `synthetic` mode
 only accepts one invented direct conversation and a fictitious embedded
 model route. Only a private Unix socket; no capture, transcript writes, tools, inference or
 reflection. It does not own the memory or context engine slot.
 
 The prompt hook checks eligibility but contributes no content. The final
 request hook can add a reviewed synthetic preference to a copy of a matching
-request. In synthetic mode it requires `OBSERVATORY_REHEARSAL_SOCKET` and
+request. Both modes require `OBSERVATORY_REHEARSAL_SOCKET` and
 `OBSERVATORY_REHEARSAL_TOKEN` in the disposable process. No default reader. There is no fallback to early injection. This is not a working
 native Codex route or a claim that a provider retains nothing.
+
+`synthetic-active` is a separate read-only experiment for fictional Rook,
+Owl and Kit. It matches the direct partner first, then up to two other people
+named in the current message or previous exchange. Each observer gets only
+its own view. See [selection rules and limitations](../../docs/openclaw-connector.md#active-recall-offline)
+and the [socket contract](../../contracts/README.md#active-recall-synthetic-only).
+The default test command includes a disposable two-space SQLite → socket →
+plugin → SDK request test. The channel metadata and grant are simulated.
 
 Run from the Resonance root with the Observatory test environment ready,
 Node 24.22.1 and existing local packages:

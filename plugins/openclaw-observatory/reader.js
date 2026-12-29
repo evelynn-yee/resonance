@@ -1,13 +1,13 @@
 // This is a rehearsal protocol, not the Observatory private_reply API.
 const fields = ["boundary", "person", "relationship", "soul"];
-const maxBytes = 1800;
-const exact = (value, keys) => value && typeof value === "object" &&
+export const maxBytes = 1800;
+export const exact = (value, keys) => value && typeof value === "object" &&
   !Array.isArray(value) && Object.keys(value).length === keys.length &&
   keys.every(key => Object.hasOwn(value, key));
 
-export function eligible(ctx, binding) {
+export function eligible(ctx, binding, origin = external) {
   if (!ctx || ctx.turnTainted === true || ctx.trigger !== "user" || ctx.jobId != null ||
-      ctx.inputProvenance?.kind !== "external_user" ||
+      !origin(ctx.inputProvenance) ||
       ctx.memoryAudience?.kind !== "owner-private" ||
       ctx.memoryAudience.agentId !== binding.agentId ||
       ctx.channelContext?.sender?.id !== binding.senderId ||
@@ -45,7 +45,10 @@ export function render(reply, scope) {
 
 // Only a final, stateless chat-completions-shaped fixture. No attempt to
 // identify the current input inside a flattened prompt, history or tool loop.
-function currentInput(event, binding) {
+const external = (p, source) => p?.kind === "external_user" &&
+  (!source || source.__openclaw?.senderIsOwner === true);
+
+export function currentInput(event, binding, origin = external) {
   const body = event?.payload;
   if (event?.runtime !== "embedded" || event.requestKind !== "turn" ||
       event.provider !== binding.modelProviderId || event.model !== binding.modelId ||
@@ -57,9 +60,8 @@ function currentInput(event, binding) {
   if (!exact(last, ["role", "content"]) || last.role !== "user" ||
       typeof last.content !== "string" || !last.content.trim() ||
       source?.role !== "user" || source.content !== last.content ||
-      source.provenance?.kind !== "external_user" ||
-      source.__openclaw?.senderIsOwner !== true ||
-      source.__openclaw.modelPromptProjection !== undefined ||
+      !origin(source.provenance, source) ||
+      source.__openclaw?.modelPromptProjection !== undefined ||
       last.content.includes("Observatory ·")) return;
   return last;
 }
@@ -67,13 +69,20 @@ function currentInput(event, binding) {
 // The SDK omits turnTainted from before_model_request. Correlate a clean
 // build with ONE request; this is not a substitute for checking both scopes.
 export function makeHooks(binding, read, now = () => performance.now(), select = currentInput) {
+  const scope = Object.freeze({ ...binding, purpose: "synthetic_request_v1" });
+  return requestHooks(binding, { now, select, lookup: () => read(scope),
+    format: reply => render(reply, scope) });
+}
+
+// Both modes use the same single-use preflight, expiry and last-moment checks.
+export function requestHooks(binding, { now = () => performance.now(), select, lookup, format, origin }) {
   const pending = new Map();
   function check(_event, ctx) {
     const run = ctx?.runId;
     if (typeof run !== "string" || !run.trim() || run.length > 160) return;
     pending.delete(run);
     try {
-      if (ctx.turnTainted !== false || !ctx.hookInvocation || !eligible(ctx, binding)) return;
+      if (ctx.turnTainted !== false || !ctx.hookInvocation || !eligible(ctx, binding, origin)) return;
       const start = now();
       for (const [key, ticket] of pending) if (ticket.until <= start) pending.delete(key);
       if (pending.size < 64) pending.set(run, { until: start + 5000, used: false });
@@ -82,7 +91,6 @@ export function makeHooks(binding, read, now = () => performance.now(), select =
     }
   }
 
-  const scope = Object.freeze({ ...binding, purpose: "synthetic_request_v1" });
   function attach(event, ctx) {
     const run = ctx?.runId;
     const ticket = pending.get(run);
@@ -95,9 +103,9 @@ export function makeHooks(binding, read, now = () => performance.now(), select =
     function finish(reply) {
       try {
         if (pending.get(run) !== ticket || now() >= ticket.until) return;
-        const block = render(reply, scope);
+        const block = format(reply, event);
         const last = select(event, binding);
-        if (!last || last.content !== input || !block || !eligible(ctx, binding) ||
+        if (!last || last.content !== input || !block || !eligible(ctx, binding, origin) ||
             now() >= ticket.until || reply.expiresAt <= Date.now()) return;
         const messages = event.payload.messages.slice();
         messages[messages.length - 1] = { ...last, content: block + "\n\n" + last.content };
@@ -110,8 +118,9 @@ export function makeHooks(binding, read, now = () => performance.now(), select =
     }
     try {
       input = select(event, binding)?.content;
-      if (!input || now() >= ticket.until || !eligible(ctx, binding)) return release();
-      const reply = read(scope);
+      if (!input || now() >= ticket.until || !eligible(ctx, binding, origin)) return release();
+      const reply = lookup(event, () => pending.get(run) === ticket && now() < ticket.until &&
+        eligible(ctx, binding, origin) && select(event, binding)?.content === input);
       return reply instanceof Promise ? reply.then(finish, release) : finish(reply);
     } catch {
       release();

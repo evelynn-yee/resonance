@@ -3,11 +3,20 @@ import { isAbsolute } from "node:path";
 
 // Fixed request endpoint, no DNS, redirects, cookies, retries, caching or prompt.
 export function socketReader(socketPath, token) {
+  return socketPost(socketPath, token, "/synthetic/v1/read", 4096, 300, reply =>
+    !Object.keys(reply.cards).some(k => k !== "person"));
+}
+
+export function activeSocket(socketPath, token) {
+  return socketPost(socketPath, token, "/synthetic/v1/active", 16384, 180, () => true);
+}
+
+function socketPost(socketPath, token, path, limit, timeout, accept) {
   if (!isAbsolute(socketPath) || !/^[a-f0-9]{64}$/.test(token)) throw Error("Invalid rehearsal grant");
   return scope => new Promise(resolve => {
     const body = JSON.stringify(scope);
-    const req = request({ socketPath, path: "/synthetic/v1/read", method: "POST", agent: false,
-      signal: AbortSignal.timeout(300), headers: {
+    const req = request({ socketPath, path, method: "POST", agent: false,
+      signal: AbortSignal.timeout(timeout), headers: {
         Authorization: `Bearer ${token}`, "Content-Type": "application/json",
         "Content-Length": Buffer.byteLength(body),
       } }, res => {
@@ -19,13 +28,13 @@ export function socketReader(socketPath, token) {
       let bytes = 0;
       res.on("data", chunk => {
         bytes += chunk.length;
-        if (bytes > 4096) return omit();
+        if (bytes > limit) return omit();
         chunks.push(chunk);
       });
       res.on("end", () => {
         try {
           const reply = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(Buffer.concat(chunks)));
-          if (reply.expiresAt > Date.now() + 1000 || Object.keys(reply.cards).some(k => k !== "person")) return omit();
+          if (reply.expiresAt > Date.now() + 1000 || !accept(reply)) return omit();
           resolve(reply);
         } catch { omit(); }
       });

@@ -1,8 +1,8 @@
 # OpenClaw and Observatory: offline connector prototype
 
 The [plugin](../plugins/openclaw-observatory/README.md) is off by default.
-Its invented route can request one reviewed preference from a disposable
-space over a private Unix socket. The [snapshot control](../apps/observatory/tests/connector_rehearsal.py)
+The original `synthetic` mode requests one reviewed preference over a private
+Unix socket. `synthetic-active` exercises per-observer retrieval below. The [snapshot control](../apps/observatory/tests/connector_rehearsal.py)
 remains separate. No live collection, provider calls or changes
 to the context engine. The design below extends beyond the prototype.
 
@@ -10,6 +10,46 @@ OpenClaw knows who is present and where a reply is going. The plugin checks
 permission, supplies context and transports eligible turns. Observatory owns
 selection, storage, corrections, interpretation and reflection. Its current
 reflection queue suggests work; scheduling that work is a separate decision.
+
+## Active recall (offline)
+
+**Who is speaking?** The host route picks the observer and conversation
+partner, never a name in the message. Four explicit fictional routes cover
+Rook and Owl talking to Kit or to one another. In the agent cases both the
+hook and final source must carry matching `inter_session` provenance from the
+opposite fixture session. Human cases retain the external-owner checks.
+These tests simulate host evidence, not a working live agent channel.
+
+**Who is being discussed?** For each eligible request the plugin resolves
+mentions against that observer's current directory. Match labels, identity
+aliases, reviewed preferred names and comma-separated Person Card aliases.
+Normalize Unicode (NFKC), lowercase and whitespace; match literal whole names,
+longest at the same position first. An ambiguous alias selects nobody. A
+separate unique name can still select a subject. Self is not a second person.
+No fuzzy matching, pronoun resolution or guessing from the text of a card.
+
+The partner always has first priority. Consider the current message, then
+last visible assistant reply, then preceding partner message, in that order.
+Prior messages must be contiguous, plain text and agree with the request;
+no searching tools, instructions, projections or older history. Skip cues over
+16,000 code units. A name first spoken by the assistant is available to the
+listener on receipt and to the speaker on its next turn if still present.
+No broadcast: each observer independently resolves the same visible words.
+
+Select at most two additional distinct subjects. Include one section per
+subject per stateless request, boundaries first, stopping before an entire
+section would exceed 1,800 UTF-8 bytes. No transcript inserts, cross-turn
+cache or background collection. Unmentioned people fade after the previous
+exchange leaves the window; a fresh mention renews relevance. A common word
+that is also a unique alias can still yield a false positive. This is a
+limited projection of reviewed fields, not a full card, Soul or episode dump.
+The ordinary private-reply API and the original single-field grant are separate.
+
+Run `OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw` from the root.
+The new test uses the registered plugin with a real SDK hook runner and
+[disposable SQLite spaces](../apps/observatory/tests/active_rehearsal.py).
+It inspects copied requests with simulated audience, identities and dialogue;
+it does not demonstrate real session delivery, model behavior or retention.
 
 ## Two independent permissions
 

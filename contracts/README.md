@@ -1,5 +1,33 @@
 # Interfaces between applications
 
+## Active recall (synthetic only)
+
+The independent [active rehearsal](../apps/observatory/observatory/active.py)
+has only `POST /synthetic/v1/active` on its disposable Unix socket. It does not
+accept the single-field reader's grant. A two-minute process-local bearer
+covers the harness's fictional observer spaces. JSON only, no query, duplicate
+keys, additional fields or user text. Maximum request 1,024 bytes, response
+16,384 bytes, `Cache-Control: no-store`. Fail closed on 403, expiry, invalid
+shape, wrong route or unavailable reader. No writes or web app routes.
+
+1. Send an exact [fixture route](../plugins/openclaw-observatory/active.js)
+   plus `purpose: "synthetic_active_v1"`. Response: `{scope, expiresAt,
+   directory: [{id, label, aliases}], revision}`. Directory limited by the
+   client to 64 identities and 32 aliases each. The revision binds route,
+   directory and identity versions; it is not a credential. Match locally.
+2. Repeat that scope with `revision` and `subjects` (ordered distinct IDs,
+   direct partner first, up to three total, no self). Recompute directory
+   and read current cards in one snapshot. Response: `{scope, expiresAt,
+   cards: [{id, fields}]}` in requested order, empty fields for no current
+   reading. Only `boundary` (relationship boundaries), `person` (preferences)
+   and `relationship` (interaction). The same single-current, undisputed,
+   non-tentative, reviewed stated-fact rule applies to Person Card names.
+
+Each scope echoes the full request. Both expirations (Unix milliseconds,
+up to one second) must remain valid. The plugin rechecks the route, audience
+and current input between reads and before modifying a request copy. No
+fallback to a prior directory, earlier injection or cached card.
+
 ## Observatory → OpenClaw · separate synthetic grant
 
 Only the disposable [reader](../apps/observatory/observatory/handoff.py) exposes
