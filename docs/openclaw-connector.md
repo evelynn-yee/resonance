@@ -270,6 +270,37 @@ endpoint, a fresh key and a single process. It does not establish trusted
 signing on WebChat, safety under mixed turns or restarts, or consent to disclose
 real memories. Keep the production path off until those are resolved.
 
+### Discord account lookup
+
+The `synthetic-identity` adapter accepts Discord only with explicit opt-in:
+`direct` for DMs, `direct-and-guild` for DMs and server text channels.
+The [private grant](../contracts/README.md#openclaw-identity-probe) must also
+allow the Discord sender namespace. The server cannot distinguish a DM from
+a guild lookup: this channel policy is enforced in the plugin, **not** a
+server-side privacy or card access guarantee.
+
+On OpenClaw 2026.12.14 a Discord DM's native chat ID can differ from the
+routing peer. Check sender and chat independently at prompt build and final
+request. Standard DM scopes are `main`, `per-peer`, `per-channel-peer` and
+`per-account-channel-peer`. Guild turns must have a matching Discord channel
+session, native chat, group and guild metadata. Require a Discord observation,
+matching account and requester origin, and a Discord transport message ID.
+Unlike WebChat the channel can supply those facts without a provenance kind;
+contradictory origins still block the lookup. The observed `unknown` sender
+kind is an account, not verified human presence. Bot-marked observations are
+skipped. Group DMs, slash sessions, voice, custom bindings and nonstandard
+thread routes are outside the tested contract. No parsing names or prompts.
+
+`TEST_DISCORD=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw` uses
+[a closed fixture](../plugins/openclaw-observatory/tests/discord-ingress.js)
+shaped after the pinned Discord extension. It exercises the installed inbound
+SDK, real hooks, packaged plugin, synthetic SQLite mappings and loopback replies.
+A DM and guild message matched the same contact as an explicitly linked
+WebChat profile. A different author with the same display name in the same
+channel was unlinked; a bot-marked turn made no lookup. No cards or local
+mapping results entered the replies. This does not test a Discord login,
+live events, channel permissions or the extension's network transport.
+
 ### WebChat: a verified account is not proof of a human action
 
 `TEST_WEBCHAT=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw` starts

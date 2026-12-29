@@ -95,7 +95,7 @@ async function exercise(cfg, inbound, ownerKeys) {
   assert.deepEqual(delivered, [["kit", expected], ["fern", "Fold-two"], ["circle", "Fold-three"]]);
 }
 
-export default {
+export const fixture = run => ({
   id: channel, name: "Paper",
   register(api) {
     api.registerChannel({ plugin: {
@@ -103,7 +103,9 @@ export default {
       meta: { id: channel, label: "Paper", selectionLabel: "Paper", docsPath: "/paper", blurb: "Offline" },
       capabilities: { chatTypes: ["direct", "group"] },
       config: { listAccountIds: () => [accountId], resolveAccount: () => ({ accountId, enabled: true, configured: true }) },
-      gateway: { startAccount: ({ cfg, ownerKeys }) => exercise(cfg, api.runtime.channel.inbound, ownerKeys) },
+      gateway: { startAccount: ({ cfg, ownerKeys }) => run(cfg, api.runtime.channel.inbound, ownerKeys) },
     } });
   },
-};
+});
+
+export default fixture(exercise);

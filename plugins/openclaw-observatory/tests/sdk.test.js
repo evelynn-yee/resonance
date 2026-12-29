@@ -47,6 +47,7 @@ function register(pluginConfig) {
 
 test("off by default; only a preflight and request hook; no capture", () => {
   for (const config of [undefined, {}, { mode: "off" }, { mode: "live" },
+    { mode: "synthetic-identity", instance: "studio", discord: "all" }, { mode: "synthetic", discord: "direct" },
     { mode: "synthetic-identity" }, { mode: "synthetic-identity", instance: "" },
     { mode: "synthetic-active", instance: "studio" }, { mode: "synthetic", capture: true }]) assert.deepEqual(register(config), []);
   assert.deepEqual(register({ mode: "synthetic-identity", instance: "studio" }).map(h => h.hookName),

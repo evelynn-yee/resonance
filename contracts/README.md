@@ -47,13 +47,23 @@ or provide an atomic guarantee after it returns.
 `synthetic-identity` requires a configured `instance` and its own disposable
 bearer and Unix socket. The [adapter](../plugins/openclaw-observatory/identity.js)
 sends **only** the two account objects above to `POST /synthetic/v1/identity`.
-Both use `harness: "openclaw"` and the same configured instance. The observer
+Both use the same configured instance. The default harness is `openclaw`. The observer
 is the host agent, the sender a WebChat profile (`human`, an account class,
 not proof of presence) or a `sessions_send` source agent (`agent`).
+
+When opted in, a Discord sender uses `{"harness":"discord","instance":"studio",
+"kind":"human","external_id":"111111111111111111"}` (fictional example).
+The observer is still `openclaw` / `studio` / `agent`. The installation
+namespace is stable across bot accounts. The plugin checks the receiving
+bot account locally but does not send it, guild, channel or message IDs.
+The grant must explicitly include `human_sources={("discord", "studio")}`.
+Additional exact namespaces can only identify human-class contacts, never
+agents or observers. Matching digits alone cannot join two namespaces.
+
 No message contents, route/session/run keys, aliases or credentials in JSON.
 The [reader](../apps/observatory/observatory/identity_reader.py) is a separate
 app, not an owner API or part of the ordinary Observatory server. One process-local
-three-minute grant for one namespace. No write or card endpoints. Do not reuse
+three-minute grant for one observer namespace and its permitted senders. No write or card endpoints. Do not reuse
 an owner password or active reader grant. JSON only, no query, duplicate keys
 or extra fields, 4 KiB request and response caps at server and client respectively.
 

@@ -9,6 +9,7 @@
     "additionalProperties": false,
     "properties": {
       "mode": { "type": "string", "enum": ["off", "synthetic", "synthetic-active", "synthetic-identity"], "default": "off" },
+      "discord": { "type": "string", "enum": ["off", "direct", "direct-and-guild"] },
       "instance": { "type": "string", "pattern": "^[a-zA-Z0-9._:-]{1,80}$" }
     }
   }

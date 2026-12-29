@@ -9,9 +9,11 @@ from .private_reader import private_reader
 
 
 class IdentityGrant:
-    def __init__(self, root, harness, instance):
+    def __init__(self, root, harness, instance, *, human_sources=()):
         self.root = root
         self.namespace = (harness, instance)
+        # Extra namespaces can only identify contacts, never select a space.
+        self.human_sources = frozenset(human_sources)
         self.token = secrets.token_hex(32)
         self.expires = millis() + 180_000
 
@@ -24,7 +26,10 @@ class IdentityGrant:
             pair = identities.Conversation.model_validate(query)
         except ValidationError:
             return None
-        if any((a.harness, a.instance) != self.namespace for a in (pair.observer, pair.sender)):
+        if (pair.observer.harness, pair.observer.instance) != self.namespace:
+            return None
+        sender = (pair.sender.harness, pair.sender.instance)
+        if sender != self.namespace and not (pair.sender.kind == "human" and sender in self.human_sources):
             return None
         match = identities.resolve(self.root, pair)
         return dict(scope=pair.model_dump(), expiresAt=min(self.expires, millis() + 1000),

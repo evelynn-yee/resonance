@@ -41,6 +41,25 @@ class Reader(unittest.IsolatedAsyncioTestCase):
         for path in ("/synthetic/v2/active", "/api/v1/context", "/api/v1/spaces/resolve"):
             self.assertEqual((await self.client.post(path, json=self.query)).status_code, 404)
 
+    async def test_opt_in_discord_sender_joins_existing_contact_only(self):
+        root = self.grant.root
+        observer = dict(self.query["observer"], harness="openclaw")
+        profile = dict(self.query["sender"], harness="openclaw", external_id="111111111111111111")
+        discord = dict(profile, harness="discord")
+        for subject, account in (("observer", observer), ("partner", profile)):
+            identities.link(root, self.sid, identities.Link(subject=subject, account=account))
+        web = dict(observer=observer, sender=profile)
+        chat = dict(observer=observer, sender=discord)
+        scoped = identity_reader.IdentityGrant(root, "openclaw", "stage", human_sources={("discord", "stage")})
+        self.assertIsNone(identity_reader.IdentityGrant(root, "openclaw", "stage").project(chat))
+        self.assertIsNone(scoped.project(chat)["match"])
+        identities.link(root, self.sid, identities.Link(subject="partner", account=discord))
+        self.assertEqual(scoped.project(web)["match"]["subject"], "partner")
+        self.assertEqual(scoped.project(chat)["match"], scoped.project(web)["match"])
+        self.assertIsNone(scoped.project(dict(chat, observer=dict(observer, harness="discord"))))
+        self.assertIsNone(scoped.project(dict(chat, sender=dict(discord, kind="agent"))))
+        self.assertIsNone(scoped.project(dict(chat, sender=dict(discord, instance="other"))))
+
     async def test_deny_other_instances_prompt_text_and_invalid_grants(self):
         for item in (dict(self.query, sender=dict(self.query["sender"], instance="another")),
                      dict(self.query, observer=dict(self.query["observer"], harness="another")),

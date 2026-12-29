@@ -7,7 +7,7 @@ const id = value => typeof value === "string" && /^[a-zA-Z0-9._:-]{1,80}$/.test(
 const accountId = value => typeof value === "string" && value.length > 0 && value.length <= 200 &&
   value.trim() === value && !/[\p{C}\p{Zl}\p{Zp}]/u.test(value);
 
-// Only the two host session families exercised by this adapter. Never use
+// WebChat and sessions_send retain their original route allowlist. Never use
 // resolveAgentIdFromSessionKey's fallback for missing or unscoped addresses.
 function sessionAgent(key) {
   if (typeof key !== "string" || key.length > 160) return;
@@ -24,22 +24,72 @@ function peer(p, me) {
   if (agent && agent !== me) return agent;
 }
 
-function route(ctx) {
+// Only use Discord observations emitted by the channel runtime. Discord DMs
+// have a channel of their own: the native chat ID is NOT the user ID.
+const snowflake = value => typeof value === "string" && /^[1-9][0-9]{16,19}$/.test(value) &&
+  BigInt(value) < 2n ** 64n;
+
+function discordRoute(ctx, policy) {
+  const { agentId, sessionKey, senderId, chatId, channelId, accountId, channelContext } = ctx;
+  if (!["direct", "direct-and-guild"].includes(policy) || ctx.messageProvider !== "discord" ||
+      !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(agentId) || !id(accountId) || !snowflake(senderId) ||
+      !snowflake(chatId) || senderId === chatId || channelContext?.sender?.id !== senderId ||
+      channelContext?.chat?.id !== chatId || channelContext.sender.isBot === true) return;
+  const prefix = `agent:${agentId}:`;
+  const group = sessionKey === `${prefix}discord:channel:${chatId}`;
+  const type = group ? "channel" : "direct";
+  if (channelContext.chat.type != null && channelContext.chat.type !== type) return;
+  if (group) {
+    if (policy !== "direct-and-guild" || channelId !== chatId) return;
+  } else {
+    const keys = ["main", `direct:${senderId}`, `discord:direct:${senderId}`, `discord:${accountId}:direct:${senderId}`];
+    if (!keys.some(s => sessionKey === prefix + s) || (channelId !== senderId && channelId !== chatId)) return;
+  }
+  return { accountId, channelId, chatId, type };
+}
+
+const external = origin => origin?.kind === "external_user" && origin.sourceSessionKey == null &&
+  origin.sourceTool == null && origin.jobId == null;
+
+function discordSender(binding, meta, origins) {
+  const { sender, sessionKey, discord: { accountId, chatId, type } } = binding;
+  const identity = meta?.senderIdentity, origin = meta?.requesterOrigin;
+  // Normal channel turns can omit input provenance. Require positive transport,
+  // sender and requester facts instead; never infer a person from missing fields.
+  if (origins.some(p => p != null && (!external(p) || (p.sourceChannel != null && p.sourceChannel !== "discord"))) ||
+      identity?.type !== "observation" || identity.pluginId !== "discord" || identity.accountId !== accountId ||
+      !["unknown", "human"].includes(identity.senderKind) || identity.id !== sender || meta.senderId !== sender ||
+      meta.transport?.channel !== "discord" || !snowflake(meta.transport.messageId) ||
+      origin?.messageProvider !== "discord" || origin.accountId !== accountId || origin.senderId !== sender ||
+      origin.sessionKey !== sessionKey || origin.chatType !== type || origin.conversationId !== chatId ||
+      (type === "channel" ? origin.groupId !== chatId || !snowflake(origin.groupSpace)
+        : origin.groupId != null || origin.groupSpace != null)) return;
+  return sender;
+}
+
+function route(ctx, policy) {
   if (!ctx || ctx.trigger !== "user" || ctx.jobId != null || ctx.turnTainted === true ||
-      !id(ctx.agentId) || sessionAgent(ctx.sessionKey) !== ctx.agentId ||
-      !accountId(ctx.sessionId) || !accountId(ctx.runId) ||
-      (ctx.channelContext?.chat?.type != null && ctx.channelContext.chat.type !== "direct")) return;
+      !id(ctx.agentId) || !accountId(ctx.sessionId) || !accountId(ctx.runId)) return;
   const { agentId, sessionKey, sessionId, runId, channel, messageProvider } = ctx;
-  return { agentId, sessionKey, sessionId, runId, channel, messageProvider,
+  const discord = channel === "discord" ? discordRoute(ctx, policy) : undefined;
+  if (channel === "discord" ? !discord : sessionAgent(sessionKey) !== agentId ||
+      (ctx.channelContext?.chat?.type != null && ctx.channelContext.chat.type !== "direct")) return;
+  return { agentId, sessionKey, sessionId, runId, channel, messageProvider, discord,
     sender: ctx.senderId, nested: ctx.channelContext?.sender?.id };
 }
 
-export function conversation(instance, event, ctx, buildOrigin) {
-  if (!id(instance) || !route(ctx) || event?.requestKind !== "turn" || !Array.isArray(event.messages)) return;
+export function conversation(instance, event, ctx, buildOrigin, policy = "off") {
+  const binding = route(ctx, policy);
+  if (!id(instance) || !binding || event?.requestKind !== "turn" || !Array.isArray(event.messages)) return;
   const source = event.messages.at(-1), p = source?.provenance, meta = source?.__openclaw;
   if (source?.role !== "user" || meta?.modelPromptProjection !== undefined || p?.jobId != null) return;
   const account = (kind, external_id) => ({ harness: "openclaw", instance, kind, external_id });
   const observer = account("agent", ctx.agentId);
+  if (binding.discord) {
+    const sender = discordSender(binding, meta, [buildOrigin, ctx.inputProvenance, p]);
+    if (!sender) return;
+    return { observer, sender: { harness: "discord", instance, kind: "human", external_id: sender } };
+  }
   if (p?.kind === "inter_session") {
     const sender = peer(p, ctx.agentId);
     if (!sender || !peer(buildOrigin, ctx.agentId) || buildOrigin.sourceSessionKey !== p.sourceSessionKey ||
@@ -47,8 +97,6 @@ export function conversation(instance, event, ctx, buildOrigin) {
           ctx.inputProvenance.sourceSessionKey !== p.sourceSessionKey))) return;
     return { observer, sender: account("agent", sender) };
   }
-  const external = origin => origin?.kind === "external_user" && origin.sourceSessionKey == null &&
-    origin.sourceTool == null && origin.jobId == null;
   if (!external(p) || (buildOrigin != null && !external(buildOrigin)) ||
       (ctx.inputProvenance != null && !external(ctx.inputProvenance)) ||
       ctx.channel !== "webchat" || ctx.messageProvider !== "webchat") return;
@@ -62,12 +110,12 @@ export function conversation(instance, event, ctx, buildOrigin) {
 
 // One matching build per lookup. No transcript, prompt, session key, run ID or
 // channel metadata goes to Observatory. The result is not a hook return value.
-export function identityHooks(instance, post, report, now = () => performance.now()) {
+export function identityHooks(instance, post, report, { now = () => performance.now(), discord = "off" } = {}) {
   const pending = new Map();
   function check(_event, ctx) {
     pending.delete(ctx?.runId);
     try {
-      const binding = route(ctx);
+      const binding = route(ctx, discord);
       if (!binding || ctx.turnTainted !== false) return;
       ctx.hookInvocation.assertActive();
       const start = now();
@@ -75,7 +123,7 @@ export function identityHooks(instance, post, report, now = () => performance.no
       if (pending.size >= 64) return;
       const p = ctx.inputProvenance;
       const origin = p == null ? undefined : { kind: p.kind, sourceTool: p.sourceTool,
-        sourceSessionKey: p.sourceSessionKey, jobId: p.jobId };
+        sourceSessionKey: p.sourceSessionKey, sourceChannel: p.sourceChannel, jobId: p.jobId };
       if (origin && origin.kind !== "external_user" && !peer(origin, ctx.agentId)) return;
       pending.set(ctx.runId, { binding, origin, until: start + 5000 });
     } catch { /* Missing host evidence is not an identity. */ }
@@ -85,13 +133,15 @@ export function identityHooks(instance, post, report, now = () => performance.no
     if (!item || item.used) return;
     item.used = true;
     const { binding, origin, until } = item;
-    const valid = () => pending.get(binding.runId) === item && now() < until && equal(route(ctx), binding);
+    const valid = () => pending.get(binding.runId) === item && now() < until && equal(route(ctx, discord), binding);
     try {
       if (!valid()) return;
-      const pair = conversation(instance, event, ctx, origin);
+      const pair = conversation(instance, event, ctx, origin, discord);
       if (!pair) return;
+      const messageId = binding.discord && event.messages.at(-1).__openclaw.transport.messageId;
       const result = await post(pair);
-      if (!valid() || !equal(pair, conversation(instance, event, ctx, origin)) ||
+      if (!valid() || (binding.discord && event.messages.at(-1)?.__openclaw?.transport?.messageId !== messageId) ||
+          !equal(pair, conversation(instance, event, ctx, origin, discord)) ||
           !exact(result, ["scope", "expiresAt", "match"]) || !equal(result.scope, pair) ||
           !Number.isSafeInteger(result.expiresAt) || result.expiresAt <= Date.now() ||
           result.expiresAt > Date.now() + 1000) return;

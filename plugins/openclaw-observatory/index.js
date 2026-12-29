@@ -6,7 +6,7 @@ import { identityHooks } from "./identity.js";
 import { activeSocket, identitySocket, socketReader } from "./transport.js";
 import { makeHooks } from "./reader.js";
 
-const schema = buildJsonPluginConfigSchema(manifest.configSchema, { cacheKey: "observatory:pilot4" });
+const schema = buildJsonPluginConfigSchema(manifest.configSchema, { cacheKey: "observatory:pilot5" });
 
 export default definePluginEntry({
   id: manifest.id,
@@ -18,11 +18,12 @@ export default definePluginEntry({
     if (!config.success || !["synthetic", "synthetic-active", "synthetic-identity"].includes(config.data.mode)) return;
     const { OBSERVATORY_REHEARSAL_SOCKET: path, OBSERVATORY_REHEARSAL_TOKEN: token } = process.env;
     if (!path || !token) return;
-    const { mode, instance } = config.data;
+    const { mode, instance, discord } = config.data;
     if ((mode === "synthetic-identity") !== (instance !== undefined)) return;
+    if (discord !== undefined && mode !== "synthetic-identity") return;
     const hooks = mode === "synthetic-identity"
       ? identityHooks(instance, identitySocket(path, token), match =>
-          api.logger?.debug?.(match ? "Observatory identity linked" : "Observatory identity unlinked"))
+          api.logger?.debug?.(match ? "Observatory identity linked" : "Observatory identity unlinked"), { discord })
       : mode === "synthetic-active"
       ? activeHooks(activeSocket(path, token))
       : makeHooks(rehearsal, socketReader(path, token));

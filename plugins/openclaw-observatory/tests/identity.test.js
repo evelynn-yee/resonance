@@ -84,7 +84,7 @@ test("expired, overbroad, cross-account, superseded and changed replies cannot r
       if (bad === "replaced") ctx.sessionId = "replacement";
       if (bad === "self") r.match.subject = r.match.observer;
       return r;
-    }, m => reports.push(m), () => time);
+    }, m => reports.push(m), { now: () => time });
     hooks.check({}, ctx);
     assert.equal(await hooks.attach(event, ctx), undefined);
     assert.equal(calls, 1);

@@ -24,11 +24,29 @@ In a disposable Gateway, the test sets `{"mode":"synthetic-identity","instance":
 Use one stable namespace per installation, not a session key. It translates
 host-provided WebChat profiles and direct `sessions_send` sources into
 [Observatory account pairs](../../contracts/README.md#openclaw-identity-probe).
-Only `main` and canonical dashboard UUID session addresses are supported.
+WebChat and peer sends support only `main` and canonical dashboard UUID session addresses.
 A successful lookup reports `linked` or `unlinked` at debug level, not IDs.
 No changes to model requests, no identity creation or fallback to name matching.
 Missing or inconsistent evidence, cron and unsupported sources are skipped.
 This mode is separate from `synthetic-active`; no live memory release.
+
+### Discord account lookup (offline only)
+
+Discord is **off by default**. In `synthetic-identity` only, set `discord` to
+`direct` for individual DMs or `direct-and-guild` to include guild channels.
+For example, the [offline test](../../apps/observatory/tests/discord_rehearsal.py)
+uses `{"mode":"synthetic-identity","instance":"studio","discord":"direct-and-guild"}`
+and a grant explicitly allowing the `discord` / `studio` sender namespace.
+
+In the test space, link `openclaw` / `studio` / Agent / `rook` to the Soul
+Card. Under **External identities** on the intended Person Card, add
+`discord` / `studio` / Human / `111111111111111111` (invented user ID).
+For cross-platform recognition, link the WebChat profile separately to
+that same person. A Discord display name, mention, DM room or guild ID
+never identifies a contact. Lookups do not release memories to the channel.
+See [evidence and limits](../../docs/openclaw-connector.md#discord-account-lookup).
+
+### Tests
 
 Run from the Resonance root with the Observatory test environment ready,
 Node 24.22.1 and existing local packages:
@@ -79,6 +97,10 @@ explicit host source metadata, private audience, fixed route and non-storing
 request are checked against a loopback responder. It chooses a color from a
 reviewed synthetic preference. The normal reader remains unchanged and does
 not infer origin from missing fields. This is not a live configuration option.
+
+`TEST_DISCORD=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
+sends invented Discord-shaped messages through the host inbound SDK, a
+loopback reply recorder and a private identity socket. No Discord connection.
 
 `TEST_WEBCHAT=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
 starts a temporary loopback Gateway on a trusted test host. It compares two

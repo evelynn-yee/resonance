@@ -29,13 +29,14 @@ const storePath = resolveStorePath(undefined, { agentId });
 assert.ok(storePath.startsWith(OPENCLAW_STATE_DIR + "/"));
 // Match the reader's exact allowlisted session UUID. Seed no owner, sender or provenance.
 const matched = process.argv[2] === "matched";
-assert.ok(matched || process.argv[2] === "fresh");
+assert.ok(matched || ["fresh", "discord"].includes(process.argv[2]));
 if (matched) {
   await upsertSessionEntry({ agentId, storePath, sessionKey, sessionId,
     entry: { sessionId, updatedAt: Date.now(), chatType: "direct" } });
 }
 const entry = registry.channels.find(c => c.plugin.id === "invented");
 await entry.plugin.gateway.startAccount({ cfg, ownerKeys });
+if (process.argv[2] === "discord") process.exit(0); // Assertions in discord-ingress.js and the socket recorder.
 const cases = [[sessionKey, "Paper-heron", "Fold-one"],
   ["agent:rook:invented:direct:fern", "Paper-fox", "Fold-two"],
   ["agent:rook:invented:group:circle", "Paper-crane", "Fold-three"]];
