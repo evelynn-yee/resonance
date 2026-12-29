@@ -66,14 +66,14 @@ class Api(unittest.TestCase):
     def test_import(self):
         self.assertEqual(self.a.post("/api/import", content=fixture()).status_code, 409)
         self.assertEqual(self.a.post("/api/import", content=b"wrong").status_code, 400)
-        for mode in ("checksum", "authorization", "leak", "extra"):
+        for mode in ("checksum", "origin", "leak", "extra"):
             z = zipfile.ZipFile(io.BytesIO(fixture()))
             files = {k: z.read(k) for k in z.namelist()}
             m = json.loads(files["lineage.local.json"])
             if mode == "checksum":
                 files["train.jsonl"] += b" "
-            if mode == "authorization":
-                m["synthetic"] = False
+            if mode == "origin":
+                m["synthetic"] = "false"
             if mode == "leak":
                 m["rows"][0]["refs"] = m["rows"][-1]["refs"]
             if mode == "extra":

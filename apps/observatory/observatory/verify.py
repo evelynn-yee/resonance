@@ -2,13 +2,24 @@
 import os
 import sqlite3
 from pathlib import Path
-from . import llama
+from . import llama, spaces
 from .fixtures import REVISION
 from .storage import Store, MIGRATIONS
 
 
-def verify(store):
+def verify(store, *, root=True):
     store.settings()
+    if root:
+        for row in spaces.registry(store):
+            child = spaces.lookup(store, row["id"])
+            verify(child, root=False)
+            with child.connection() as local:
+                subjects = {item[0] for item in local.execute("SELECT subject FROM identities")}
+            with store.connection() as db:
+                links = db.execute("SELECT subject,is_self FROM external_links WHERE space=?", (row["id"],))
+                for subject, own in links:
+                    if subject not in subjects or bool(own) != (subject == row["agent"]):
+                        raise RuntimeError("External identity does not match its space")
     if not store.db.is_file():
         raise RuntimeError("Missing database")
     with store.connection() as db:
@@ -20,7 +31,7 @@ def verify(store):
         if db.execute('PRAGMA foreign_key_check').fetchall():
             raise RuntimeError("Broken foreign keys")
         revisions=db.execute('SELECT revision FROM activations UNION SELECT active FROM runtime '
-                             'UNION SELECT revision FROM jobs').fetchall()
+                             'UNION SELECT revision FROM jobs UNION SELECT revision FROM readings').fetchall()
     for (revision,) in revisions:
         if revision is not None and revision!=REVISION:
             llama.load(store,revision)

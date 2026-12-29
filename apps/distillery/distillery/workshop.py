@@ -96,6 +96,7 @@ def bundle(r,ids):
     check(0<len(ids)<=500 and len(set(ids))==len(ids),'Select 1–500 distinct examples')
     files={'train.jsonl':'','eval.jsonl':''}
     manifest=[]
+    synthetic=True
     normalized=[]
     voices=set()
     families={}
@@ -108,6 +109,8 @@ def bundle(r,ids):
             unit=r.get('unit',u)
             src=r.get('source',unit['source'])
             check(not src['withdrawn'] and src['export'],'Missing export grant')
+            check(type(src['synthetic']) is bool,'Missing source origin')
+            synthetic = synthetic and src['synthetic']
             voices.add(src['voice'])
             split=src['split']
             check(families.setdefault(src['family'],split)==split,'Split leakage')
@@ -122,11 +125,11 @@ def bundle(r,ids):
         normalized.append(key)
         files[split+'.jsonl']+=dump({'messages':[{'role':'user','content':x['user']},{'role':'assistant','content':x['assistant']}]})+'\n'
         manifest.append(dict(example=i,revision=len(x.get('history',[])),split=split,reading=parent['id'],profile=parent['rev'],generator=r.get('job',x['generation'])['rev'],refs=refs))
-    meta=dict(synthetic=True,rows=manifest,checksums={k:hashlib.sha256(v.encode()).hexdigest() for k,v in files.items()})
+    meta=dict(synthetic=synthetic,rows=manifest,checksums={k:hashlib.sha256(v.encode()).hexdigest() for k,v in files.items()})
     files['lineage.local.json']=dump(meta)
     buf=io.BytesIO()
     with zipfile.ZipFile(buf,'w') as z:
         for k,v in files.items():z.writestr(zipfile.ZipInfo(k),v.encode())
     ident=digest(meta)
-    r.put('bundle',dict(id=ident,examples=sorted(ids),valid=True))
+    r.put('bundle',dict(id=ident,examples=sorted(ids),valid=True,synthetic=synthetic))
     return buf.getvalue()

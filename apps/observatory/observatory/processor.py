@@ -1,4 +1,5 @@
 """Single-process durable queue. SQLite transactions never span scorer calls."""
+from contextlib import nullcontext
 import hashlib
 import json
 import logging
@@ -59,12 +60,18 @@ class Processor:
             db.execute("UPDATE jobs SET state='queued' WHERE state='running'")
 
     def submit(self, item: Candidate, *, verified: Verified | None = None,
-               sample: Sample | llama.Evidence | None = None, _reference=False, revision=None, retry_of=None):
+               sample: Sample | llama.Evidence | None = None, _reference=False, revision=None, retry_of=None,
+               transaction=None, scored=False, provenance=None):
+        # Commit an already scored observation and its card update atomically.
+        if scored and (not isinstance(sample, Sample) or verified or item.duplicate_of):
+            raise Reject(422, "Expected one scored observation")
         live = isinstance(sample, llama.Evidence)
         if live != bool(revision) or (live and (verified or item.duplicate_of)):
             raise Reject(422, "Wrong scorer for submission")
-        if item.veto or not item.authorized or item.scope != "synthetic":
+        if item.veto or not item.authorized or item.scope not in ("synthetic", "personal"):
             raise Reject(403, "Not authorized for storage")
+        if item.case is not None and item.scope != "synthetic":
+            raise Reject(422, "Preset examples are synthetic")
         if (item.case is None) != (sample is not None):
             raise Reject(422, "Expected one sample or fixture")
         if not _reference and item.event_id == REVISION:
@@ -81,8 +88,11 @@ class Processor:
         key = (item.scope, item.event_id, item.candidate_id)
         payload = sample.model_dump_json() if sample else ""
         fingerprint = hashlib.sha256((item.model_dump_json() + str(verified) + payload).encode()).hexdigest()
-        with self.store.connection() as db:
-            db.execute("BEGIN IMMEDIATE")
+        if provenance:
+            fingerprint = hashlib.sha256((fingerprint + json.dumps(provenance)).encode()).hexdigest()
+        with (self.store.connection() if transaction is None else nullcontext(transaction)) as db:
+            if transaction is None:
+                db.execute("BEGIN IMMEDIATE")
             old = db.execute("SELECT id,fingerprint FROM jobs WHERE scope=? AND event_id=? "
                              "AND candidate_id=?", key).fetchone()
             if old:
@@ -90,7 +100,10 @@ class Processor:
                     raise Reject(409, "Conflicting reuse of candidate key")
                 return old["id"]
             if retry_of:
-                if not live or not db.execute("SELECT 1 FROM reviews WHERE job_id=?", (retry_of,)).fetchone():
+                if not live or not db.execute(
+                    "SELECT 1 FROM reviews r JOIN jobs j ON j.id=r.job_id "
+                    "WHERE r.job_id=? AND j.scope=?", (retry_of, item.scope)
+                ).fetchone():
                     raise Reject(409, "No review to retry")
             target = item.parent or item.duplicate_of
             if target:
@@ -124,6 +137,9 @@ class Processor:
             if item.duplicate_of:
                 db.execute("UPDATE jobs SET state='done',decision='LINK',rule='retelling',"
                            "case_number=NULL,finished=? WHERE id=?", (now(), job))
+            elif scored:
+                decision = route(sample.mock_response, verified_f=0, prior=sample.prior is not None)
+                self._finish(db, job, sample, decision)
             elif verified:
                 action = "PIN" if verified is Verified.PIN else "KEEP"
                 if verified is Verified.CORRECT:

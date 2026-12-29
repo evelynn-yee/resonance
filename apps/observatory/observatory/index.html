@@ -14,7 +14,7 @@
   <div class="version">Memory processor <span>v{{ version }}</span></div>
 </div></header>
 <main class="wrap">
-<nav class="tabs" id="nav"><button data-view="home">Overview</button><button data-view="inbox">Inbox</button><button data-view="profiles">Profiles</button><button data-view="bench">Test bench</button></nav>
+<nav class="tabs" id="nav"><button data-view="home">Overview</button><button data-view="inbox">Inbox</button><button data-view="profiles">Profiles</button><button data-view="bench">Test bench</button><a class="card-link" href="/spaces">Agent spaces ↗</a><a class="card-link" href="/cards">Card library ↗</a></nav>
 <div id="notice" role="status"></div><section id="home">
   <div class="heading"><div><p class="eyebrow">System overview</p>
     <h1>{{ state.instance_name }}</h1></div>
@@ -26,7 +26,7 @@
     <button>Save</button>
   </form>
   <section class="stats" aria-label="Components">
-    <article><h2>Service</h2><b id="ready"><i></i>Ready</b><small>Synthetic sandbox</small></article>
+    <article><h2>Service</h2><b id="ready"><i></i>Ready</b><small>Local workspace</small></article>
     <article><h2>Configuration</h2><b><i></i>Loaded</b><small>/config/settings.json</small></article>
     <article><h2>Database</h2><b><i></i>Online</b><small>SQLite · WAL · schema {{ state.schema_version }}</small></article>
     <article><h2>Scorer</h2><b id="mode" class="mock"><i></i>Mock only</b><small id="selected">No model connected</small></article>
@@ -39,7 +39,7 @@
     <div id="recent"></div>
   </section>
   <section class="history sandbox">
-    <p class="eyebrow">Salience v0.2 · Synthetic sandbox</p>
+    <p class="eyebrow">Salience v0.2 · Local workspace</p>
     <div class="bar"><h2>Retention pipeline</h2><small id="totals">{{ queue.queued + queue.running }} pending · {{ queue.records }} records · {{ queue.reviews }} for review</small></div>
     <p>Check the routing rules with 18 preset scores. Repeating this check reuses the same jobs.</p>
     <button id="examples">Check 18 cases</button>
@@ -63,7 +63,7 @@
     <h2>Persistence check</h2>
     <p>Save a simulated score to SQLite. After recreating the container, look for the same check ID and instance name.</p>
     <button id="check"><span aria-hidden="true">▷</span> Run check</button>
-    <span class="hint">Synthetic data only</span></div>
+    <span class="hint">Preset examples</span></div>
   </section>
   <div id="message" role="status" aria-live="polite"></div>
   <section class="history">
@@ -78,10 +78,11 @@
     {% endfor %}
   </section>
 </section><section id="inbox" hidden>
-  <div class="heading"><div><p class="eyebrow">Synthetic sandbox</p><h1>Inbox</h1></div>
+  <div class="heading"><div><p class="eyebrow">Local workspace</p><h1>Inbox</h1></div>
   <button id="new">New observation</button></div>
   <section class="history panel" id="composer" hidden>
-    <h2>Queue synthetic evidence</h2>
+    <h2>Queue evidence</h2>
+    <label>Data type (manual entry)<select id="observationScope"><option value="synthetic">Invented example</option><option value="personal">Personal observation</option></select></label>
     <p id="destination"></p>
     <label>Observation<textarea id="observation" maxlength="4000" rows="3" placeholder="One observation, choice or question"></textarea></label>
     <label>Relevant prior evidence (optional)<textarea id="prior" maxlength="2000" rows="2"></textarea></label>
@@ -90,8 +91,8 @@
       <label>Verified recurrence<select id="frequency"><option value="0">Once / unknown</option><option value="1">Twice</option><option value="2">3+ across contexts</option><option value="3">Sustained over time</option></select></label>
       <label>Parent job ID (required for reflection)<input id="parent"></label>
     </div>
-    <label>Or import JSONL · one identified sample per line<input type="file" id="batch" accept=".jsonl,.txt"></label>
-    <label><input type="checkbox" id="consent"> I authorize this synthetic data for storage and the active server. No private or vetoed content.</label>
+    <label>Or import JSONL · one sample per line with its own scope<input type="file" id="batch" accept=".jsonl,.txt"></label>
+    <label><input type="checkbox" id="consent"> I authorize storing this data and sending it to the active scorer.</label>
     <button id="enqueue">Add to queue</button>
   </section>
   <div class="filters">
@@ -155,7 +156,7 @@
     <button class="secondary" id="toBench">Try in test bench</button></div>
     <p id="validation" role="status"></p>
     <details><summary>Changes from active profile</summary><pre id="diff"></pre></details>
-    <details><summary>Import or export draft JSON</summary><label>Import synthetic profile<input type="file" id="upload" accept=".json"></label><button class="secondary" id="download">Download draft</button></details>
+    <details><summary>Import or export draft JSON</summary><label>Import profile<input type="file" id="upload" accept=".json"></label><button class="secondary" id="download">Download draft</button></details>
   </section>
   <section class="history panel"><h2>Saved revisions</h2><p>Activation and rollback both run a live synthetic validation. Existing jobs keep their original revision.</p><div id="revisions"></div></section>
 </section>
@@ -163,7 +164,7 @@
   <div class="heading"><div><p class="eyebrow">No memory writes</p><h1>Test bench</h1></div><button id="toProfile" class="secondary">Edit draft</button></div>
   <section class="history panel">
     <h2 id="benchTitle">Draft</h2>
-    <label>Synthetic input<select id="example"></select></label>
+    <label>Test input<select id="example"></select></label>
     <label id="customBox">Observation<textarea id="custom" rows="3" maxlength="4000">A quiet gesture after a difficult day felt deeply comforting.</textarea></label>
     <label><input type="checkbox" id="compare"> Compare against active profile</label>
     <p id="benchDest"></p>
@@ -171,6 +172,6 @@
   </section>
   <div id="comparisons"></div>
 </section>
-<footer>Synthetic workspace · No automatic conversation access or training</footer>
+<footer>Local workspace · No automatic conversation access or training</footer>
 </main>
 </body></html>

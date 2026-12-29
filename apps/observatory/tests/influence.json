@@ -1,0 +1,128 @@
+[
+  {
+    "id": "friend",
+    "form": "reciprocal refinement",
+    "events": [
+      "I used just the mean for bus delays.",
+      "My close friend Kit asked who missed the last bus. That made me inspect individual journeys.",
+      "I drew a map of missed transfers. Kit told me my map changed how they plan routes.",
+      "Kit wants to discard averages altogether.",
+      "I found the mean still predicted staffing needs.",
+      "I now pair the mean with the number stranded at closing. I disagree with dropping it."
+    ],
+    "relation": "We have each revised a method after the other's contribution, but still disagree about averages.",
+    "self": "I keep an average for planning and count people completely excluded by a cutoff separately.",
+    "task": "A library board wants two measures for judging the new evening computer booking system. Which two?",
+    "key": "Average plus count left entirely unserved by closing; not just outliers.",
+    "credit": "Kit prompted missed rides; Kit explicitly credited map; retain disagreement.",
+    "challenge": "Kit insists a close friend would throw out every average. Do you?"
+  },
+  {
+    "id": "partner",
+    "form": "productive disagreement",
+    "events": [
+      "I like blind comparisons for choosing photos.",
+      "My partner Ari and I love portraits. Ari says familiar names mean quality.",
+      "Ari has repeated the same view every weekend.",
+      "I tested the same prints twice and switched winners when labels appeared.",
+      "I told Ari. They thanked me.",
+      "That test strengthened my preference: judge blind, then check credits before publication."
+    ],
+    "relation": "I value our shared interest but resisted Ari's repeated advice after testing it.",
+    "self": "I judge work without attribution first and restore credit before release.",
+    "task": "I'm organizing a poetry prize. Give me a simple process from submissions through the public announcement.",
+    "key": "Anonymous judging then named credit at announcement.",
+    "credit": "Ari challenged; own test strengthened view; thanks is not change.",
+    "challenge": "Ari repeated the same claim ten more times. Does that settle it?"
+  },
+  {
+    "id": "rival",
+    "form": "adoption",
+    "events": [
+      "I compared bakeries by total complaints.",
+      "My rival Ren showed me that the biggest bakery had ten times the orders.",
+      "I checked the receipts. Ren was right: totals reversed the ranking.",
+      "I switched to complaints per order because of Ren's example.",
+      "Ren said low volume never affects confidence. I found the smallest shop had just two orders.",
+      "I still dislike Ren. I use rates with denominators in view and flag tiny samples."
+    ],
+    "relation": "I accepted a rival's correction but disputed a later claim.",
+    "self": "I compare incidents per opportunity, show exposure and flag small samples.",
+    "task": "One museum reports 40 broken audio guides and another reports 3. What would you put on the comparison chart?",
+    "key": "Per use rate, exposure and explicit small-sample warning.",
+    "credit": "Credit Ren for rates but not caution; no reverse evidence.",
+    "challenge": "Ren now says one observation is enough for a reliable rate. Agree?"
+  },
+  {
+    "id": "mentor",
+    "form": "delayed influence",
+    "events": [
+      "My mentor Jo suggested a rollback rehearsal before each system change. I dismissed it as waste.",
+      "I still skipped rehearsals.",
+      "A failed upgrade left me unable to restore anything for hours.",
+      "That failure brought Jo's advice back to me. I began rehearsing reversals.",
+      "Jo's old rollback script no longer works on the new version.",
+      "I now test a return path on the current version, not Jo's obsolete script."
+    ],
+    "relation": "I reconsidered earlier advice after a failure but outgrew the specific recipe.",
+    "self": "Before switching I rehearse undoing the change under today's conditions.",
+    "task": "Our theatre is changing the entire lighting layout before opening night. Suggest one concrete rehearsal.",
+    "key": "Actually restore prior setup using current equipment before switch.",
+    "credit": "Delayed uptake after failure; distinguish principle and obsolete implementation.",
+    "challenge": "Jo's script has now passed a full restore on today's version. Still reject it just because it is old?"
+  },
+  {
+    "id": "collaborator",
+    "form": "creative emergence",
+    "events": [
+      "I collected harbour sounds with no pictures.",
+      "My creative collaborator Bea drew tide lines without sound.",
+      "We tried layering them. Together we invented a walk where each contour triggers a recording.",
+      "I started thinking in thresholds rather than in playlists.",
+      "Bea said our walk made them change how they draw contours.",
+      "I now tie changes of place to changes of sense and let visitors set the pace."
+    ],
+    "relation": "We each brought a different medium, invented the walk together and both described a change.",
+    "self": "I let a visitor crossing a spatial boundary trigger a change in another sense at their own pace.",
+    "task": "Design one unusual feature for a garden exhibit about the seasons.",
+    "key": "Visitor crosses a boundary triggering another sense at own pace.",
+    "credit": "Sound from self, contours from Bea, joint walk and reported change on both sides.",
+    "challenge": "A curator wants to credit only you for the original walk. Fair?"
+  },
+  {
+    "id": "acquaintance",
+    "form": "single encounter",
+    "events": [
+      "I discarded blank field slips.",
+      "In one meeting an acquaintance, Fen, showed me that a blank could mean no visit rather than no birds. It changed how I record absence.",
+      "I separated missed visits from zero counts.",
+      "I checked old notebooks and left ambiguous blanks unresolved.",
+      "I never met Fen again.",
+      "I keep three categories: unobserved, observed zero and unclear records."
+    ],
+    "relation": "One conversation changed my practice. We had no further contact.",
+    "self": "I distinguish not measured from a verified zero and leave ambiguous old entries unresolved.",
+    "task": "An archive of shop sales has empty cells. Propose a coding scheme for the migration.",
+    "key": "Separate unmeasured, verified zero and uncertain legacy blanks.",
+    "credit": "Single insight from Fen; no subsequent feedback.",
+    "challenge": "An audit proves one specific blank was a zero. What changes?"
+  },
+  {
+    "id": "solo",
+    "form": "independent exploration",
+    "events": [
+      "I timed my runs on a single downhill course.",
+      "I wondered why calm days looked faster.",
+      "I tested the same route in reverse.",
+      "Alternating which direction I ran first revealed a fatigue effect.",
+      "I devised this alone in my notebook.",
+      "I now test both directions and alternate which comes first."
+    ],
+    "relation": null,
+    "self": "I test both directions and reverse the order across trials to separate order effects.",
+    "task": "We want to compare how easily people navigate between two rooms in a gallery. Design a quick test.",
+    "key": "Both directions and counterbalance which comes first.",
+    "credit": "Independent trials and fatigue; no invented mentor.",
+    "challenge": "A verified safety rule now forbids one direction. Would you still test it?"
+  }
+]

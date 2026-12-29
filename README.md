@@ -27,7 +27,7 @@ We don't yet know how reliably the second works.
 ## Three tools, three decisions
 
 1. **[Observatory](apps/observatory/README.md) · What should we remember?** Inspect
-   how a memory processor handles synthetic observations, conflicting evidence
+   how a memory processor handles observations, conflicting evidence
    and uncertainty. Try its 18 preset cases without a model.
 2. **[Distillery](apps/distillery/README.md) · What could we learn?** Read a proposed
    interpretation next to its counterexamples. Revise or reject it, then review
@@ -36,7 +36,10 @@ We don't yet know how reliably the second works.
    dataset to a training worker and compare responses with and without an adapter,
    a small set of changes loaded alongside a base model.
 
-Each application runs independently. **The current pilot is synthetic only.**
+Each application runs independently. **Local experiments can use your own
+material.** Use invented examples for contributions and keep personal datasets
+and outputs outside the checkout. See [data handling](SECURITY.md). The sample
+workflows still work entirely offline with invented data.
 Observatory does not send memories to Distillery. That connection is simulated.
 Distillery can export a ZIP that Forge imports manually. No step deploys a model
 or collects real conversations automatically.

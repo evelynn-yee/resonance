@@ -2,7 +2,7 @@
 <title>Forge · Training lab</title><link rel="stylesheet" href="/static/style.css">
 <body><aside><header><svg width="36" height="40" viewBox="0 0 40 44" aria-hidden="true"><path fill="#ffab68" d="M19 1 7 19l9-3-5 12 20-17-9 3 3-8zM1 23l10 9 27-15-9 14-9 3-1 3 6 5H6l5-6z"/></svg>Forge</header>
 <nav><button data-tab="Workshop">Workshop</button><button data-tab="Recovery">Recovery</button><button data-tab="Datasets">Datasets</button><button data-tab="Experiments">Experiments</button><button data-tab="Workers">Workers</button><button data-tab="Reviews">Blind reviews</button><button data-tab="Registry">Registry</button></nav>
-<footer>LOCAL LAB / 0.2.1<br> Synthetic pilot only</footer></aside>
+<footer>LOCAL LAB / 0.2.1<br> Local experiments</footer></aside>
 <main><div class="row"><small>TRAINING LAB &nbsp; / &nbsp; <span id="crumb">WORKSHOP</span></small><small id="link">Connecting…</small></div>
 <div id="notice" role="status"></div>
 <section id="Workshop"><h1>New experiment</h1><p>Choose a reviewed dataset and a frozen base. Each run starts a fresh adapter.</p>
@@ -35,7 +35,7 @@
 <p id="ready"></p><button class="primary" id="recover" disabled>Queue recovery →</button></article>
 <article><h2>What to compare</h2><p>Lower weight error is not proof of better reasoning. Try the same unseen prompts with and without the adapter, on this exact GGUF. Keep personality adapters off for the first comparison.</p></article></div></div>
 <h2>Completed corrections</h2><div id="corrections"></div></section>
-<section hidden id="Datasets"><h1>Dataset library</h1><p>Invented material only. The synthetic flag cannot verify consent or detect private content.</p><article><label>Distillery 0.7 ZIP<input type="file" id="file" accept=".zip"></label><button class="primary" data-act="import">Import export</button> <button data-act="sample">Add lamp &amp; keyboard sample</button></article><div id="datasets"></div></section>
+<section hidden id="Datasets"><h1>Dataset library</h1><p>Import reviewed bundles. A personal or mixed bundle can send examples to the selected worker when you run a job.</p><article><label>Distillery 0.7 ZIP<input type="file" id="file" accept=".zip"></label><button class="primary" data-act="import">Import export</button> <button data-act="sample">Add lamp &amp; keyboard sample</button></article><div id="datasets"></div></section>
 <section hidden id="Experiments"><h1>Experiments</h1><div id="focus"></div><div id="jobs"></div></section>
 <section hidden id="Workers"><h1>Worker pool</h1><p>Pair only your own trusted desktop. Each code works once for five minutes.</p><button class="primary" data-act="pair">Generate pairing code</button><pre id="code"></pre><div id="workers"></div></section>
 <section hidden id="Reviews"><h1>Blind reviews</h1><p>Choose a response or tie for every prompt before revealing the four conditions. Consider accuracy, independence, tone and reasoning.</p><div id="reviews"></div><div id="review"></div></section>
