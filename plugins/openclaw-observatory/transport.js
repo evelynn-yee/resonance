@@ -7,6 +7,10 @@ export function socketReader(socketPath, token) {
     !Object.keys(reply.cards).some(k => k !== "person"));
 }
 
+export function identitySocket(socketPath, token) {
+  return socketPost(socketPath, token, "/synthetic/v1/identity", 4096, 250, () => true);
+}
+
 export function activeSocket(socketPath, token) {
   return socketPost(socketPath, token, "/synthetic/v2/active", 16384, 180, () => true);
 }

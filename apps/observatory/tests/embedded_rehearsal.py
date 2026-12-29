@@ -21,10 +21,13 @@ class Recorder(BaseHTTPRequestHandler):
     def do_POST(self):
         assert self.path == "/v1/chat/completions"
         self.server.calls.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+        self.stream([({"role": "assistant", "content": self.server.reply}, None), ({}, "stop")])
+
+    def stream(self, parts):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for delta, finish in [({"role": "assistant", "content": self.server.reply}, None), ({}, "stop")]:
+        for delta, finish in parts:
             chunk = dict(id=self.server.response_id, object="chat.completion.chunk", created=1234567890,
                          model="no-inference", choices=[dict(index=0, delta=delta, finish_reason=finish)])
             self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())

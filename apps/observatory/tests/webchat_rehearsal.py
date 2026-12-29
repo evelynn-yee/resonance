@@ -3,6 +3,10 @@ import json
 import os
 from pathlib import Path
 import secrets
+
+import uvicorn
+
+from observatory import identities, identity_reader, spaces, storage
 import signal
 import socket
 import subprocess
@@ -20,19 +24,47 @@ class WebRecorder(Recorder):
         index = len(self.server.calls)
         self.server.response_id = f"chatcmpl-paper-{index}"
         self.server.reply = f"Fold-{index}"
-        super().do_POST()
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        self.server.calls.append(body)
+        last = body["messages"][-1]
+        if (last["role"] == "user" and "Relay paper now." in last["content"] and
+                not body["messages"][0]["content"].startswith("Generate a concise session title")):
+            args = dict(agentId="owl", message="Agent paper.", timeoutSeconds=8)
+            call = dict(index=0, id="call_paper", type="function",
+                        function=dict(name="sessions_send", arguments=json.dumps(args)))
+            self.stream([({"role": "assistant", "tool_calls": [call]}, None), ({}, "tool_calls")])
+        else:
+            self.stream([({"role": "assistant", "content": self.server.reply}, None), ({}, "stop")])
+
+
+def accounts(home):
+    root = storage.Store(home / "config", home / "cards")
+    root.start()
+    for agent, sender, kind, subject in (("rook", "gateway-owner", "human", "kit"),
+                                          ("owl", "rook", "agent", "corvid")):
+        sid = spaces.create(root, "local-" + agent)["id"]
+        with spaces.lookup(root, sid).connection() as db:
+            spaces.identify(db, spaces.Identity(subject=subject, label=subject, previous=0))
+        for local, key, role in (("local-" + agent, agent, "agent"), (subject, sender, kind)):
+            account = identities.Account(harness="openclaw", instance="studio", kind=role, external_id=key)
+            identities.link(root, sid, identities.Link(subject=local, account=account))
+    return identity_reader.IdentityGrant(root, "openclaw", "studio")
 
 
 def prepare(home, recorder_port):
     configure(home, recorder_port)
+    (home / "observatory/adapter.js").write_bytes((home.parent / "plugin/index.js").read_bytes())
     (home / "observatory/index.js").write_text('export { default } from "./tests/webchat-observer.js";\n')
     cfg = home / "state/openclaw.json"
     config = json.loads(cfg.read_text())
     memory_slot(home, config["plugins"])
     config["memory"]["search"]["enabled"] = True
     config["agents"]["defaults"]["heartbeat"] = {"every": "0m"}
-    # An explicit empty tool set aborts scheduled turns. The responder never calls a tool.
-    config["tools"] = {"allow": ["session_status"]}
+    config["plugins"]["entries"]["observatory"]["config"] = dict(mode="synthetic-identity", instance="studio")
+    (home / "owlspace").mkdir()
+    config["agents"]["entries"]["owl"] = {"workspace": str(home / "owlspace")}
+    config["tools"] = {"allow": ["session_status", "sessions_send"],
+                       "agentToAgent": {"enabled": True, "allow": ["rook", "owl"]}}
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -51,7 +83,7 @@ def prepare(home, recorder_port):
     return cfg
 
 
-def exercise(home, server):
+def exercise(home, server, grant):
     sdk = Path(os.environ["OPENCLAW_ROOT"])
     cfg = prepare(home, server.server_port)
     (home / "tmp").mkdir(mode=0o700)
@@ -59,6 +91,7 @@ def exercise(home, server):
                OPENCLAW_CONFIG_PATH=str(cfg), OPENCLAW_STATE_DIR=str(home / "state"),
                OPENCLAW_ROOT=str(sdk), OPENCLAW_LOG_DIR=str(home / "logs"), OPENCLAW_NO_RESPAWN="1",
                OPENCLAW_DISABLE_BONJOUR="1", OPENCLAW_NO_AUTO_UPDATE="1")
+    env.update(OBSERVATORY_REHEARSAL_SOCKET=str(home / "identity.sock"), OBSERVATORY_REHEARSAL_TOKEN=grant.token)
     log = home / "gateway-output"
     with log.open("w") as out:
         gateway = subprocess.Popen(["node", str(sdk / "openclaw.mjs"), "gateway", "run"], cwd=home,
@@ -97,27 +130,44 @@ def exercise(home, server):
                     gateway.wait()
                     raise AssertionError("Disposable Gateway needed forced shutdown") from None
     assert "shutdown] completed cleanly" in log.read_text()
-    titles = 0
+    titles = followups = 0
     for body in server.calls:
         assert body["model"] == "no-inference" and "store" not in body
         assert "Observatory ·" not in json.dumps(body, ensure_ascii=False)
         if body["messages"][0]["content"].startswith("Generate a concise session title"):
             titles += 1
+        elif body["messages"][-1]["role"] == "tool":
+            assert "Fold-" in body["messages"][-1]["content"]
+            followups += 1
         else:
-            assert "Paper bird?" in body["messages"][-1]["content"]
-    assert len(server.calls) - titles == 5, "Unexpected turn count"
-    print(f"WebChat: 5 turns, {titles} separate title requests, no card reader, clean shutdown")
+            assert any(t in body["messages"][-1]["content"] for t in ("Paper bird?", "Relay paper now.", "Agent paper."))
+        assert not any(t in json.dumps(body) for t in (grant.token, "local-rook", "local-owl", "corvid"))
+    assert len(server.calls) - titles == 8 and followups == 1, "Unexpected turn count"
+    print(f"WebChat: 7 turns, one tool follow-up, {titles} title requests; no cards, clean shutdown")
 
 
 if __name__ == "__main__":
     home = Path.home()
     assert __debug__ and home.parent == Path(os.environ["PROBE_ROOT"]) and not any(home.iterdir())
+    grant = accounts(home)
+    uds = uvicorn.Server(uvicorn.Config(identity_reader.reader(grant), uds=str(home / "identity.sock"),
+                                        access_log=False, log_level="error", lifespan="off"))
+    worker = threading.Thread(target=uds.run, daemon=True)
+    worker.start()
+    deadline = time.monotonic() + 5
+    while not uds.started:
+        assert worker.is_alive() and time.monotonic() < deadline
+        time.sleep(.01)
     with ThreadingHTTPServer(("127.0.0.1", 0), WebRecorder) as server:
         server.calls = []
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            exercise(home, server)
+            exercise(home, server, grant)
         finally:
+            grant.token = None
+            uds.should_exit = True
+            worker.join(3)
+            assert not worker.is_alive()
             server.shutdown()
             thread.join(3)

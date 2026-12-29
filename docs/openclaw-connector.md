@@ -2,7 +2,10 @@
 
 The [plugin](../plugins/openclaw-observatory/README.md) is off by default.
 The original `synthetic` mode requests one reviewed preference over a private
-Unix socket. `synthetic-active` exercises per-observer retrieval below. The [snapshot control](../apps/observatory/tests/connector_rehearsal.py)
+Unix socket. `synthetic-active` exercises per-observer retrieval below.
+`synthetic-identity` resolves real hook metadata for fictional accounts in an
+[isolated Gateway](#webchat-a-verified-account-is-not-proof-of-a-human-action),
+without retrieving cards. The [snapshot control](../apps/observatory/tests/connector_rehearsal.py)
 remains separate. No live collection, provider calls or changes
 to the context engine. The design below extends beyond the prototype.
 
@@ -273,7 +276,8 @@ real memories. Keep the production path off until those are resolved.
 an **additional disposable Gateway** on a random loopback port. Run only on a
 trusted, isolated host. The fixture enables loopback proxy trust **only in its
 temporary configuration**, with random allowlisted identities, an ephemeral
-password, a status-only tool policy and a scripted loopback provider. Never copy
+password, a tool policy limited to `session_status` and `sessions_send` for
+the two fixture agents, and a scripted loopback provider. Never copy
 this proxy configuration into a service. It simulates the authenticated side of
 a proxy, not an external identity provider. There is no real browser, remote
 login, memory grant, live Gateway request or model inference. The client uses
@@ -286,14 +290,33 @@ against the [hook observations](../plugins/openclaw-observatory/tests/webchat-ob
 The [runner](../apps/observatory/tests/webchat_rehearsal.py) also counted title
 generation separately from message replies and checked shutdown.
 
+The [packaged adapter](../plugins/openclaw-observatory/identity.js) pairs a
+clean `before_prompt_build` with a single `before_model_request` for the same
+run, session incarnation, agent and channel. It keeps up to 64 short-lived
+preflights for five seconds. It never parses a prompt or guesses an agent
+from a malformed session key. A lookup uses a separate [identity-only socket](../contracts/README.md#openclaw-identity-probe).
+The fixture maps the shared account to one local contact and a source agent
+to a different contact in the receiving observer’s space.
+
 - Two simulated proxy sign-ins got distinct personal profiles. Both had
   `conversation` at both hooks. A send with the other profile's
   `expectedProfileId` failed with `EXPECTED_PROFILE_MISMATCH` / `not_started`.
 - A device client using the Control UI protocol and a scripted CLI client, both
   authenticated with the shared Owner password, got `owner-private` at both
-  hooks. All four chat sends had a final `external_user` source. The sender,
+  hooks. The initial four chat sends had a final `external_user` source. The sender,
   profile identity and requester operator profile matched `users.self` on each
   one. Neither hook context had explicit input provenance for these sends.
+  Two proxy profiles were unlinked. The UI-shaped owner turns resolved. The
+  CLI turn supplied conflicting channel sender metadata, so the adapter
+  skipped it despite matching profile fields on the final source.
+- On an additional owner UI turn, the loopback responder invoked `sessions_send`
+  from Rook’s dashboard to Owl’s main session. Both peer hook stages identified
+  the same source key and tool. The channel still reported `webchat`; the
+  adapter resolved Rook as the sender, not the UI account. It ignored the
+  subsequent tool follow-up. The seven-turn fixture made five identity lookups.
+  Only canonical main and dashboard UUID session keys are accepted. Same-agent
+  sends, job inputs, subagent announcements and missing source evidence do not
+  fall back to WebChat. No proof for other channels or session families.
 - A forced isolated cron run with delivery disabled had `internal_system` at
   prompt build and on the final source, a job ID and no memory audience.
   This distinguishes this scheduled route, **not** all software-driven input.

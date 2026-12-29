@@ -47,7 +47,10 @@ function register(pluginConfig) {
 
 test("off by default; only a preflight and request hook; no capture", () => {
   for (const config of [undefined, {}, { mode: "off" }, { mode: "live" },
-    { mode: "synthetic", capture: true }]) assert.deepEqual(register(config), []);
+    { mode: "synthetic-identity" }, { mode: "synthetic-identity", instance: "" },
+    { mode: "synthetic-active", instance: "studio" }, { mode: "synthetic", capture: true }]) assert.deepEqual(register(config), []);
+  assert.deepEqual(register({ mode: "synthetic-identity", instance: "studio" }).map(h => h.hookName),
+    ["before_prompt_build", "before_model_request"]);
   assert.deepEqual(register({ mode: "synthetic" }).map(h => h.hookName), ["before_prompt_build", "before_model_request"]);
 });
 

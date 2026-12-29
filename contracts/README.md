@@ -42,6 +42,28 @@ across awaits. Resolve afresh, skip absent links and never pass external
 account metadata into card text. A lookup doesn't prove a caller's identity
 or provide an atomic guarantee after it returns.
 
+## OpenClaw identity probe
+
+`synthetic-identity` requires a configured `instance` and its own disposable
+bearer and Unix socket. The [adapter](../plugins/openclaw-observatory/identity.js)
+sends **only** the two account objects above to `POST /synthetic/v1/identity`.
+Both use `harness: "openclaw"` and the same configured instance. The observer
+is the host agent, the sender a WebChat profile (`human`, an account class,
+not proof of presence) or a `sessions_send` source agent (`agent`).
+No message contents, route/session/run keys, aliases or credentials in JSON.
+The [reader](../apps/observatory/observatory/identity_reader.py) is a separate
+app, not an owner API or part of the ordinary Observatory server. One process-local
+three-minute grant for one namespace. No write or card endpoints. Do not reuse
+an owner password or active reader grant. JSON only, no query, duplicate keys
+or extra fields, 4 KiB request and response caps at server and client respectively.
+
+Success: `{scope,expiresAt,match}` where `scope` echoes the account pair,
+`expiresAt` is UTC epoch milliseconds (at most one second), and `match` is
+`{space,observer,subject}` or `null` if unlinked. Invalid authorization, scope
+or shape yields an empty 403. Replies are `no-store`. A timeout, expired or
+mismatched reply gives no result. The hook only reports linked/unlinked;
+this contract cannot authorize recall. It is independent of the v2 active reader.
+
 ## Active recall (synthetic only)
 
 The independent [active rehearsal](../apps/observatory/observatory/active.py)

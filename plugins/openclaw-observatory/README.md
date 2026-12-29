@@ -7,7 +7,7 @@ reflection. It does not own the memory or context engine slot.
 
 The prompt hook checks eligibility but contributes no content. The final
 request hook can add a reviewed synthetic preference to a copy of a matching
-request. Both modes require `OBSERVATORY_REHEARSAL_SOCKET` and
+request. All modes require `OBSERVATORY_REHEARSAL_SOCKET` and
 `OBSERVATORY_REHEARSAL_TOKEN` in the disposable process. No default reader. There is no fallback to early injection. This is not a working
 native Codex route or a claim that a provider retains nothing.
 
@@ -18,6 +18,17 @@ its own view. See [selection rules and limitations](../../docs/openclaw-connecto
 and the [socket contract](../../contracts/README.md#active-recall-synthetic-only).
 The default test command includes a disposable two-space SQLite → socket →
 plugin → SDK request test. The channel metadata and grant are simulated.
+
+`synthetic-identity` is an **identity-only** adapter, not a card reader.
+In a disposable Gateway, the test sets `{"mode":"synthetic-identity","instance":"studio"}`.
+Use one stable namespace per installation, not a session key. It translates
+host-provided WebChat profiles and direct `sessions_send` sources into
+[Observatory account pairs](../../contracts/README.md#openclaw-identity-probe).
+Only `main` and canonical dashboard UUID session addresses are supported.
+A successful lookup reports `linked` or `unlinked` at debug level, not IDs.
+No changes to model requests, no identity creation or fallback to name matching.
+Missing or inconsistent evidence, cron and unsupported sources are skipped.
+This mode is separate from `synthetic-active`; no live memory release.
 
 Run from the Resonance root with the Observatory test environment ready,
 Node 24.22.1 and existing local packages:
@@ -72,7 +83,8 @@ not infer origin from missing fields. This is not a live configuration option.
 `TEST_WEBCHAT=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
 starts a temporary loopback Gateway on a trusted test host. It compares two
 proxy-backed profiles, shared Owner UI and CLI sends, and an isolated scheduled
-turn. No memory grant is connected. Account authentication alone does not prove
+turn. A scripted tool call also sends a turn between two disposable agents.
+The packaged adapter uses a private identity-only reader; no memory grant is connected. Account authentication alone does not prove
 human presence. See the isolation notes before running this test.
 
 See docs/openclaw-connector.md in Resonance for results and remaining tests.

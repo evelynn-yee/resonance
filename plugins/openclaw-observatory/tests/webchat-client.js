@@ -105,7 +105,21 @@ async function shared(ui) {
     const profile = (await rpc("users.self")).profile.id;
     assert.equal(profile, "gateway-owner");
     await send(rpc, profile, ui ? "owner-ui" : "owner-cli");
-    if (ui) return;
+    if (ui) {
+      const sessionKey = newKey();
+      await rpc("chat.send", { sessionKey, message: "Relay paper now.", idempotencyKey: randomUUID() });
+      for (let i = 0; i < 80; i++) {
+        await sleep(250);
+        const { messages } = await rpc("chat.history", { sessionKey });
+        if (messages.at(-1)?.role === "assistant" && JSON.stringify(messages.at(-1)).includes("Fold-")) {
+          assert.ok(readFileSync(join(HOME, "facts"), "utf8").split("\n").filter(Boolean).map(JSON.parse)
+            .some(f => f.agent === "owl" && f.source === "inter_session" && f.sourceTool === "sessions_send" &&
+              f.from === sessionKey));
+          return;
+        }
+      }
+      throw Error("Missing peer reply");
+    }
     const job = await rpc("cron.add", { name: "Paper", agentId: "rook", sessionTarget: "isolated",
       schedule: { kind: "at", at: new Date(Date.now() + 3600000).toISOString() },
       payload: { kind: "agentTurn", message }, delivery: { mode: "none" } });
@@ -127,8 +141,12 @@ await personal(0);
 await personal(1);
 await shared(false);
 await shared(true);
-const facts = readFileSync(join(HOME, "facts"), "utf8").trim().split("\n").map(s => JSON.parse(s));
-assert.equal(facts.length, 10);
+const all = readFileSync(join(HOME, "facts"), "utf8").trim().split("\n").map(s => JSON.parse(s));
+const facts = all.filter(f => !f.status);
+assert.equal(facts.length, 15);
+assert.deepEqual(all.filter(f => f.status).map(f => f.status), ["unlinked", "unlinked", "linked", "linked", "linked"]
+  .map(s => "Observatory identity " + s));
+console.log("identity adapter: 2 unknown profiles, 2 owner UI turns, 1 agent turn; conflicting CLI, cron and tool skipped");
 for (const { kind, sessionKey, profile } of cases) {
   const pair = facts.filter(f => f.key === sessionKey);
   const owner = profile === "gateway-owner";
@@ -142,6 +160,7 @@ for (const { kind, sessionKey, profile } of cases) {
   }
   const last = pair[1];
   assert.equal(last.source, "external_user");
+  assert.equal(last.conflict, kind === "owner-cli");
   assert.equal(last.owner, owner);
   assert.ok(last.direct && last.sameRoute && !last.storeDisabled);
   assert.ok([last.profile, last.sender, last.requester].every(id => id === profile));
