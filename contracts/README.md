@@ -46,7 +46,11 @@ or provide an atomic guarantee after it returns.
 
 Separate local Unix socket, `POST /local/v1/linked`, bearer token, JSON,
 no-store. Send `{observer,sender,cue}` with the account keys below and the
-last 2,000 UTF-16 units of the current text. The cue is not persisted. Response:
+last 2,000 UTF-16 units of the current text after dropping the recognized
+WebChat timestamp/sender wrapper for search only. Account keys come from host
+metadata, not that text. The reader does not persist the cue. An explicitly
+configured local embedding service may receive the cue and uncached eligible
+partner text. Failures keep the lexical path; no new wire fields. Response:
 `{scope:{observer,sender},expiresAt,facts}`. Expiry is Unix milliseconds,
 under one second. Facts are at most four `{kind,field,value}` rows, optionally `basis:"correction"` for owner edits, current
 stated reports only, optionally one with `mention` (a unique explicit handle,

@@ -24,6 +24,10 @@ in a directory accessible only to the two trusted processes.
    Run `TEST_LINKED=1 OPENCLAW_ROOT=... scripts/test-openclaw` from the repository
    root for an offline exercise. No live server or credentials required for tests.
 
+Optional [local semantic expansion](../../docs/openclaw-connector.md#local-semantic-expansion)
+is a **reader** setting. It does not require a new OpenClaw permission. The
+observation experiment is a bounded client test, not an installed listener.
+
 ## Original offline controls
 
 Disabled by default. Do not install on a live Gateway. The `synthetic` mode

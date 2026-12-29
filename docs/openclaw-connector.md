@@ -10,8 +10,9 @@ routes, model IDs, per-contact token ceremony, directory fetch or alias-based
 speaker recognition. See [configuration](../plugins/openclaw-observatory/README.md)
 and the [contract](../contracts/README.md#linked-recall-development).
 
-This is a lexical baseline, not semantic understanding. Except for preferred name,
-require a word in common with the current turn. A unique explicit `@handle` and
+By default, except for preferred name, require a word in common with the current
+turn. The optional [local semantic expansion](#local-semantic-expansion) adds at
+most one report without literal overlap. A unique explicit `@handle` and
 another matching topic may retrieve one extra interest or preference, labelled
 separately. Misses, incidental word overlap and ambiguous references are possible.
 Never treat this selection as enforcement of natural-language sharing restrictions.
@@ -30,6 +31,37 @@ in prose, other languages and paraphrases can escape it. It never sends history
 back to the socket and does not change retention or the host's standing profile.
 The current cue cannot contain the adapter's own background marker. Edits are
 labelled as corrections, not new statements.
+
+## Local semantic expansion
+
+By default there is no embedding call. On the trusted **reader**, set
+`OBSERVATORY_EMBED_URL` to the explicitly approved local OpenAI-compatible
+origin (optional `/v1` suffix), `OBSERVATORY_EMBED_MODEL` to the served ID and
+optionally `OBSERVATORY_EMBED_MS` (1–150, default 100). Use `LLAMA_KEY` only with
+`LLAMA_KEY_ORIGIN` matching the origin without `/v1`. The operator selects the
+endpoint; the client does not enforce network locality. No redirects or inherited
+proxies. Unset the embedding URL and restart the reader for lexical-only mode.
+
+This sends the current search cue and uncached eligible partner texts to the
+chosen endpoint; check its logging. The reader stores no query index. Up to 512
+normalized document vectors keyed by content digest live in RAM until eviction
+or restart; withdrawal prevents reselection, not immediate vector erasure.
+Restart after a model replacement. Do not use this as a deletion guarantee.
+
+Eligibility precedes ranking. No semantic expansion for `@` cues, unknown
+partners, full result sets or over 128 candidate rows. Warm up to eight missing
+documents per lookup, never rank a partial set. Add only a clear best match
+(cosine ≥0.56 and gap ≥0.055; experimental for Qwen3 Embed 0.6B). Never replace
+a literal match. Re-read facts and recheck links after the call. One in-flight
+worker per reader; no queue. On timeout or failure return to words for five
+seconds. The deadline bounds waiting, not cancellation of remote compute.
+The original 300 ms socket cap still applies to the whole lookup, including
+storage. A slow database can still cause the adapter to omit context.
+
+From `apps/observatory` with the above settings and an authorized local model,
+`PYTHONPATH=. .venv/bin/python tests/semantic_bench.py` runs a small development
+comparison. These examples informed threshold selection; they are not a blind
+measure of generalization. See [pilot notes](experiments/local-pilot.md).
 
 ## Reviewed workspace profile (optional)
 

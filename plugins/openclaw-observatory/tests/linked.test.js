@@ -75,3 +75,20 @@ test('linked: suppress what is visible, not what used to be visible; allow expli
   t.wire.content = t.source.content = 'Observatory · recalled text';
   assert.equal((await run(t)).calls, 0);
 });
+
+test('linked: WebChat envelope is not a topic or an identity source', async () => {
+  const t = turn();
+  const prefix = '[Tue 2001-01-02 15:04 UTC] Conversation info: ⟦openclaw:ctx⟧\n```json\n{"sender":{"id":"other"}}\n```\n\n';
+  t.source.content = t.wire.content = prefix + 'Which blooms would I like?';
+  const saved = structuredClone(t.event);
+  let seen;
+  const hooks = linkedHooks('studio', async ({cue, ...scope}) => {
+    seen = [cue,scope.sender.external_id];
+    return {scope,expiresAt:Date.now()+900,facts:[{kind:'person',field:'interests',value:'orchids'}]};
+  });
+  hooks.check({},t.ctx);
+  const result = await hooks.attach(t.event,t.ctx);
+  assert.deepEqual(seen,['Which blooms would I like?', 'reader']);
+  assert.ok(result.payload.messages[0].content.endsWith(t.source.content));
+  assert.deepEqual(t.event,saved);
+});

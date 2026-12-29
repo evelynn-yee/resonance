@@ -2,6 +2,7 @@
 import json
 
 from fastapi import FastAPI, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
 from .handoff import NO_STORE
@@ -33,7 +34,7 @@ def private_reader(grant, path, limit):
             query = json.loads(body.decode(), object_pairs_hook=unique)
         except (ValueError, RecursionError):
             return denied
-        result = grant.project(query)
+        result = await run_in_threadpool(grant.project, query)
         if result is None or not grant.valid(auth[0]):
             return denied
         return JSONResponse(result, headers=NO_STORE)
