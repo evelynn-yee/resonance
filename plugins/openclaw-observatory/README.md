@@ -45,5 +45,14 @@ It never calls the card service or sets audience fields. A fixed public marker
 checks actual hook permission at a loopback recorder. This diagnostic is not
 part of the packaged plugin.
 
+`TEST_CHANNEL=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
+adds a registered, signed, in-process channel rehearsal. The fixture compares
+pre-bound and new sessions in separate scratch homes. It uses an internal
+registry loader for the pinned version, the public channel SDK, a private
+Observatory socket and a loopback scripted reply recorder. An owner DM is
+expected to get a private audience but **no card read**: explicit input
+origin and the required request shape are absent. Guest and group turns
+must remain isolated. No actual messaging account or Gateway is involved.
+
 See docs/openclaw-connector.md in Resonance for results and remaining tests.
 Software: AGPL-3.0-only. Original documentation: CC BY-SA 4.0.

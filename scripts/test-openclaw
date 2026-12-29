@@ -22,6 +22,11 @@ if [ "${TEST_AUTHORITY:-}" = 1 ]; then
     OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
     "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/authority_rehearsal.py)
 fi
+if [ "${TEST_CHANNEL:-}" = 1 ]; then
+  (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp" PROBE_ROOT="$tmp" \
+    OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
+    "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/channel_rehearsal.py)
+fi
 if [ "${TEST_EMBEDDED:-}" = 1 ]; then
   mkdir -m 700 "$tmp/embedded"
   (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/embedded" PROBE_ROOT="$tmp" \

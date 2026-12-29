@@ -115,10 +115,53 @@ marker. The native fixture cannot grant access; OpenClaw supplies the checks.
 neither hook attested both a direct channel context and `external_user`
 provenance. A host permission to modify a request does not authenticate a
 participant or authorize disclosure to a provider. The strict payload selector
-also remains in force. Test an actual authenticated channel ingress in isolation
-before considering any read. Do not substitute an owner flag, a session-key
+also remains in force. The channel test below separates these checks. Do not substitute an owner flag, a session-key
 pattern, or a previous hook's audience for missing proof. These CLI tests do
 not establish the behavior of a live dashboard, child run or Codex relay.
+
+### Registered synthetic channel: authentication is not permission to read
+
+**Result on OpenClaw 2026.12.14: ordinary replies delivered, memory withheld.**
+Run `TEST_CHANNEL=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`.
+The [test host](../plugins/openclaw-observatory/tests/channel-host.js) uses
+this version's internal registry loader to activate a disposable plugin, not a
+running Gateway. Its registered inbound runtime resolves access after route
+selection, passes the original decision to `buildContext` and dispatches the
+turn. This is not evidence about a deployed WebChat or other real service.
+
+The [transport](../plugins/openclaw-observatory/tests/paper-channel.js) signs
+invented envelopes with separate ephemeral Ed25519 keys, verifies the sender,
+checks the room and rejects duplicate IDs in process. It has no public socket
+or external delivery. The test runs twice in separate homes: first with the
+reader's exact session ID and a direct root, then entirely from new sessions.
+Both use the empty native provider registration from the authority experiment.
+
+- A changed envelope, incorrect signing identity, another sender's DM room
+  and a replay stopped at the transport. A valid but unlisted sender was
+  blocked by OpenClaw's allowlist.
+- An owner DM got `owner-private` at both hooks. A guest DM claiming to be
+  the owner in its text and a group message signed by the owner each got
+  `conversation`. The group still carried an owner flag. All three were
+  delivered locally with separate user/assistant transcripts and no crossover.
+- The [observer](../plugins/openclaw-observatory/tests/channel-observer.js)
+  passed the unchanged hook arguments to the real reader checks. The matched
+  owner turn satisfied every fixed route field, including the session UUID.
+  Neither hook supplied `inputProvenance`; the final source message also
+  lacked explicit origin. The real streaming body did not declare `store:
+  false` and did not match the narrow stateless fixture selector. Missing
+  `store` is **not** evidence that anything was stored.
+- The [socket test](../apps/observatory/tests/channel_rehearsal.py) confirmed
+  the reviewed synthetic preference was readable before and after each run.
+  Across both runs there were four control reads, **zero turn reads**, six
+  scripted replies and ten rejected events. No model inference or card-assisted
+  response occurred in this test. Separate embedded positive controls use a
+  simulated authorization adapter; they do not establish channel authorization.
+
+The next prerequisite is a documented host-origin assertion that stays bound
+through final dispatch, plus a separately validated request format with an
+explicit storage policy. Do not infer `external_user` from `trigger`, a valid
+signature, an owner flag or missing provenance. Do not relax the selector just
+to make this test pass. No test plugin is installed or included in the package.
 
 ### OpenClaw Default: offline CLI dispatch
 
