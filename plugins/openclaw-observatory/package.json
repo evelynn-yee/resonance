@@ -1,6 +1,6 @@
 {
   "name": "@binary-star-labs/openclaw-observatory",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "Offline synthetic Observatory prompt rehearsal for OpenClaw",
   "private": true,
   "type": "module",

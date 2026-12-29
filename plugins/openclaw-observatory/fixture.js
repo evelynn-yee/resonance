@@ -13,7 +13,7 @@ export const rehearsal = Object.freeze({
   modelId: "no-inference",
 });
 
-export async function syntheticRead(scope) {
+export function syntheticRead(scope) {
   return {
     scope,
     expiresAt: Date.now() + 10000,

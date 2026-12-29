@@ -6,7 +6,11 @@ No HTTP interface or expansion of `private_reply`. The [test bridge](../plugins/
 wraps an invented card snapshot in `{scope, expiresAt, cards}`. Scope matches
 the fixed fictional agent, conversation, session incarnation, account,
 channel, sender and model route in [fixture.js](../plugins/openclaw-observatory/fixture.js)
-plus purpose `synthetic_prompt_v1`. It contains no prompt or transcript.
+plus purpose `synthetic_request_v1`. It contains no prompt or transcript.
+The test-only early control uses `synthetic_prompt_v1`; the two are not
+interchangeable. The read is synchronous and local. Only a matching final
+embedded turn with a non-storing fictional chat payload can receive cards.
+See [conditions and limits](../docs/openclaw-connector.md).
 Expiry is a future integer Unix timestamp in milliseconds. Cards may contain
 only boundary, person, relationship and soul strings. Unknown fields, unsafe
 framing, a field over 400 UTF-16 code units or a rendered block over 1,800

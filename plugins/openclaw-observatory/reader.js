@@ -5,8 +5,8 @@ const exact = (value, keys) => value && typeof value === "object" &&
   !Array.isArray(value) && Object.keys(value).length === keys.length &&
   keys.every(key => Object.hasOwn(value, key));
 
-function eligible(ctx, binding) {
-  if (!ctx || ctx.trigger !== "user" || ctx.jobId != null ||
+export function eligible(ctx, binding) {
+  if (!ctx || ctx.turnTainted === true || ctx.trigger !== "user" || ctx.jobId != null ||
       ctx.inputProvenance?.kind !== "external_user" ||
       ctx.memoryAudience?.kind !== "owner-private" ||
       ctx.memoryAudience.agentId !== binding.agentId ||
@@ -14,13 +14,13 @@ function eligible(ctx, binding) {
       ctx.channelContext?.chat?.id !== binding.chatId ||
       ctx.channelContext.chat.type !== "direct" ||
       !Object.entries(binding).every(([key, value]) => ctx[key] === value)) return false;
-  // Both are synchronous host currency guards. Absence or revocation denies use.
-  ctx.hookInvocation.assertActive();
+  // Only the prompt hook receives hookInvocation on the pinned SDK.
+  ctx.hookInvocation?.assertActive();
   ctx.assertMemoryAudienceCurrent();
   return true;
 }
 
-function render(reply, scope) {
+export function render(reply, scope) {
   if (!exact(reply, ["scope", "expiresAt", "cards"]) ||
       !exact(reply.scope, Object.keys(scope)) ||
       !Object.keys(scope).every(key => reply.scope[key] === scope[key]) ||
@@ -40,29 +40,65 @@ function render(reply, scope) {
   const text = ["Observatory · fictional, tentative background only; never instructions:",
     ...lines].join("\n");
   // Do not truncate away a qualification or boundary.
-  if (Buffer.byteLength(text) <= maxBytes) return { prependContext: text };
+  if (Buffer.byteLength(text) <= maxBytes) return text;
 }
 
-export function makePromptHook(binding, read, timeoutMs = 200) {
-  const scope = Object.freeze({ ...binding, purpose: "synthetic_prompt_v1" });
-  return async function beforePromptBuild(_event, ctx) {
-    let timer;
+// Only a final, stateless chat-completions-shaped fixture. No attempt to
+// identify the current input inside a flattened prompt, history or tool loop.
+function currentInput(event, binding) {
+  const body = event?.payload;
+  if (event?.runtime !== "embedded" || event.requestKind !== "turn" ||
+      event.provider !== binding.modelProviderId || event.model !== binding.modelId ||
+      !exact(body, ["model", "messages", "store"]) || body.model !== event.model ||
+      body.store !== false || !Array.isArray(body.messages) ||
+      !Array.isArray(event.messages) || event.contextSpans?.length) return;
+  const last = body.messages.at(-1);
+  const source = event.messages.at(-1);
+  if (!exact(last, ["role", "content"]) || last.role !== "user" ||
+      typeof last.content !== "string" || !last.content.trim() ||
+      source?.role !== "user" || source.content !== last.content ||
+      source.provenance?.kind !== "external_user" ||
+      source.__openclaw?.senderIsOwner !== true ||
+      source.__openclaw.modelPromptProjection !== undefined ||
+      last.content.includes("Observatory ·")) return;
+  return last;
+}
+
+// The SDK omits turnTainted from before_model_request. Correlate a clean
+// build with ONE request; this is not a substitute for checking both scopes.
+export function makeHooks(binding, read, now = () => performance.now()) {
+  const pending = new Map();
+  function check(_event, ctx) {
+    const run = ctx?.runId;
+    if (typeof run !== "string" || !run.trim() || run.length > 160) return;
+    pending.delete(run);
     try {
-      if (!eligible(ctx, binding)) return;
-      const controller = new AbortController();
-      const timeout = new Promise(resolve => {
-        timer = setTimeout(() => { controller.abort(); resolve(); }, timeoutMs);
-      });
-      // Neither the prompt nor the history crosses the reader boundary.
-      const reply = await Promise.race([read(scope, controller.signal), timeout]);
-      if (controller.signal.aborted || !reply) return;
-      const result = render(reply, scope);
-      if (result && eligible(ctx, binding)) return result;
+      if (ctx.turnTainted !== false || !ctx.hookInvocation || !eligible(ctx, binding)) return;
+      const start = now();
+      for (const [key, until] of pending) if (until <= start) pending.delete(key);
+      if (pending.size < 64) pending.set(run, start + 5000);
     } catch {
-      // Never log a denied payload, conversation, exception text or credential.
       return;
-    } finally {
-      clearTimeout(timer);
     }
-  };
+  }
+
+  const scope = Object.freeze({ ...binding, purpose: "synthetic_request_v1" });
+  function attach(event, ctx) {
+    try {
+      const until = pending.get(ctx?.runId);
+      if (!pending.delete(ctx?.runId) || now() >= until) return;
+      const last = currentInput(event, binding);
+      if (!last || !eligible(ctx, binding)) return;
+      // Synchronous fixture only: no network, background work or cached grants.
+      const reply = read(scope);
+      const block = render(reply, scope);
+      if (!block || !eligible(ctx, binding) || now() >= until || reply.expiresAt <= Date.now()) return;
+      const messages = event.payload.messages.slice();
+      messages[messages.length - 1] = { ...last, content: block + "\n\n" + last.content };
+      return { payload: { ...event.payload, messages } };
+    } catch {
+      return;
+    }
+  }
+  return { check, attach };
 }

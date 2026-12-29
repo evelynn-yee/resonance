@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makePromptHook } from "../reader.js";
+import { makeLegacyControl } from "./legacy.js";
 import { rehearsal, syntheticRead } from "../fixture.js";
 import { turn } from "./support.js";
 
 const event = Object.freeze({ prompt: "PRIVATE", messages: ["OTHER"] });
 
-test("read is scoped, never carries prompt or history and injects data only", async () => {
+test("early control: read is scoped, never carries prompt or history and injects data only", async () => {
   let args;
-  const hook = makePromptHook(rehearsal, (...params) => {
+  const hook = makeLegacyControl(rehearsal, (...params) => {
     args = params;
     return syntheticRead(params[0]);
   });
@@ -21,9 +21,9 @@ test("read is scoped, never carries prompt or history and injects data only", as
   assert.doesNotMatch(result.prependContext, /PRIVATE|OTHER|sessionId|fixture-only/);
 });
 
-test("wrong or missing identity, route, audience and provenance stop before lookup", async () => {
+test("early control: wrong or missing identity, route, audience and provenance stop before lookup", async () => {
   let reads = 0;
-  const hook = makePromptHook(rehearsal, () => { reads++; });
+  const hook = makeLegacyControl(rehearsal, () => { reads++; });
   const group = turn().channelContext;
   group.chat.type = "group";
   for (const change of [
@@ -42,7 +42,7 @@ test("wrong or missing identity, route, audience and provenance stop before look
   assert.equal(reads, 0);
 });
 
-test("scope, authority and audience are checked again after the await", async () => {
+test("early control: scope, authority and audience are checked again after the await", async () => {
   for (const mutate of [
     c => { c.modelId = "fallback"; },
     c => { c.channelContext.chat.type = "group"; },
@@ -51,7 +51,7 @@ test("scope, authority and audience are checked again after the await", async ()
   ]) {
     const ctx = turn();
     let started = false;
-    const hook = makePromptHook(rehearsal, async scope => {
+    const hook = makeLegacyControl(rehearsal, async scope => {
       started = true;
       const reply = await syntheticRead(scope);
       mutate(ctx);
@@ -62,7 +62,7 @@ test("scope, authority and audience are checked again after the await", async ()
   }
 });
 
-test("reject mismatched replies, expired grants, unexpected fields and unsafe framing", async () => {
+test("early control: reject mismatched replies, expired grants, unexpected fields and unsafe framing", async () => {
   for (const change of [
     { expiresAt: Date.now() - 1 }, { expiresAt: Infinity }, { raw: "history" },
     { cards: {} }, { cards: { person: null } }, { cards: { alias: "Finch" } },
@@ -73,26 +73,26 @@ test("reject mismatched replies, expired grants, unexpected fields and unsafe fr
       scope: { ...rehearsal, purpose: "synthetic_prompt_v1", [key]: "other" },
     })),
   ]) {
-    const hook = makePromptHook(rehearsal, async s => ({ ...await syntheticRead(s), ...change }));
+    const hook = makeLegacyControl(rehearsal, async s => ({ ...await syntheticRead(s), ...change }));
     assert.equal(await hook(event, turn()), undefined);
   }
 });
 
-test("timeout aborts a stalled reader and exceptions do not leak", async () => {
+test("early control: timeout aborts a stalled reader and exceptions do not leak", async () => {
   let signal;
-  const stalled = makePromptHook(rehearsal, (_, s) => {
+  const stalled = makeLegacyControl(rehearsal, (_, s) => {
     signal = s;
     return new Promise(() => {});
   }, 10);
   assert.equal(await stalled(event, turn()), undefined);
   assert.ok(signal.aborted);
-  const broken = makePromptHook(rehearsal, async () => { throw Error("not for the prompt"); });
+  const broken = makeLegacyControl(rehearsal, async () => { throw Error("not for the prompt"); });
   assert.equal(await broken(event, turn()), undefined);
 });
 
-test("no stale fallback after correction, withdrawal or a read failure", async () => {
+test("early control: no stale fallback after correction, withdrawal or a read failure", async () => {
   let state = "one question";
-  const hook = makePromptHook(rehearsal, async scope => state && ({
+  const hook = makeLegacyControl(rehearsal, async scope => state && ({
     ...await syntheticRead(scope), cards: { person: state },
   }));
   assert.match((await hook(event, turn())).prependContext, /one question/);

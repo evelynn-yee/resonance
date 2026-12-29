@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 : "${OPENCLAW_ROOT:?Set OPENCLAW_ROOT to the installed OpenClaw package directory}"
 sdk=$(cd "$OPENCLAW_ROOT" && pwd -P)
 node -e 'const p = require(process.argv[1]); if (p.name !== "openclaw" || p.version !== "2026.12.14") throw Error("Unexpected OpenClaw package")' "$sdk/package.json"
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${RESONANCE_TEST_TMPDIR:-/tmp}/obs-test.XXXXXXXX")
 trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$tmp"' EXIT
 tmp=$(cd "$tmp" && pwd -P)
 mkdir "$tmp/node_modules"
@@ -17,3 +17,10 @@ cp -R "$plugin"/*.js "$plugin"/*.json "$plugin/tests" "$tmp/plugin/"
   "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/connector_rehearsal.py) > "$tmp/cards.json"
 (cd "$tmp/plugin" && env -i PATH="$PATH" HOME="$tmp" OPENCLAW_STATE_DIR="$tmp/state" \
   REHEARSAL_CARDS="$tmp/cards.json" node --test tests/*.test.js)
+if [ -n "${LOSSLESS_ROOT:-}" ]; then
+  lcm=$(cd "$LOSSLESS_ROOT" && pwd -P)
+  for phase in write compact resume; do
+    (cd "$tmp/plugin" && env -i PATH="$PATH" HOME="$tmp" OPENCLAW_STATE_DIR="$tmp/state" \
+      REHEARSAL_CARDS="$tmp/cards.json" LOSSLESS_ROOT="$lcm" node tests/retention.js "$phase")
+  done
+fi

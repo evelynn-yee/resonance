@@ -1,0 +1,154 @@
+// Invoked only by scripts/test-openclaw in an isolated, empty environment.
+// Real SDK transcript and Lossless engine. No Gateway, model or live session.
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { setRuntimeConfigSnapshot } from "openclaw/plugin-sdk/runtime-config-snapshot";
+import { resolveStorePath, upsertSessionEntry } from "openclaw/plugin-sdk/session-store-runtime";
+import { appendSessionTranscriptMessagesByIdentity as append,
+  readVisibleSessionTranscriptMessageEntries as visible } from "openclaw/plugin-sdk/session-transcript-runtime";
+import { initializeGlobalHookRunner, resetGlobalHookRunner } from "openclaw/plugin-sdk/hook-runtime";
+import { getGlobalHookRunner } from "openclaw/plugin-sdk/plugin-runtime";
+import { resolveAgentHarnessBeforePromptBuildResult as build } from "openclaw/plugin-sdk/agent-harness-runtime";
+import { makeLegacyControl } from "./legacy.js";
+import { makeHooks } from "../reader.js";
+import { host, audience, request } from "./support.js";
+import { rehearsal } from "../fixture.js";
+
+const { HOME, OPENCLAW_STATE_DIR, LOSSLESS_ROOT, REHEARSAL_CARDS } = process.env;
+assert.equal(resolve(".."), HOME);
+assert.equal(OPENCLAW_STATE_DIR, join(HOME, "state"));
+assert.equal(JSON.parse(readFileSync(join(LOSSLESS_ROOT, "package.json"))).version, "1.3.0");
+const { default: lossless } = await import(join(LOSSLESS_ROOT, "dist/index.js"));
+assert.equal(lossless.id, "lossless-claw");
+setRuntimeConfigSnapshot({});
+const databasePath = join(HOME, "retention.sqlite");
+const ignored = "agent:rook:invented:direct:excluded";
+let factory;
+const noop = () => {};
+lossless.register({
+  id: lossless.id, config: {}, runtime: { config: { current: () => ({}) } },
+  pluginConfig: { databasePath, ignoreSessionPatterns: [ignored],
+    freshTailCount: 2, leafChunkTokens: 1600, leafMinFanout: 2 },
+  logger: { info: noop, debug: noop, warn: noop, error: console.error },
+  registerContextEngine(id, fn) { assert.equal(id, lossless.id); factory = fn; },
+  registerCommand: noop, registerTool: noop, on: noop,
+});
+const engine = await factory();
+const snapshots = JSON.parse(readFileSync(REHEARSAL_CARDS, "utf8"));
+const stage = process.argv[2];
+assert.ok(["write", "compact", "resume"].includes(stage));
+const contains = (object, marker) => JSON.stringify(object).includes(marker);
+const markers = ["One question", "Two options", "Paper gears", "Keep sketches private", "Observatory ·"];
+function clean(object) {
+  for (const marker of markers) assert.ok(!contains(object, marker), "retained: " + marker);
+}
+
+// Exercise both hook dispatches. Only the positive audience and channel facts
+// are synthetic. The SDK supplies hook lifetime and rejects stale invocations.
+async function prepare(binding, legacy, index, history) {
+  const read = scope => ({ scope, cards: { ...snapshots[index], boundary: "echo-canary" }, expiresAt: Date.now() + 10000 });
+  const { check, attach } = makeHooks(binding, read);
+  const early = legacy ? makeLegacyControl(binding, read) : check;
+  const typedHooks = [{ pluginId: "observatory", hookName: "before_prompt_build",
+    handler: (event, ctx) => early(event, { ...ctx, ...audience() }) }];
+  if (!legacy) typedHooks.push({ pluginId: "observatory", hookName: "before_model_request",
+    handler: attach });
+  initializeGlobalHookRunner({ hooks: [], plugins: [{ id: "observatory" }], typedHooks });
+  try {
+    const ctx = { ...host(), ...binding };
+    const input = "visible-canary: how shall we fold it?";
+    const built = await build({ ctx, prompt: input, messages: history, developerInstructions: "Policy." });
+    const { start, end } = built.promptInputRange;
+    assert.equal(built.prompt.slice(start, end), input);
+    const event = request(built.prompt);
+    const result = await getGlobalHookRunner().runBeforeModelRequest(event, { ...ctx, ...audience() });
+    if (!legacy) clean([built, event]);
+    const outgoing = (result?.payload ?? event.payload).messages.at(-1).content;
+    assert.match(outgoing, /echo-canary/);
+    for (const value of Object.values(snapshots[index])) assert.equal(outgoing.split(value).length, 2);
+    if (index > 1) assert.doesNotMatch(outgoing, /One question/);
+    if (index > 2) assert.doesNotMatch(outgoing, /Two options/);
+    // Model the recorder's projection envelope; no actual provider dispatch.
+    return { role: "user", content: input, timestamp: Date.now(),
+      __openclaw: { modelPromptProjection: { version: 1, text: built.prompt } } };
+  } finally {
+    resetGlobalHookRunner();
+  }
+}
+
+async function scenario(name, suffix) {
+  const legacy = name === "early";
+  const sessionKey = name === "late" ? rehearsal.sessionKey : "agent:rook:invented:direct:" + name;
+  const sessionId = rehearsal.sessionId.slice(0, -1) + suffix;
+  const binding = { ...rehearsal, sessionId, sessionKey };
+  const storePath = resolveStorePath(undefined, { agentId: "rook" });
+  assert.ok(storePath.startsWith(OPENCLAW_STATE_DIR + "/"));
+  const sessionTarget = { sessionKey, sessionId, storePath, agentId: "rook" };
+  const session = { sessionKey, sessionId, sessionTarget };
+  if (stage === "write") {
+    await upsertSessionEntry({ ...sessionTarget, entry: { sessionId, updatedAt: Date.now(), chatType: "direct" } });
+    const first = await prepare(binding, legacy, 1, []);
+    // Deliberately repeat one card marker in a visible assistant reply.
+    const messages = [first, ...Array.from({ length: 23 }, (_, i) => ({
+      role: i % 2 ? "user" : "assistant", timestamp: first.timestamp + i + 1,
+      content: (i ? "" : "echo-canary ") + i + " " + "fold the violet paper into a bird. ".repeat(10),
+    }))];
+    await append({ ...sessionTarget, messages: messages.map(message => ({ message })) });
+    const result = await engine.ingest({ ...session, message: first });
+    assert.equal(result.ingested, name !== "excluded");
+  }
+  const rows = await visible(sessionTarget);
+  assert.equal(rows.length, 24);
+  assert.equal(contains(rows, "One question"), legacy);
+  if (!legacy) clean(rows);
+  assert.ok(contains(rows, "echo-canary"));
+  if (name === "excluded") return;
+  const assemble = async () => (await engine.assemble({ ...session, messages: [],
+    availableTools: new Set(), prompt: "Again?", tokenBudget: 12000 })).messages;
+  const history = await assemble();
+  assert.equal(contains(history, "One question"), legacy && stage !== "resume");
+  clean(history.map(m => m.content));
+  assert.ok(contains(history, "visible-canary") && contains(history, "echo-canary"));
+  if (stage === "compact") {
+    let calls = 0;
+    const summarize = async text => {
+      calls++;
+      clean(text);
+      return "Paper craft: " + (text.match(/\w+-canary/g) ?? []).join(" ");
+    };
+    const result = await engine.compact({ ...session, tokenBudget: 1400, force: true,
+      reason: "manual", legacyParams: { summarize }, runtimeContext: { summarize } });
+    assert.ok(result.compacted && calls > 0);
+    const after = await assemble();
+    assert.ok(after.length < history.length);
+    clean(after);
+  }
+  if (!legacy && stage !== "write") await prepare(binding, false, stage === "compact" ? 2 : 3, history);
+}
+
+try {
+  await scenario("late", 1);
+  await scenario("early", 2);
+  await scenario("excluded", 3);
+  const db = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    const rows = table => db.prepare("SELECT * FROM " + table).all();
+    assert.equal(rows("conversations").length, 2);
+    assert.ok(!contains(rows("conversations"), ignored));
+    assert.equal(rows("messages").length, 48);
+    for (const table of ["messages", "message_parts", "summaries", "pending_summary_nodes"]) {
+      clean(rows(table));
+    }
+    if (stage !== "write") {
+      assert.ok(rows("summaries").length >= 2);
+      assert.ok(contains(rows("summaries"), "echo-canary"));
+    }
+  } finally {
+    db.close();
+  }
+  console.log("Lossless retention · " + stage + " passed: early, late, excluded");
+} finally {
+  await engine.dispose();
+}
