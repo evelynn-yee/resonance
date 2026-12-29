@@ -8,7 +8,7 @@ import re
 import uvicorn
 
 from observatory import identities, identity_reader, spaces, storage
-from linked_fixture import LINKED, ProbeReader, insert, serve
+from linked_fixture import UNIFIED, CARDS, LINKED, MODE, ProbeReader, insert, serve
 import signal
 import socket
 import subprocess
@@ -66,7 +66,9 @@ def prepare(home, recorder_port):
     memory_slot(home, config["plugins"])
     config["memory"]["search"]["enabled"] = True
     config["agents"]["defaults"]["heartbeat"] = {"every": "0m"}
-    config["plugins"]["entries"]["observatory"]["config"] = dict(mode="linked" if LINKED else "synthetic-identity", instance="studio")
+    config["plugins"]["entries"]["observatory"]["config"] = dict(mode=MODE, instance="studio")
+    if UNIFIED:
+        config['plugins']['entries']['observatory']['config']['capture'] = True
     if LINKED:
         config['hooks'] = {'internal': {'enabled': True}}
         config["agents"]["entries"]["rook"]["workspace"] = str(home / "workspace")
@@ -106,6 +108,8 @@ def exercise(home, server, grant):
     if LINKED:
         env.update(OBSERVATORY_LINK_SOCKET=str(home / "identity.sock"), OBSERVATORY_LINK_TOKEN=grant.token)
     env.update(OBSERVATORY_REHEARSAL_SOCKET=str(home / "identity.sock"), OBSERVATORY_REHEARSAL_TOKEN=grant.token)
+    if UNIFIED:
+        env.update(OBSERVATORY_CAPTURE_SOCKET=str(home/'capture.sock'), OBSERVATORY_CAPTURE_TOKEN=write_token)
     log = home / "gateway-output"
     with log.open("w") as out:
         gateway = subprocess.Popen(["node", str(sdk / "openclaw.mjs"), "gateway", "run"], cwd=home,
@@ -148,7 +152,7 @@ def exercise(home, server, grant):
     titles = followups = 0
     for body in server.calls:
         assert body["model"] == "no-inference" and "store" not in body
-        if not LINKED or body["messages"][-1]["role"] == "tool" or body["messages"][0]["content"].startswith("Generate a concise session title"):
+        if not LINKED or (not CARDS and body["messages"][-1]["role"] == "tool") or body["messages"][0]["content"].startswith("Generate a concise session title"):
             assert "Observatory ·" not in json.dumps(body, ensure_ascii=False)
         if body["messages"][0]["content"].startswith("Generate a concise session title"):
             titles += 1
@@ -159,6 +163,37 @@ def exercise(home, server, grant):
             assert any(t in body["messages"][-1]["content"] for t in ("Paper bird?", "Relay paper now.", "Agent paper."))
         assert not any(t in json.dumps(body) for t in (grant.token, "local-rook", "local-owl", "corvid"))
     assert len(server.calls) - titles == 8 and followups == 1, "Unexpected turn count"
+    if CARDS:
+        if UNIFIED:
+            assert all('cue' in q for q,_ in grant.results)
+            for space in spaces.registry(grant.root):
+                with spaces.lookup(grant.root,space['id']).connection() as db:
+                    messages = [r[0] for r in db.execute("SELECT source FROM experiences WHERE state='pending'")]
+                assert sorted(messages) == (['Paper bird?', 'Relay paper now.'] if space['agent']=='local-rook' else []), (space['agent'],len(messages),[len(t) for t in messages])
+            print('Unified: only the two successful linked human messages captured, no echoes or tool duplicates')
+        else:
+            assert all(set(q) == {'observer','sender'} for q, _ in grant.results)
+        assert [bool(r['cards']) for _, r in grant.results] == [False, False, True, True, True, True], len(grant.results)
+        wires = [json.dumps(b, ensure_ascii=False) for b in server.calls]
+        assert all('never-leak' not in w for w in wires)
+        assert sum('Observatory · current cards' in w for w in wires) == 4
+        for tag, count in [('amber', 3), ('indigo', 1)]:
+            selected = [(b, w) for b, w in zip(server.calls, wires) if tag + ' candor' in w]
+            assert len(selected) == count
+            for body, wire in selected:
+                assert wire.count('Observatory · current cards') == 1
+                user = next(m['content'] for m in reversed(body['messages']) if m['role'] == 'user')
+                assert (tag == 'indigo') == ('Agent paper.' in user)
+                assert tag + ' candor' in user
+                if UNIFIED:
+                    assert tag + ' paper cranes' in user
+                for value in ['candor', 'terrariums', 'mutual candor is possible']:
+                    assert wire.count(tag + ' ' + value) == 1
+                if tag == 'amber':
+                    assert 'Prefer blue paper for the kite.' in wire
+        assert any('amber candor' in w and b['messages'][-1]['role'] == 'tool' for b, w in zip(server.calls, wires))
+        print('Current cards: full owner + peer perspectives, original user on tool follow-up; no titles or cron')
+        return
     if LINKED:
         assert len(grant.results) == 5, len(grant.results)
         assert [bool(r[1]['facts']) for r in grant.results] == [False, False, True, True, True]
@@ -179,6 +214,14 @@ if __name__ == "__main__":
     home = Path.home()
     assert __debug__ and home.parent == Path(os.environ["PROBE_ROOT"]) and not any(home.iterdir())
     grant = accounts(home)
+    if UNIFIED:
+        from observatory import learning, private_reader
+        write_token = secrets.token_hex(32)
+        writer = learning.Capture(grant.root,'studio',write_token,[r['id'] for r in spaces.registry(grant.root)],'synthetic')
+        receiver = uvicorn.Server(uvicorn.Config(private_reader.private_reader(writer,'/local/v1/observe',16384),
+                                  uds=str(home/'capture.sock'),access_log=False,log_level='error',lifespan='off'))
+        collector = threading.Thread(target=receiver.run,daemon=True)
+        collector.start()
     uds = uvicorn.Server(uvicorn.Config(serve(grant), uds=str(home / "identity.sock"),
                                         access_log=False, log_level="error", lifespan="off"))
     worker = threading.Thread(target=uds.run, daemon=True)
@@ -194,6 +237,10 @@ if __name__ == "__main__":
         try:
             exercise(home, server, grant)
         finally:
+            if UNIFIED:
+                receiver.should_exit=True
+                collector.join(3)
+                assert not collector.is_alive()
             grant.token = None
             uds.should_exit = True
             worker.join(3)

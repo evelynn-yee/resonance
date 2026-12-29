@@ -113,3 +113,66 @@ test("socket errors and broader-than-granted replies omit context without cached
     assert.equal(Boolean(out?.payload), mode === "ok", mode);
   }
 });
+
+test("unified registration: two private sockets, exact 64 KiB boundary, explicit capture only", async t => {
+  const calls = [], capture = join(dir, "capture.sock"), linked = join(dir, "linked.sock");
+  let bytes = 65536;
+  async function listen(path, write) {
+    const server = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const data = JSON.parse(body);
+      calls.push({ write, method: req.method, path: req.url, auth: req.headers.authorization, data });
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      if (write) return res.end(JSON.stringify({ accepted: true }));
+      const { observer, sender } = data;
+      const reply = JSON.stringify({ scope: { observer, sender }, expiresAt: Date.now() + 900,
+        cards: null, memories: [{ kind: "interpretation", value: "Map paper" }], mentions: [] });
+      res.end(reply.padEnd(bytes));
+    });
+    await new Promise(resolve => server.listen(path, resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+  }
+  await listen(linked, false);
+  await listen(capture, true);
+  const env = { OBSERVATORY_LINK_SOCKET: linked, OBSERVATORY_LINK_TOKEN: "a".repeat(64),
+    OBSERVATORY_CAPTURE_SOCKET: capture, OBSERVATORY_CAPTURE_TOKEN: "b".repeat(64) };
+  Object.assign(process.env, env);
+  t.after(() => { for (const key of Object.keys(env)) delete process.env[key]; });
+  for (const mode of ["cards", "linked", "synthetic-identity"]) {
+    assert.deepEqual(register({ mode, instance: "studio", capture: true }), []);
+  }
+  const ctx = { agentId: "rook", sessionKey: "agent:rook:main", sessionId: "page", runId: "run", trigger: "user",
+    channel: "webchat", messageProvider: "webchat", turnTainted: false, hookInvocation: { assertActive() {} } };
+  const event = request("Where next?");
+  event.messages[0].__openclaw = { senderId: "kit", senderIdentity: { type: "profile", id: "kit" },
+    requesterOrigin: { sessionKey: ctx.sessionKey, chatType: "direct", messageProvider: "webchat", operatorProfileId: "kit" } };
+  async function run(config) {
+    const [check, attach, end] = register({ mode: "unified", instance: "studio", ...config });
+    check.handler({}, ctx);
+    const result = await attach.handler(event, ctx);
+    await end.handler({ success: true, messages: event.messages }, ctx);
+    return result;
+  }
+  assert.match((await run({})).payload.messages.at(-1).content, /Map paper/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].path, "/local/v1/linked");
+  assert.equal(calls[0].auth, "Bearer " + env.OBSERVATORY_LINK_TOKEN);
+  assert.equal(calls[0].data.cue, "Where next?");
+  bytes++;
+  assert.equal(await run({ capture: true }), undefined);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].method, "POST");
+  assert.equal(calls[2].path, "/local/v1/observe");
+  assert.equal(calls[2].auth, "Bearer " + env.OBSERVATORY_CAPTURE_TOKEN);
+  assert.equal(calls[2].data.text, "Where next?");
+  assert.deepEqual(Object.keys(calls[2].data).sort(), ["event", "observer", "sender", "text"]);
+  bytes--;
+  for (const bad of [{ OBSERVATORY_CAPTURE_SOCKET: linked }, { OBSERVATORY_CAPTURE_TOKEN: "bad" },
+    { OBSERVATORY_CAPTURE_TOKEN: env.OBSERVATORY_LINK_TOKEN }, { OBSERVATORY_CAPTURE_SOCKET: "" }]) {
+    Object.assign(process.env, env, bad);
+    assert.ok(await run({ capture: true }));
+  }
+  assert.equal(calls.filter(c => c.write).length, 1);
+});

@@ -1,5 +1,31 @@
 # OpenClaw and Observatory: local connector
 
+## Standing current cards (Layer 1, development)
+
+A separate opt-in [current cards mode](../contracts/README.md#current-cards-development)
+supplies the responding agent’s Soul Card, its Person Card for the linked
+speaker and its directional Relationship Card for that speaker. They are
+background, never commands, claims of mutual feelings or new evidence.
+No similarity threshold or word match is required. No previous messages,
+search cue, scoring, model call or index access is needed by the reader.
+
+Keep the workspace and its instructions intact. Resolve the actual sender at
+final dispatch rather than writing changing partner data into a shared file or
+bootstrap prompt. The plugin adds quoted data to the current user's text on
+**only the outgoing copy** of an eligible embedded text request. Each supported
+stateless retry and tool continuation rechecks the bound user and fetches fresh
+cards; it never puts them in tool output. A short-lived run record retains
+routing and a text digest, not the card block. `agent_end` only drops the
+binding; it captures nothing. No injection into titles, compactions, side
+questions, cron, unmatched identities, unsupported requests, or unrelated
+runs. On error, mismatched mode or timeout continue without cards. Host and
+provider logging, echoes in replies or tool calls, and downstream retention
+remain possible. This is not a guarantee of zero retention.
+
+The existing linked recall comparison remains separate. Do not treat it as an
+additional independent experience bank; it can select hypotheses already on
+these cards. No capture or writeback is enabled by either mode.
+
 ## Linked mode (development)
 
 One authenticated local request resolves observer and speaker, selects current
@@ -10,9 +36,10 @@ routes, model IDs, per-contact token ceremony, directory fetch or alias-based
 speaker recognition. See [configuration](../plugins/openclaw-observatory/README.md)
 and the [contract](../contracts/README.md#linked-recall-development).
 
-By default, except for preferred name, require a word in common with the current
-turn. The optional [local semantic expansion](#local-semantic-expansion) adds at
-most one report without literal overlap. A unique explicit `@handle` and
+With an embedding endpoint, [interpretation recall](#local-semantic-expansion)
+returns at most one tentative reading, never the supporting reports. Without
+an endpoint or explicit mode the original reports control requires word
+overlap except for preferred name. In that control only, a unique explicit `@handle` and
 another matching topic may retrieve one extra interest or preference, labelled
 separately. Misses, incidental word overlap and ambiguous references are possible.
 Never treat this selection as enforcement of natural-language sharing restrictions.
@@ -34,34 +61,43 @@ labelled as corrections, not new statements.
 
 ## Local semantic expansion
 
-By default there is no embedding call. On the trusted **reader**, set
-`OBSERVATORY_EMBED_URL` to the explicitly approved local OpenAI-compatible
-origin (optional `/v1` suffix), `OBSERVATORY_EMBED_MODEL` to the served ID and
-optionally `OBSERVATORY_EMBED_MS` (1–150, default 100). Use `LLAMA_KEY` only with
-`LLAMA_KEY_ORIGIN` matching the origin without `/v1`. The operator selects the
-endpoint; the client does not enforce network locality. No redirects or inherited
-proxies. Unset the embedding URL and restart the reader for lexical-only mode.
+Set `OBSERVATORY_RECALL=interpretations` explicitly on the trusted reader to
+keep this mode even when the embedder is unconfigured. The separate `reports`
+control cannot use an embedding service. No model or provider is enabled by
+installing the package.
 
-This sends the current search cue and uncached eligible partner texts to the
-chosen endpoint; check its logging. The reader stores no query index. Up to 512
-normalized document vectors keyed by content digest live in RAM until eviction
-or restart; withdrawal prevents reselection, not immediate vector erasure.
-Restart after a model replacement. Do not use this as a deletion guarantee.
+For semantic ranking, configure the **indexer and reader** with the same
+`OBSERVATORY_EMBED_URL` (approved local origin, optional `/v1`),
+`OBSERVATORY_EMBED_MODEL` and `OBSERVATORY_EMBED_REVISION` (defaults to model
+ID; change it when replacing weights under the same name). `LLAMA_KEY` requires
+`LLAMA_KEY_ORIGIN` matching the origin without `/v1`. The operator must check
+locality and logging. No inherited proxies or redirects. `OBSERVATORY_EMBED_MS`
+bounds reader wait to 1–150 ms (default 100), not remote computation.
 
-Eligibility precedes ranking. No semantic expansion for `@` cues, unknown
-partners, full result sets or over 128 candidate rows. Warm up to eight missing
-documents per lookup, never rank a partial set. Add only a clear best match
-(cosine ≥0.56 and gap ≥0.055; experimental for Qwen3 Embed 0.6B). Never replace
-a literal match. Re-read facts and recheck links after the call. One in-flight
-worker per reader; no queue. On timeout or failure return to words for five
-seconds. The deadline bounds waiting, not cancellation of remote compute.
-The original 300 ms socket cap still applies to the whole lookup, including
-storage. A slow database can still cause the adapter to omit context.
+After backing up and migrating the owner and space databases, point
+`OBSERVATORY_CONFIG` and `OBSERVATORY_DATA` at the existing owner mounts.
+From `apps/observatory`, explicitly refresh one authorized space:
 
-From `apps/observatory` with the above settings and an authorized local model,
-`PYTHONPATH=. .venv/bin/python tests/semantic_bench.py` runs a small development
-comparison. These examples informed threshold selection; they are not a blind
-measure of generalization. See [pilot notes](experiments/local-pilot.md).
+```sh
+.venv/bin/python -m observatory.interpretation_index "$SPACE_ID"
+```
+
+Only current approved Person and Relationship hypotheses go to the indexer’s
+embedding endpoint. SQLite stores float32 vectors by interpretation ID in that
+space. The owner can follow existing citations; no source text, reasoning or
+citations are copied to the index or sent to the agent. Treat vectors and
+backups as private. Rebuild after approvals, evidence changes or model changes.
+There is no scheduled job or indexing during chat. A rebuild rechecks the
+snapshot before replacing the index. Withdrawal, edits and retirement invalidate
+vectors; expired or challenged readings are excluded even before a refresh.
+
+The reader embeds only the ephemeral cue for eligible linked pairs. It skips
+`@` cues and rechecks eligibility and identity. Up to 128 current candidates
+are ranked with sqlite-vec cosine similarity (experimental minimum 0.56 and
+margin 0.055). Never rank a partial or mismatched set. On a miss, outage or
+stale index use only a unique best word overlap among current interpretations,
+otherwise return nothing. The old `tests/semantic_bench.py` is a synthetic
+report baseline, not a benchmark of this path.
 
 ## Reviewed workspace profile (optional)
 
@@ -602,3 +638,5 @@ context engine or exclude an entire chat to solve a per-request problem.
 4. In a later capture rehearsal, replay failures, retries and a pause across
    a long task. Expect one copy per eligible delivered exchange, no backfill
    and no promotion of generated context into new evidence.
+
+See [memory-first mode](memory-first.md) for the separate opt-in unified reader and observation writer. Existing shadow tests still do not write.

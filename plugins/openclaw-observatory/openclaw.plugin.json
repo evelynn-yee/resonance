@@ -8,7 +8,8 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "mode": { "type": "string", "enum": ["off", "linked", "synthetic", "synthetic-active", "synthetic-identity"], "default": "off" },
+      "mode": { "type": "string", "enum": ["off", "linked", "cards", "unified", "synthetic", "synthetic-active", "synthetic-identity"], "default": "off" },
+      "capture": { "type": "boolean", "default": false },
       "discord": { "type": "string", "enum": ["off", "direct", "direct-and-guild"] },
       "reviewedProfile": {
         "type": "object", "additionalProperties": false, "required": ["agentId", "directives"],

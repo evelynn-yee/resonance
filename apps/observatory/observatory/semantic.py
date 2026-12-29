@@ -1,11 +1,9 @@
 """Optional one-result semantic expansion. Never stores cues or supplies evidence."""
-import hashlib
 import json
 import math
 import os
 import threading
 import time
-from collections import OrderedDict
 from concurrent.futures import Future
 
 import httpx
@@ -39,7 +37,6 @@ class Semantic:
             raise ValueError('Embedding budget must be 1–150 ms')
         self.profile = profile
         self.budget = budget_ms / 1000
-        self.cache = OrderedDict()
         self.gate = threading.Lock()
         self.retry = 0
         headers = {}
@@ -59,48 +56,21 @@ class Semantic:
                 raw.extend(block)
         return vectors(json.loads(raw, object_pairs_hook=_unique), self.profile.model, len(texts))
 
-    def rank(self, cue, values):
-        # Cache only normalized document vectors by content digest. Eligibility is
-        # rebuilt from current cards every time, never from this cache.
-        keys = {hashlib.sha256(v.encode()).digest(): v for v in values}
-        missing = [k for k in keys if k not in self.cache]
-        if len(missing) > 8:
-            # Warm a bounded batch; do not compare an incomplete candidate set.
-            batch = missing[:8]
-            result = self.embed([keys[k] for k in batch])
-            query = None
-        else:
-            batch = missing
-            query, *result = self.embed([cue] + [keys[k] for k in batch])
-        for k in keys:
-            if k in self.cache:
-                self.cache.move_to_end(k)
-        for k, vector in zip(batch, result, strict=True):
-            self.cache[k] = vector
-        while len(self.cache) > 512:
-            self.cache.popitem(last=False)
-        if query is None:
-            return None
-        if any(len(self.cache[k]) != len(query) for k in keys):
-            self.cache.clear()
-            return None
-        scores = sorted(((math.sumprod(query, self.cache[k]), v) for k, v in keys.items()), reverse=True)
-        best, value = scores[0]
-        if best >= .56 and (len(scores) == 1 or best - scores[1][0] >= .055):
-            return value
+    def query(self, cue, deadline):
+        return self.bounded(lambda: self.embed([cue])[0], deadline)
 
-    def best(self, cue, values, deadline):
+    def bounded(self, operation, deadline):
         # Socket timeouts alone cannot bound DNS, streaming or JSON parsing.
         # One in-flight worker, no backlog; late results never reach this turn.
         end = min(deadline, time.monotonic() + self.budget)
-        if (not values or not cue.strip() or len(values) > 128 or time.monotonic() >= end
+        if (time.monotonic() >= end
                 or time.monotonic() < self.retry or not self.gate.acquire(False)):
             return None
         done = Future()
 
         def work():
             try:
-                result = self.rank(cue, values)
+                result = operation()
             except Exception:
                 self.retry = time.monotonic() + 5
                 result = None

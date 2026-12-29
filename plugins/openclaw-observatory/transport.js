@@ -1,14 +1,22 @@
+import { unifiedLimit } from "./current-cards.js";
+import { exact } from "./reader.js";
 import { request } from "node:http";
 import { isAbsolute } from "node:path";
 
-// Fixed local endpoints; no redirects, retries or caching. Only linked mode sends a cue.
+// Fixed local endpoints; no redirects, retries or caching.
 export function socketReader(socketPath, token) {
   return socketPost(socketPath, token, "/synthetic/v1/read", 4096, 300, reply =>
     !Object.keys(reply.cards).some(k => k !== "person"));
 }
 
-export function linkedSocket(socketPath, token) {
-  return socketPost(socketPath, token, "/local/v1/linked", 8192, 300, () => true);
+export function linkedSocket(socketPath, token, mode) {
+  const limit = mode === "unified" ? unifiedLimit : mode === "cards" ? 73728 : 8192;
+  return socketPost(socketPath, token, "/local/v1/linked", limit, 300, () => true);
+}
+
+export function captureSocket(socketPath, token) {
+  return socketPost(socketPath, token, "/local/v1/observe", 1024, 300,
+    reply => exact(reply, ["accepted"]) && typeof reply.accepted === "boolean");
 }
 
 export function identitySocket(socketPath, token) {

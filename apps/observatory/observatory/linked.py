@@ -1,4 +1,4 @@
-"""One local lookup per turn. No transcript store, directory export or writeback."""
+"""One local lookup per eligible request. No transcript store, directory export or writeback."""
 import os
 import re
 import secrets
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pydantic import Field, ValidationError
 
-from . import identities, library, spaces
+from . import current_cards, identities, library, spaces
 from .handoff import millis
 from .private_reader import private_reader
 from .storage import Store
@@ -16,6 +16,10 @@ from .storage import Store
 
 class Query(identities.Conversation):
     cue: str = Field(max_length=2000)
+
+
+class UnifiedQuery(Query):
+    mentionCue: str | None = Field(default=None, max_length=2000)
 
 
 def words(text):
@@ -95,7 +99,14 @@ def select(snapshot, match, cue, people):
 
 
 class LinkedReader:
-    def __init__(self, root, instance, token, semantic=None):
+    def __init__(self, root, instance, token, semantic=None, *, interpretations=False, cards=False, unified=False):
+        self.unified = unified
+        if unified and (cards or interpretations):
+            raise ValueError("Choose a single mode")
+        if cards and (semantic is not None or interpretations):
+            raise ValueError('Standing cards do not search')
+        self.cards = cards
+        self.interpretations = interpretations
         self.semantic = semantic
         if not re.fullmatch('[0-9a-f]{64}', token) or not re.fullmatch('[a-zA-Z0-9._:-]{1,80}', instance):
             raise ValueError('Set a local reader token and instance')
@@ -104,9 +115,39 @@ class LinkedReader:
     def valid(self, header):
         return bool(self.token and header.isascii() and secrets.compare_digest(header, 'Bearer ' + self.token))
 
+    def lookup(self, store, match, cue, deadline):
+        if not self.interpretations and self.semantic is None:
+            with store.connection() as db:
+                db.execute('BEGIN')
+                return select(library.snapshot(db), match, cue, spaces.identities(db))
+        from . import interpretation_index as index
+        terms = words(cue)
+        if not terms or '@' in cue:
+            return []
+        with store.connection() as db:
+            db.execute('BEGIN')
+            rows = index.eligible(db, match.observer, match.subject)
+        if not rows:
+            return []
+        vector = None
+        if self.semantic and len(rows) <= 128:
+            vector = self.semantic.query(cue, deadline)
+        with store.connection() as db:
+            db.execute('BEGIN')
+            fresh = index.eligible(db, match.observer, match.subject)
+            if vector and fresh == rows and time.monotonic() < deadline:
+                hit = index.nearest(db, rows, self.semantic, vector)
+                if hit:
+                    return [hit.projection()]
+            # Never fall through to the fact reader, even with no usable vectors.
+            matches = sorted(((len(terms & words(row.text)), row.id, row) for row in fresh), reverse=True)
+            if matches and matches[0][0] and (len(matches) == 1 or matches[0][0] > matches[1][0]):
+                return [matches[0][2].projection()]
+            return []
+
     def project(self, query):
         try:
-            item = Query.model_validate(query)
+            item = (UnifiedQuery if self.unified else identities.Conversation if self.cards else Query).model_validate(query)
         except ValidationError:
             return None
         deadline = time.monotonic() + .175
@@ -114,31 +155,29 @@ class LinkedReader:
         if (a.harness != 'openclaw' or a.instance != self.instance or b.instance != self.instance or
                 not (b.harness == 'openclaw' or b.harness == 'discord' and b.kind == 'human')):
             return None
-        if 'Observatory ·' in item.cue:
+        if not self.cards and 'Observatory ·' in item.cue:
             return None  # do not search using our own injected block
         pair = identities.Conversation(observer=a, sender=b)
         match = identities.resolve(self.root, pair)
-        facts = []
+        response = {'cards': None} if self.cards else {'facts': []}
+        if self.unified:
+            response = dict(cards=None, memories=[], mentions=[])
         if match:
             store = spaces.lookup(self.root, match.space)
-
-            def current():
+            if self.unified:
+                from . import recall
+                response = recall.project(store, match, item, self.semantic, deadline)
+                if response is None:
+                    return None
+            elif self.cards:
                 with store.connection() as db:
                     db.execute('BEGIN')
-                    return candidates(library.snapshot(db), match, item.cue, spaces.identities(db))
-
-            ranked, handle = current()
-            facts = choose(ranked, handle)
-            if self.semantic and len(facts) < 4 and words(item.cue) and '@' not in item.cue:
-                values = [v for _, _, _, field, v, extra, _ in ranked if not extra and field != 'preferred_name']
-                if values and any(not row[0] and row[3] != 'preferred_name' for row in ranked):
-                    best = self.semantic.best(item.cue, values, deadline)
-                    # Never hold a DB transaction during model I/O. Re-read even on timeout.
-                    fresh = current()
-                    facts = choose(*fresh, best if fresh == (ranked, handle) else None)
+                    response['cards'] = current_cards.project(db, match)
+            else:
+                response['facts'] = self.lookup(store, match, item.cue, deadline)
             if match != identities.resolve(self.root, pair):
                 return None
-        return dict(scope=pair.model_dump(), expiresAt=millis() + 900, facts=facts)
+        return dict(scope=pair.model_dump(), expiresAt=millis() + 900, **response)
 
 
 def reader(grant):
@@ -150,4 +189,12 @@ def factory():
     root = Store(Path(os.environ['OBSERVATORY_CONFIG']), Path(os.environ['OBSERVATORY_DATA']))
     spaces.registry(root)
     from .semantic import configured
-    return reader(LinkedReader(root, os.environ['OBSERVATORY_INSTANCE'], os.environ['OBSERVATORY_LINK_TOKEN'], configured()))
+    if os.getenv('OBSERVATORY_RECALL') == 'cards':
+        return reader(LinkedReader(root, os.environ['OBSERVATORY_INSTANCE'], os.environ['OBSERVATORY_LINK_TOKEN'],
+                                   cards=True))
+    model = configured()
+    mode = os.getenv('OBSERVATORY_RECALL', 'interpretations' if model else 'reports')
+    if mode not in ('reports', 'interpretations', 'unified') or mode == 'reports' and model:
+        raise ValueError('Use unified, cards, interpretations, or reports without embeddings')
+    return reader(LinkedReader(root, os.environ['OBSERVATORY_INSTANCE'], os.environ['OBSERVATORY_LINK_TOKEN'],
+                               model, interpretations=mode == 'interpretations', unified=mode == 'unified'))

@@ -34,8 +34,8 @@ examples and settings, not the Distillery owner password or the source lineage.
 Forge also has an independent CPU experiment for recovering weight differences
 after GGUF quantization. Lower weight error is not evidence of better behaviour.
 
-The development [OpenClaw connector](openclaw-connector.md) can read local
-cards for a linked speaker. It never captures conversations into Observatory.
+The development [OpenClaw connector](openclaw-connector.md) can provide the
+three current cards for a linked pair or perform a separate topical lookup. It never captures conversations into Observatory.
 The owner can submit direct reports or pre-scored observations separately.
 
 ## Single-user target
@@ -63,3 +63,7 @@ Withdraw the matching bundle in Forge too, and account for any adapter copies.
 A new model is never promoted into a running assistant by this pipeline.
 See [contracts](../contracts/README.md) for the precise handoffs and
 [deployment](../deploy/README.md) for the separate data paths.
+
+## Experimental memory-first path
+
+[Schema 16 and unified recall](memory-first.md) add a separate opt-in worker, capture grant, independent interpretations and understandings, and scheduled card consolidation. Older card-first paths and their safety boundaries remain separate.

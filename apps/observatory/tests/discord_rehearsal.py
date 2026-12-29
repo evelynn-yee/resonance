@@ -13,7 +13,7 @@ import uvicorn
 from channel_rehearsal import prepare
 from embedded_rehearsal import Recorder
 from observatory import identities, identity_reader, spaces, storage
-from linked_fixture import LINKED, ProbeReader, insert, serve
+from linked_fixture import UNIFIED, CARDS, LINKED, MODE, ProbeReader, insert, serve
 
 
 class Stub(Recorder):
@@ -37,7 +37,7 @@ def exercise(home, server):
     (home / "invented/index.js").write_text('export { default } from "../observatory/tests/discord-ingress.js";\n')
     config = json.loads(cfg.read_text())
     config["plugins"]["entries"]["observatory"]["config"] = dict(
-        mode="linked" if LINKED else "synthetic-identity", instance="studio", discord="direct-and-guild")
+        mode=MODE, instance="studio", discord="direct-and-guild")
     config["commands"] = {"ownerAllowFrom": ["discord:111111111111111111"]}
     cfg.write_text(json.dumps(config))
     root = storage.Store(home / "config", home / "cards")
@@ -77,6 +77,14 @@ def exercise(home, server):
         assert res.returncode == 0, res.stderr.replace(grant.token, "[redacted]")[-1000:]
         assert len(grant.results) == 3 and len(server.calls) == 4, (len(grant.results), len(server.calls))
         for (request, result), sender in zip(grant.results, [kit, kit, fern], strict=True):
+            if UNIFIED:
+                assert 'Paper bird?' in request.pop('cue')
+                request.pop('mentionCue',None)
+                assert bool(result['memories']) == (sender == kit)
+            if CARDS:
+                assert request == dict(observer=observer, sender=sender)
+                assert bool(result['cards']) == (sender == kit)
+                continue
             if LINKED:
                 assert 'Paper bird?' in request.pop('cue')
                 assert bool(result['facts']) == (sender == kit)
@@ -86,7 +94,10 @@ def exercise(home, server):
             assert result["match"] == (shared if sender == kit else None)
         if LINKED:
             for i, call in enumerate(server.calls):
-                assert ('paper lapwing' in json.dumps(call)) == (i < 2), i
+                if UNIFIED:
+                    assert ('amber paper cranes' in json.dumps(call)) == (i < 2)
+                for word in (['amber candor', 'amber terrariums', 'amber mutual candor is possible'] if CARDS else ['paper lapwing']):
+                    assert (word in json.dumps(call)) == (i < 2), i
             print('Linked Discord DM + guild: one request per human; no card for stranger or bot')
         for marker in (grant.token, 'never-leak' if LINKED else "Observatory ·", "local-rook", "local-kit", "profile-A"):
             assert marker not in json.dumps(server.calls, ensure_ascii=False)

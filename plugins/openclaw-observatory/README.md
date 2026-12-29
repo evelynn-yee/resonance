@@ -1,10 +1,13 @@
 # Observatory · development OpenClaw connector
 
+> Memory-first development path: [setup, scheduled consolidation and synthetic example](../../docs/memory-first.md). Off by default; do not enable on a production profile.
+
 Disabled by default. In an isolated local installation, link the OpenClaw agent
 and partner accounts once in the space editor. Use the same instance name for
 Discord and WebChat. The private reader shares the existing Observatory mounts;
-it does not start a queue, initialize a database or call a provider. Use a socket
-in a directory accessible only to the two trusted processes.
+it does not start a queue or initialize a database. Semantic recall may use an
+embedding provider. Place sockets in directories accessible only to the trusted
+processes.
 
 1. Set `OBSERVATORY_CONFIG`, `OBSERVATORY_DATA`, `OBSERVATORY_INSTANCE` on the
    reader and share `OBSERVATORY_LINK_SOCKET` (absolute path) and a fresh
@@ -24,9 +27,102 @@ in a directory accessible only to the two trusted processes.
    Run `TEST_LINKED=1 OPENCLAW_ROOT=... scripts/test-openclaw` from the repository
    root for an offline exercise. No live server or credentials required for tests.
 
-Optional [local semantic expansion](../../docs/openclaw-connector.md#local-semantic-expansion)
-is a **reader** setting. It does not require a new OpenClaw permission. The
-observation experiment is a bounded client test, not an installed listener.
+### Current cards instead of topic search
+
+Use the same private reader, socket and identity links as above. The rehearsal
+sets `allowConversationAccess`, `allowPromptModification` and `allowModelRequest`
+to `true` under `plugins.entries.observatory.hooks`, not inside `config`.
+Explicitly set `OBSERVATORY_RECALL=cards` on the reader and use this
+plugin configuration for WebChat and linked agent messages:
+
+```json
+{"mode":"cards","instance":"studio"}
+```
+
+No embedding endpoint needed. Use `discord: "direct"` for DMs only if the
+space is appropriate; `direct-and-guild` also exposes the full current card
+context to model requests for linked guild speakers. Do not opt in by default.
+Leave `reviewedProfile` unset to keep the normal workspace profile intact.
+This is request-only context, not a replacement for workspace instructions.
+See [content and limits](../../contracts/README.md#current-cards-development).
+Run `TEST_CARDS=1 OPENCLAW_ROOT=... scripts/test-openclaw` for the invented
+Discord SDK and disposable WebChat Gateway exercises. Set `TEST_LINKED=1`
+as well for the original cue-based controls.
+
+### Unified context (opt-in, development)
+
+Use the same hook permissions, linked accounts and private reader as `cards`.
+Select `OBSERVATORY_RECALL=unified` on the reader and configure the plugin:
+
+```json
+{"mode":"unified","instance":"studio"}
+```
+
+This mode sends more text than `cards`. Each eligible embedded request,
+including a supported retry or tool continuation, makes one 300 ms
+`POST /local/v1/linked` with `{observer,sender,cue}`. `cue` is the current
+user's text, not a tool result or a previous injection. A recognized WebChat
+sender wrapper is removed; the last 2,000 UTF-16 units are used for lookup.
+Only unified may also send `mentionCue`: one immediately preceding user and
+assistant exchange, separated by a newline, at most 2,000 UTF-16 units total.
+The prior user must resolve to the same pair, and both plain-text messages
+must match the outgoing request. An incomplete, projected, mixed-media,
+ambiguous or overlong exchange is skipped. This extra cue is for mention
+matching only, not semantic search or capture. Choose `cards` instead if
+no message text should reach the reader.
+
+The response must be exactly `{scope,expiresAt,cards,memories,mentions}`,
+within 65,536 UTF-8 bytes. Scope is the account pair alone. Standing cards use
+the same complete schema as `cards`, regardless of topic. A linked pair can
+have no current cards yet (`null`) and still receive optional context; an
+unlinked pair gets `null` and two empty arrays. Up to four memories carry
+`kind` (`interpretation` or `understanding`) and `value` (800 UTF-8 bytes
+maximum). Up to two mentions carry `label`, `person` and `relationship`;
+the two card objects may be empty. Optional values already present on the
+cards, in this request or earlier in the optional data are suppressed by
+normalized text comparison, not semantic matching. The optional block uses
+at most 8 KiB of remaining space; it never clips standing cards or individual
+values. An invalid response, stale scope or timeout contributes nothing.
+Only the outgoing user-message copy changes, not tool results, the original
+prompt, standing policy or stored history. Replies can still echo context.
+
+#### Optional observation of successful user turns
+
+**Off by default.** Only with separate authorization for processing and
+retaining user text, add `"capture":true` to **unified** config. Supply
+`OBSERVATORY_CAPTURE_SOCKET` (a different absolute private socket path) and
+`OBSERVATORY_CAPTURE_TOKEN` (a different random 32-byte lowercase hex bearer).
+Missing, invalid or reused writer settings disable capture. Check the writer's
+own storage, permissions and destinations first. A reader miss, timeout or
+unlinked result is not a privacy filter: the writer must independently check
+both links and decide whether to accept the observation.
+
+A successful `agent_end` must match the validated embedded request, session,
+route, pair and latest user source. The adapter retains a short-lived binding
+and digests, not a copy of the message. It sends `POST /local/v1/observe`
+with exactly `{observer,sender,event,text}`: only the current user text after
+removing the recognized WebChat envelope, up to 800 Unicode characters (skip,
+never truncate). No prior exchange, assistant reply, tool data or injected
+background. `event` is a 64-digit lowercase SHA-256 digest scoped to the
+session and native message ID or run ID. No automatic retry or durable client
+queue. The last 256 event digests suppress local duplicates; the receiver
+must deduplicate across restarts. Its JSON response is `{"accepted":true}`
+or `{"accepted":false}`. Capture failures do not affect the reply.
+
+Require an `external_user` source, a verified WebChat profile or an explicitly
+human Discord sender. Discord is separately opt-in as above. Missing or unknown
+Discord provenance, agents, bots, changed or unsuccessful turns are skipped.
+WebChat may save a version-1 replay envelope at turn end: require exact equality
+with the saved plain text and the digest of the human text verified at dispatch.
+Other projections are rejected. Account identity does **not** prove a human was at the keyboard;
+`agent_end` success does not prove delivery. Do not enable capture for shared
+or automated accounts. The adapter cannot detect all human-pasted echoes.
+
+### Topic search
+
+Optional [interpretation-only recall](../../docs/openclaw-connector.md#local-semantic-expansion)
+is a **reader** setting. It does not require a new OpenClaw permission. The original
+shadow observation experiment is a bounded client test, separate from unified capture.
 
 ## Original offline controls
 
@@ -92,6 +188,9 @@ The second command adds a three-process retention test using OpenClaw
 2026.12.14 and Lossless Claw 1.3.0 with synthetic SQLite sessions. It needs
 a private temporary directory (default under /tmp). No Gateway connection
 or model is required. Positive audience and request metadata are simulated.
+The unified scenario checks standing, memory and mention markers on the outgoing
+request and a tool follow-up, then checks the transcript, Lossless replay,
+summary and restart for leaks. A deliberately visible echo is a separate control.
 
 The third command also needs the bundled Codex 0.178.0 executable, a
 loopback socket and `timeout`. It runs a separate test-only hook, a disposable

@@ -41,15 +41,43 @@ Do not treat model correctness as equivalent to successful retrieval.
 ## Observation only
 
 `observatory.shadow.Shadow` runs on the trusted caller side, not the link socket.
-Supply an explicitly authorized local llama profile, matching `LLAMA_ORIGIN`,
-agent and sender. Call `observe` only on a verified, pre-screened user turn in
-the approved session, with its original text, role, event ID and authorization
-and veto decisions. A caller-supplied ID or flag is not proof. Never forward
-vetoed material. The caller must handle corrections, pins, scope and source
-identity before invoking the experiment. `finish()` drains a bounded, single
-worker and returns a local report. Do not import it into cards. No database,
-write API, provider fallback or standing subscription. Verify database equality
-and ask a fresh chat about a shadow-only fact before shutting down the pilot.
+The default workflow for this adapter is now **interpret, then score both**.
+Supply an explicitly authorized interpreter role, local scorer with a prompt
+for the joint output, matching `LLAMA_ORIGIN`, and verified agent and sender.
+No provider is selected implicitly. For example, with the operator's approved
+settings and both destinations enabled:
+
+```python
+from observatory import card_models, llama, shadow
+
+profile = llama.Profile(url=local_origin, model=scorer_id, prompt=joint_prompt,
+                        output=shadow.JOINT)
+role = card_models.Role(provider=interpreter_provider, model=interpreter_id)
+pilot = shadow.Shadow(profile, agent, sender, interpreter=role, limit=8)
+```
+
+A trusted caller may bind its own `generate(role, prompt, data, schema)` transport
+instead of the configured card provider. Verify the requested provider and model;
+never forward failures to another service. Only call `observe` for pre-screened,
+authorized user turns after checking the original event, speaker, session,
+overrides, restrictions and duplicates. Permission must cover both destinations.
+No implicit upgrade of saved inbox jobs, direct reports or pre-scored submissions.
+
+1. The interpreter receives only `memory`. It returns a short `interpretation`
+   and classifies the original text. This is not card synthesis or approval.
+2. The scorer receives exactly `memory` and `interpretation`. No prior lookup,
+   embeddings or retrieved hypotheses. Require the ordinary seven ratings,
+   three flags and reason plus `fit` (`supported`, `unclear`, `contradicted`).
+3. Evaluate the ordinary score independently. Unclear or contradicted readings
+   require review even on KEEP. Malformed output or failed inference yields
+   review, with no raw-only fallback. A proposal uses the exact source, never
+   generated text. KEEP does not accept a hypothesis or bypass card checks.
+
+`finish()` drains a bounded worker and returns a sensitive, in-memory report.
+Do not import it into cards. No writeback, reader, embedding client or standing
+subscription. Confirm database equality and check a fresh session for leakage.
+
+### Historical raw-first comparison
 
 Initial extraction rewrote quotes, failed validation on six of eight examples
 and once lost a negation. The revised experiment classifies instead of extracting:

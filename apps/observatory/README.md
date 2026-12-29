@@ -1,5 +1,7 @@
 # Observatory 0.5.1 · Unraid handoff
 
+> Memory-first development path: [setup, scheduled consolidation and synthetic example](../../docs/memory-first.md). Off by default; do not enable on a production profile.
+
 What deserves to be remembered? Run observations through a scoring and review queue.
 
 [Resonance](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/README.md) · [Architecture](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/docs/architecture.md) · [Contracts](https://gitea.evelynn.dev/binary-star-labs/resonance/src/branch/main/contracts/README.md)
@@ -44,7 +46,7 @@ Stop the old service and take a cold backup before testing on copies.
    ASCII string of 16+ characters (e.g. generate locally with `openssl rand -hex 24`).
    The username is **owner**. Restrict .env permissions, e.g. `chmod 600 .env`.
    Never post the file or the full rendered Compose config.
-4. Follow Start below. This development branch migrates schemas 1–13 to 14 on first boot. Existing
+4. Follow Start below. This development branch migrates schemas 1–15 to 16 on first boot. Existing
    settings, diagnostic IDs and jobs should survive. Check these before use.
    Running old code on the migrated database is not a rollback.
 
@@ -54,7 +56,7 @@ Keep the newer data intact. The old release cannot see changes made after backup
 
 ## Card library · unreleased development version
 
-**Local experiment.** Starting this code migrates the database to schema 14.
+**Local experiment.** Starting this code migrates the database to schema 16.
 Use empty directories or stopped test copies, never operational mounts. To try it
 from this directory after development setup, in a fresh shell:
 
@@ -96,6 +98,12 @@ to stop. The test data remains in the temporary directory until removed.
    live agent connection, automatic identity matching, multi-source synthesis,
    model training or write to agent instructions. This small test library
    loads the full owner view, not a paginated production data set.
+
+## Interpretation vectors (schema 15)
+
+Migration adds an empty per-database index, not a data export or backfill.
+See [interpretation recall](../../docs/openclaw-connector.md#local-semantic-expansion)
+for explicit per-space indexing, privacy, model revision and reader settings.
 
 ## Rejected echoes (schema 14)
 
@@ -253,7 +261,7 @@ pair. An optional focus adds one relationship dimension. A reader can select
 any dimension of that relationship, not just the preview selection. **Issue
 reader** replaces any existing token. Treat it like a password: shown once,
 expires in one hour or at service restart; revoke it here sooner if needed.
-Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-14-development).
+Use loopback or authenticated TLS. See the [contract](../../contracts/README.md#observatory-agent-spaces--schema-16-development).
 The offline [study protocol](tests/influence.md) exercises hypothetical
 transfer with fixed notes. The synthetic host rehearsal in
 `observatory/rehearsal.py` tests explicit channel, conversation, sender, agent,
@@ -327,7 +335,8 @@ details: check the destination before sending. Both configured providers must be
   references do not prove the conclusion.
 - Approval replaces the prior understanding, never the facts or their
   preview. Dismissing a new draft keeps the approved interpretation. Retire
-  it to stop displaying it. Neither draft nor approval feeds future prompts.
+  it to stop displaying it. Neither draft nor approval feeds new synthesis. Current approved readings can
+  reach reply requests in the opt-in [connector](../../docs/openclaw-connector.md).
 - Revisions, changes to visible support or crossing a validity boundary in
   this field hide stale results, including drafts. Request a new review if
   needed. Hiding is not erasure: old rows and backups can retain text.
@@ -382,7 +391,7 @@ From `apps/observatory` with the development environment installed:
 This scripted example creates temporary settings and a temporary database,
 prints three views of the same relationship and removes the temporary files.
 It doesn't use configured mounts, a model or a network. In contrast, **starting
-the application** on this branch upgrades its database to schema 14. Use clean
+the application** on this branch upgrades its database to schema 16. Use clean
 test directories or a stopped copy, not an operational installation.
 
 The trusted fixture binds a retained observation to one observer and one
@@ -528,7 +537,7 @@ backup directory on a separate device:
 Check the copy succeeded and save the source snapshot separately. To restore,
 keep the original stopped, copy the backed-up directories to fresh paths,
 restore matching credentials and update CONFIG_PATH and DATA_PATH to the
-copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, original spaces for 10, reflection for 11, identity links for 12, blind review for 13, this branch for 14):
+copies. Use the matching Compose files. Use the matching verifier (0.5.1 for schema 4, the original card experiment for 5, the initial library for 6, two-tier review for 7, timelines for 8, field understanding for 9, original spaces for 10, reflection for 11, identity links for 12, blind review for 13, rejected echoes for 14, legacy interpretation vectors for 15, this branch for 16):
 
     docker compose build
     docker compose run --rm --no-deps observatory python -m observatory.verify

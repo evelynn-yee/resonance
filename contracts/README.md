@@ -42,6 +42,35 @@ across awaits. Resolve afresh, skip absent links and never pass external
 account metadata into card text. A lookup doesn't prove a caller's identity
 or provide an atomic guarantee after it returns.
 
+## Current cards (development)
+
+Opt in on both ends: `OBSERVATORY_RECALL=cards` on the local reader and
+plugin `mode: "cards"`. Same authenticated Unix socket and `POST /local/v1/linked`
+as below but a mutually exclusive request schema: **only** `{observer,sender}`.
+No cue or search. No automatic upgrade from linked recall. Both identity links
+are required and rechecked. Response `{scope:{observer,sender},expiresAt,cards}`;
+`cards` is null for unknown/empty or over-budget sets. No partial fallback.
+
+`cards` has exactly `soul` (observer → self), `person` and `relationship`
+(observer → actual sender); each is a map of current fields to nonempty arrays
+of strings or `{"tentative": "…"}` readings, e.g.:
+
+```json
+{"soul":{"values":["Candor"]},"person":{"interests":["Kites","Birds"]},"relationship":{"trust":["I can ask for help."],"atmosphere":[{"tentative":"I may be more relaxed."}]}}
+```
+
+One SQLite snapshot. All distinct current field values, including reviewed
+corrections. A field can be verbatim a report; only the current wording, never
+its evidence object or another copy of the source, crosses the socket. Inferred
+values and approved current hypotheses remain tentative. Only current enduring
+and atmosphere hypotheses, not lens inputs. Omit disputed fields, pending,
+retired, withdrawn, challenged hypotheses, obsolete/future entries, history,
+shared history, changes, development, turning points, display labels, identity
+aliases from the directory, citations, reasons, IDs, timestamps and votes.
+A card can be empty. Require all three objects; no truncation or top-k. Limit
+64 KiB compact UTF-8 card JSON, 72 KiB response envelope, 300 ms socket timeout.
+Do not send this data to a model or audience without appropriate permission.
+
 ## Linked recall (development)
 
 Separate local Unix socket, `POST /local/v1/linked`, bearer token, JSON,
@@ -49,12 +78,22 @@ no-store. Send `{observer,sender,cue}` with the account keys below and the
 last 2,000 UTF-16 units of the current text after dropping the recognized
 WebChat timestamp/sender wrapper for search only. Account keys come from host
 metadata, not that text. The reader does not persist the cue. An explicitly
-configured local embedding service may receive the cue and uncached eligible
-partner text. Failures keep the lexical path; no new wire fields. Response:
+configured local embedding service may receive the cue. Response:
 `{scope:{observer,sender},expiresAt,facts}`. Expiry is Unix milliseconds,
-under one second. Facts are at most four `{kind,field,value}` rows, optionally `basis:"correction"` for owner edits, current
-stated reports only, optionally one with `mention` (a unique explicit handle,
-not the speaker). No Soul, disputed, tentative or withdrawn content. Unknown
+under one second. Two mutually exclusive payloads use this envelope:
+
+- Interpretation mode: zero or one `{kind,field,value,basis:"interpretation"}`.
+  Only the linked observer’s current approved Person or Relationship hypothesis
+  for the partner. The adapter labels it tentative, not evidence or a command.
+  No mentions, mixed rows, raw reports, reasons or citations. Word fallback
+  uses interpretations only. Schema 15 adds `interpretation_vectors` keyed to
+  `understandings.id`, with model, revision, text digest, dimensions, float32
+  blob and creation time. Only a separate owner rebuild embeds hypotheses.
+- Reports control: up to four current stated `{kind,field,value}` rows, optionally
+  `basis:"correction"` for owner edits, optionally one with `mention` (a unique
+  explicit handle, not the speaker). No embedding service or tentative reports.
+
+No Soul, disputed or withdrawn content. Unknown
 pair: empty facts. Invalid namespace or credentials: 403. No writes or
 other endpoints. The single-instance token authorizes this reader, not the
 old rehearsal or private-reply routes. A credential holder can query linked
@@ -280,7 +319,7 @@ returns 502 without saving. Busy, stale or ineligible requests return 409.
 Model revision and field snapshot are checked across inference. Review and
 read revalidate the field. Old interpretations remain stored but hidden.
 
-## Observatory agent spaces · schema 14 (development)
+## Observatory agent spaces · schema 16 (development)
 
 All routes except the private reply endpoint require owner
 authentication; owner POSTs require the usual `X-Observatory: 1` header.
@@ -398,3 +437,10 @@ No legacy library, Inbox or training feed is imported.
   alone. Their queue stage is personal. Soul fields also include
   `developing_interests`, `intellectual_influences`, `open_questions`.
   Comparison is an owner-side projection, not a new API or write grant.
+
+## Unified Observatory (development)
+
+[Operator workflow and examples](../docs/memory-first.md). Separate protected Unix sockets, different credentials. JSON POST only, no query parameters, 16 KiB request limit, no duplicate keys, bearer token, no-store. Existing linked and cards modes are unchanged.
+
+* `POST /local/v1/linked` with `OBSERVATORY_RECALL=unified`: exact linked `{observer,sender,cue,mentionCue?}`. Both cues max 2,000 characters. The optional verified prior exchange is used only for names. Answer `{scope:{observer,sender},expiresAt,cards,memories,mentions}`. Lifetime ≤ 1 second. Transport budget 300 ms, 65,536 bytes. `cards` uses the existing three-card shape or null. `memories` has up to four `{kind:interpretation|understanding,value}` (800 UTF-8 bytes each). `mentions` has up to two `{label,person,relationship}` using current card fields, no IDs or evidence. An unlinked pair gets null and two empty lists. A linked pair with no standing cards may still receive optional background. Optional block budget 8 KiB. No model-facing field grants write permission.
+* `POST /local/v1/observe` on the separate opted-in writer: `{observer,sender,event,text}`; same verified accounts, human speaker, allowlisted space, lowercase 64-hex event, one source up to 800 characters. Answer `{accepted:boolean}` confirms queue receipt, not retention. Wrong authority or malformed input is denied. Do not send scores, generated context, agent replies or history. The writer is a trusted capability, not a user-facing endpoint.

@@ -83,3 +83,30 @@ test("Discord: refuse swapped speakers or a changed message during lookup", asyn
   assert.deepEqual(await run(turn(), "direct", x => x.meta.transport.messageId = "666666666666666666"),
     { calls: [pair(kit)], reports: [] });
 });
+
+test('unified Discord capture needs a proven external human; native message ID survives run retries', async () => {
+  const { linkedHooks } = await import('../linked.js');
+  for (const type of ['direct', 'channel']) {
+    const writes = [];
+    const hooks = linkedHooks('studio', () => undefined, { unified: true, capture: true, discord: 'direct-and-guild', observe: data => writes.push(data) });
+    const t = turn(type);
+    Object.assign(t.event, { runtime: 'embedded', payload: { messages: [{ role: 'user', content: t.user.content }] } });
+    async function submit() {
+      hooks.check({}, t.ctx); await hooks.attach(t.event, t.ctx);
+      await hooks.end({ success: true, messages: [t.user] }, t.ctx);
+    }
+    await submit();
+    t.user.provenance = { kind: 'external_user', sourceChannel: 'discord' };
+    await submit();
+    t.identity.senderKind = 'bot'; await submit();
+    assert.equal(writes.length, 0);
+    t.identity.senderKind = 'human'; await submit();
+    t.ctx.runId = 'retried'; await submit();
+    assert.equal(writes.length, 1);
+    assert.deepEqual(writes[0].sender, pair(kit).sender);
+    assert.equal(writes[0].text, t.user.content);
+    t.meta.transport.messageId = '666666666666666666'; await submit();
+    assert.equal(writes.length, 2);
+    assert.notEqual(writes[0].event, writes[1].event);
+  }
+});

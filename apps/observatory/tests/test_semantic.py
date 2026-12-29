@@ -3,6 +3,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+import fact_baseline
 import test_linked
 from observatory import semantic, library, llama
 
@@ -14,7 +15,8 @@ class Hybrid(unittest.TestCase):
         self.addCleanup(self.env.doCleanups)
         self.env.report('paper maps')
         self.env.report('orchids', field='interests')
-        self.model = semantic.Semantic(llama.Profile(url='http://localhost', model='demo'), 40)
+        self.env.reader = fact_baseline.Reader(self.env.root, 'stage', 'a' * 64)
+        self.model = fact_baseline.Model(llama.Profile(url='http://localhost', model='demo'), 40)
         self.addCleanup(self.model.client.close)
         self.env.reader.semantic = self.model
         self.get = lambda cue: [f['value'] for f in self.env.facts(cue)]

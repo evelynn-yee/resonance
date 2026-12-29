@@ -175,4 +175,4 @@ class Migration(unittest.TestCase):
             self.assertIsNone(identities.resolve(root, pair))
             with store.connection() as db:
                 self.assertEqual(cards, list(map(tuple, db.execute("SELECT * FROM library ORDER BY id"))))
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 14)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 16)

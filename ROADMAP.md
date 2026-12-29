@@ -32,6 +32,13 @@ Calibrate the scorer on held-out synthetic cases. Run the
 prompt baseline. Publish negative findings too. Neither milestone implies
 permission to collect private experiences or deploy a trained adapter.
 
+**Deferred question: where did a perspective come from?** A useful habit
+may outlast any clear memory of who helped shape it. If asked, could we
+reconstruct parts of that history from records still retained and authorized
+for that purpose? Compare the result with a short self-description alone.
+Allow for several influences, independent reflection and unknown origins.
+No new card fields, routine context or extra retention for this experiment.
+
 ## Card memory before live use
 
 - [Single-user recall](docs/decisions/README.md#007--carry-context-across-channels):

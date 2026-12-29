@@ -75,7 +75,7 @@ function route(ctx, policy) {
   if (channel === "discord" ? !discord : sessionAgent(sessionKey) !== agentId ||
       (ctx.channelContext?.chat?.type != null && ctx.channelContext.chat.type !== "direct")) return;
   return { agentId, sessionKey, sessionId, runId, channel, messageProvider, discord,
-    sender: ctx.senderId, nested: ctx.channelContext?.sender?.id };
+    sender: ctx.senderId, nested: ctx.channelContext?.sender?.id, bot: ctx.channelContext?.sender?.isBot === true };
 }
 
 export function conversation(instance, event, ctx, buildOrigin, policy = "off") {
@@ -148,22 +148,66 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
     item.used = true;
     const { binding, origin, until } = item;
     const valid = () => pending.get(binding.runId) === item && now() < until && equal(route(ctx, discord), binding);
+    const inspect = () => {
+      const frame = handler.frame ? handler.frame(event, Boolean(item.lock)) : event;
+      if (!frame) return;
+      const pair = conversation(instance, frame, ctx, origin, discord);
+      if (!pair) return;
+      const messageId = binding.discord && frame.messages.at(-1).__openclaw.transport.messageId;
+      const input = handler.current(frame, ctx, origin, pair);
+      if (input) return { pair, messageId, input };
+    };
     try {
       if (!valid()) return;
-      const pair = conversation(instance, event, ctx, origin, discord);
-      if (!pair) return;
-      const messageId = binding.discord && event.messages.at(-1).__openclaw.transport.messageId;
-      const input = handler.current(event, ctx);
-      if (!input) return;
-      const result = await handler.lookup(pair, input);
-      if (!valid() || (binding.discord && event.messages.at(-1)?.__openclaw?.transport?.messageId !== messageId) ||
-          !equal(pair, conversation(instance, event, ctx, origin, discord)) ||
-          !equal(input, handler.current(event, ctx)) || !equal(result?.scope, pair) ||
-          !Number.isSafeInteger(result.expiresAt) || result.expiresAt <= Date.now() ||
-          result.expiresAt > Date.now() + 1000) return;
-      return handler.finish(result, event, input);
+      const inspected = inspect();
+      if (!inspected) return;
+      const { pair, input } = inspected;
+      const lock = handler.lock?.(inspected);
+      if (item.lock && !equal(item.lock, lock)) return;
+      let result;
+      try { result = await handler.lookup(pair, input); } catch { /* A read failure is not a change of sender. */ }
+      if (!valid() || !equal(inspected, inspect())) return;
+      let projection;
+      if (equal(result?.scope, pair) && Number.isSafeInteger(result.expiresAt) &&
+          result.expiresAt > Date.now() && result.expiresAt <= Date.now() + 1000) {
+        projection = handler.finish(result, event, input);
+      }
+      if (lock && (projection || handler.keepTurn)) {
+        // Re-read on continuations. Unified may also observe a validated turn
+        // after a read miss. Keep only routing and digests, never the text.
+        item.lock = lock;
+        item.until = now() + 300000;
+        item.used = false;
+      }
+      return projection;
     } catch { /* No fallback, no exceptions into model dispatch. */ }
-    finally { if (pending.get(binding.runId) === item) pending.delete(binding.runId); }
+    finally { if (item.used && pending.get(binding.runId) === item) pending.delete(binding.runId); }
   }
-  return { check, attach };
+  async function end(event, ctx) {
+    const item = pending.get(ctx?.runId);
+    if (!item) return;
+    pending.delete(ctx.runId);
+    try {
+      if (!handler.observe || item.used || !item.lock?.observation || event?.success !== true || event.error != null ||
+          event.aborted === true || (ctx.completedTurn && ctx.completedTurn.sessionId !== item.binding.sessionId) ||
+          now() >= item.until || !equal(route(ctx, discord), item.binding) || !Array.isArray(event.messages)) return;
+      if (ctx.memoryAudience) ctx.assertMemoryAudienceCurrent();
+      // Never search prior turns for a match. Re-authorize only the latest
+      // user, matching the source actually validated at model dispatch.
+      let source = event.messages.findLast(m => m.role === "user");
+      const replay = source?.__openclaw?.modelPromptProjection;
+      if (replay !== undefined) {
+        const raw = source.content;
+        const clean = typeof raw === 'string' ? raw : Array.isArray(raw) && raw.length === 1 &&
+          raw[0]?.type === 'text' ? raw[0].text : undefined;
+        if (ctx.channel !== 'webchat' || !clean || !equal(replay, { version: 1, text: clean })) return;
+        const { modelPromptProjection, ...meta } = source.__openclaw;
+        source = { ...source, __openclaw: meta }; // Only after exact projection equality; digest checked below.
+      }
+      const pair = conversation(instance, { requestKind: "turn", messages: [source] }, ctx, item.origin, discord);
+      if (!equal(pair, item.lock.pair)) return;
+      await handler.observe(source, ctx, item.lock, item.origin);
+    } catch { /* No retry, logging of user material or effect on delivery. */ }
+  }
+  return handler.lock ? { check, attach, end } : { check, attach };
 }

@@ -13,6 +13,7 @@ import { getGlobalHookRunner } from "openclaw/plugin-sdk/plugin-runtime";
 import { resolveAgentHarnessBeforePromptBuildResult as build } from "openclaw/plugin-sdk/agent-harness-runtime";
 import { makeLegacyControl } from "./legacy.js";
 import { makeHooks } from "../reader.js";
+import { linkedHooks } from "../linked.js";
 import { host, audience, request } from "./support.js";
 import { rehearsal } from "../fixture.js";
 
@@ -41,7 +42,8 @@ const snapshots = JSON.parse(readFileSync(REHEARSAL_CARDS, "utf8"));
 const stage = process.argv[2];
 assert.ok(["write", "compact", "resume"].includes(stage));
 const contains = (object, marker) => JSON.stringify(object).includes(marker);
-const markers = ["One question", "Two options", "Paper gears", "Keep sketches private", "Observatory ·"];
+const unifiedMarkers = ["amber-standing-canary", "pine-memory-canary", "cedar-mention-canary"];
+const markers = [...unifiedMarkers, "One question", "Two options", "Paper gears", "Keep sketches private", "Observatory ·"];
 const nativePath = join(HOME, "native.json");
 const native = existsSync(nativePath) ? JSON.parse(readFileSync(nativePath, "utf8")) : null;
 if (native) markers.push(native.card, native.correction);
@@ -83,9 +85,76 @@ async function prepare(binding, legacy, index, history) {
   }
 }
 
+// structuredClone silently drops symbol-keyed transcript metadata. Verify the
+// snapshot against the untouched event before using it as a mutation oracle.
+function snapshot(value) {
+  if (!value || typeof value !== "object") return value;
+  const copy = Array.isArray(value) ? [] : Object.create(Object.getPrototypeOf(value));
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if ("value" in descriptor) descriptor.value = snapshot(descriptor.value);
+    Object.defineProperty(copy, key, descriptor);
+  }
+  return copy;
+}
+
+async function prepareUnified(binding, history) {
+  const input = "visible-canary: how shall we fold it?";
+  const ctx = { ...binding, runId: "unified-" + stage, turnTainted: false, trigger: "user",
+    channelContext: { sender: { id: "kit" }, chat: { id: "kit" } },
+    channel: "webchat", messageProvider: "webchat", inputProvenance: { kind: "external_user" } };
+  const writes = [], reads = [];
+  const hooks = linkedHooks("studio", ({ cue, observer, sender }) => {
+    reads.push(cue);
+    return { scope: { observer, sender }, expiresAt: Date.now() + 900,
+      cards: { soul: { values: [unifiedMarkers[0]] }, person: {}, relationship: { trust: ["echo-canary"] } },
+      memories: [{ kind: "interpretation", value: unifiedMarkers[1] }],
+      mentions: [{ label: "Nell", person: { interests: [unifiedMarkers[2]] }, relationship: {} }] };
+  }, { unified: true, capture: true, observe: data => writes.push(data) });
+  const typedHooks = [["before_prompt_build", hooks.check], ["before_model_request", hooks.attach],
+    ["agent_end", hooks.end]].map(([hookName, handler]) => ({ hookName, handler, pluginId: "observatory" }));
+  initializeGlobalHookRunner({ hooks: [], plugins: [{ id: "observatory" }], typedHooks });
+  try {
+    const built = await build({ ctx, prompt: input, messages: history, developerInstructions: "Policy." });
+    assert.equal(built.prompt, input);
+    const source = { role: "user", content: input, timestamp: Date.now(), provenance: ctx.inputProvenance,
+      __openclaw: { senderIdentity: { type: "profile", id: "kit" }, senderId: "kit", requesterOrigin: {
+        operatorProfileId: "kit", sessionKey: ctx.sessionKey, messageProvider: "webchat", chatType: "direct" } } };
+    const event = request(input);
+    event.messages = [...history, source];
+    event.payload.messages.splice(1, 0, ...history.map(({role, content}) => ({role, content})));
+    const runner = getGlobalHookRunner();
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) {
+        event.messages.push({ role: "assistant", content: "Tool call" }, { role: "toolResult", content: "Tool output" });
+        event.payload.messages.push({ role: "assistant", content: "Tool call" }, { role: "tool", content: "Tool output" });
+      }
+      const before = snapshot(event);
+      assert.deepStrictEqual(event, before);
+      const result = await runner.runBeforeModelRequest(event, ctx);
+      assert.deepStrictEqual(event, before);
+      clean([built, event]);
+      const outgoing = result.payload.messages.findLast(m => m.role === "user").content;
+      assert.ok(outgoing.endsWith(input));
+      for (const marker of [...unifiedMarkers, "echo-canary"]) assert.equal(outgoing.split(marker).length, 2);
+      for (const marker of unifiedMarkers) assert.equal(JSON.stringify(result.payload).split(marker).length, 2);
+      if (pass) assert.deepEqual(result.payload.messages.slice(-2), event.payload.messages.slice(-2));
+    }
+    assert.deepEqual(reads, [input, input]);
+    assert.deepEqual(writes, []);
+    await runner.runAgentEnd({ success: true, messages: [...event.messages, {role: "assistant", content: "echo-canary"}] }, ctx);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].text, input);
+    clean(writes);
+    return source;
+  } finally {
+    resetGlobalHookRunner();
+  }
+}
+
 async function scenario(name, suffix) {
   const legacy = name === "early";
-  const sessionKey = name === "late" ? rehearsal.sessionKey : "agent:rook:invented:direct:" + name;
+  const sessionKey = name === "unified" ? "agent:rook:main" : name === "late" ? rehearsal.sessionKey : "agent:rook:invented:direct:" + name;
   const sessionId = rehearsal.sessionId.slice(0, -1) + suffix;
   const binding = { ...rehearsal, sessionId, sessionKey };
   const storePath = resolveStorePath(undefined, { agentId: "rook" });
@@ -117,7 +186,7 @@ async function scenario(name, suffix) {
     const first = name === "native" ? {
       role: "user", content: native.prompt, timestamp: Date.now(),
       __openclaw: { modelPromptProjection: { version: 1, text: native.prompt } },
-    } : await prepare(binding, legacy, 1, []);
+    } : name === "unified" ? await prepareUnified(binding, []) : await prepare(binding, legacy, 1, []);
     // Deliberately repeat one card marker in a visible assistant reply.
     const messages = [first, ...Array.from({ length: 23 }, (_, i) => ({
       role: i % 2 ? "user" : "assistant", timestamp: first.timestamp + i + 1,
@@ -139,6 +208,7 @@ async function scenario(name, suffix) {
     availableTools: new Set(), prompt: "Again?", tokenBudget: 12000 })).messages;
   const history = await assemble();
   assert.equal(contains(history, "One question"), legacy && stage !== "resume");
+  if (!legacy) clean(history);
   clean(history.map(m => m.content));
   for (const value of controls) assert.ok(contains(history, value));
   if (stage === "compact") {
@@ -155,6 +225,7 @@ async function scenario(name, suffix) {
     assert.ok(after.length < history.length);
     clean(after);
   }
+  if (name === "unified" && stage !== "write") await prepareUnified(binding, history);
   if (!embedded && name === "late" && stage !== "write") await prepare(binding, false, stage === "compact" ? 2 : 3, history);
 }
 
@@ -163,12 +234,13 @@ try {
   if (!embedded) {
     await scenario("early", 2);
     await scenario("excluded", 3);
+    await scenario("unified", 5);
   }
   if (native) await scenario("native", 4);
   const db = new DatabaseSync(databasePath, { readOnly: true });
   try {
     const rows = table => db.prepare("SELECT * FROM " + table).all();
-    const count = embedded ? 1 : native ? 3 : 2;
+    const count = embedded ? 1 : native ? 4 : 3;
     assert.equal(rows("conversations").length, count);
     assert.ok(!contains(rows("conversations"), ignored));
     assert.equal(rows("messages").length, 24 * count);
@@ -191,7 +263,7 @@ try {
     db.close();
   }
   console.log("Lossless retention · " + stage + " passed: " +
-    (embedded ? "CLI transcript" : "early, late, excluded" + (native ? ", native" : "")));
+    (embedded ? "CLI transcript" : "early, late, excluded, unified" + (native ? ", native" : "")));
 } finally {
   await engine.dispose();
 }

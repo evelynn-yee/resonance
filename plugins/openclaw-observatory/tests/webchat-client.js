@@ -39,7 +39,7 @@ async function send(rpc, profile, kind) {
     if (!result.messages.some(m => m.role === "assistant")) continue;
     assert.deepEqual(result.messages.map(m => m.role), ["user", "assistant"]);
     assert.ok(JSON.stringify(result.messages[0]).includes(message));
-    assert.ok(!JSON.stringify(result.messages).includes('paper lapwing'));
+    assert.doesNotMatch(JSON.stringify(result.messages), /paper lapwing|amber candor|indigo candor|Observatory ·/);
     assert.ok(JSON.stringify(result.messages[1]).includes("Fold-"));
     cases.push({ kind, sessionKey, profile });
     return;
@@ -119,6 +119,7 @@ async function shared(ui) {
       for (let i = 0; i < 80; i++) {
         await sleep(250);
         const { messages } = await rpc("chat.history", { sessionKey });
+        assert.doesNotMatch(JSON.stringify(messages), /amber candor|indigo candor|Observatory ·/);
         if (messages.at(-1)?.role === "assistant" && JSON.stringify(messages.at(-1)).includes("Fold-")) {
           assert.ok(readFileSync(join(HOME, "facts"), "utf8").split("\n").filter(Boolean).map(JSON.parse)
             .some(f => f.agent === "owl" && f.source === "inter_session" && f.sourceTool === "sessions_send" &&

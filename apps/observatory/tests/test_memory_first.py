@@ -1,0 +1,391 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from observatory import spaces, storage
+from observatory import memory_store as ms
+
+
+class Map:
+    profile = SimpleNamespace(model='fixture-map')
+
+    def embed(self, texts):
+        return [[0., 1.] if 'stars' in text.lower() else [1., 0.] for text in texts]
+
+    def query(self, cue, deadline):
+        return self.embed([cue])[0]
+
+
+class Setup(unittest.TestCase):
+    def setUp(self):
+        self.folder = tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = storage.Store(Path(tmp.name)/'cfg', Path(tmp.name)/'db')
+        self.root.start()
+        self.model = Map()
+        self.store = self.space('kite')
+
+    def space(self, agent):
+        sid = spaces.create(self.root, agent)['id']
+        store = spaces.lookup(self.root, sid)
+        with store.connection() as db:
+            spaces.identify(db, spaces.Identity(subject='fern', label='Finch', previous=0))
+        return store
+
+    def put(self, event, text, **changes):
+        return ms.enqueue(self.store, **(dict(event=event, subject='fern', scope='synthetic',
+                          text=text, authorized=True, origin='user') | changes))
+
+    def rows(self, query):
+        with self.store.connection() as db:
+            return [tuple(r) for r in db.execute(query)]
+
+
+class Storage(Setup):
+    def test_upgrade(self):
+        with patch.object(storage, 'MIGRATIONS', storage.MIGRATIONS[:15]):
+            old = self.space('owl')
+            with old.connection() as db:
+                key = db.execute("SELECT id FROM library WHERE kind='person'").fetchone()[0]
+            spaces.remember(old, key, spaces.Memory(scope='synthetic', text='paper birds',
+                            field='interests', experienced='2024-03-09'))
+        old.start()
+        with old.connection() as db:
+            self.assertEqual(db.execute('SELECT value FROM changes').fetchone()[0], 'paper birds')
+            self.assertFalse(db.execute('SELECT * FROM memories').fetchall())
+            self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
+
+    def test_permission_and_replay(self):
+        for change in [dict(authorized=False), dict(veto=True), dict(origin='assistant'), dict(origin='retrieval')]:
+            self.assertFalse(self.put('a','hello', **change))
+        self.assertTrue(self.put('a','first'))
+        self.assertTrue(self.put('a','first'))
+        self.assertFalse(self.put('a','modified'))
+        with self.assertRaises(ValueError):
+            self.put('x','hi', subject='kite')
+        self.assertEqual(self.rows('SELECT source FROM experiences'), [('first',)])
+        with self.space('owl').connection() as db:
+            self.assertFalse(db.execute('SELECT * FROM experiences').fetchall())
+
+    def test_invalidate(self):
+        vec = ms.Vector.make(self.model, [1,0])
+        self.put('a','one')
+        self.put('b','two')
+        with self.store.connection() as db:
+            def add(kind, text, **kw):
+                return ms.add(db,'fern','person',kind,text,vec,**kw)
+            a, b = [add('interpretation', event, event=event) for event in ('a','b')]
+            u = add('understanding','together',sources=[a,b])
+            c = add('card',json.dumps({'fields':{'interests':'paper'}}),sources=[u])
+            self.assertEqual(len(vec.rank(db,[a,b,u,c])),4)
+            with self.assertRaises(ValueError):
+                add('understanding','echo',sources=[a,u])
+            with self.assertRaises(ValueError):
+                ms.Vector('new','new',(1,0)).rank(db,[a])
+        self.assertEqual(ms.reindex(self.store, self.model), 4)
+        self.put('c','correction',replaces='a')
+        self.assertFalse(self.put('a','one'))
+        self.assertEqual(self.rows('SELECT memory FROM memory_vectors'), [(b,)])
+        self.assertEqual(self.rows("SELECT body FROM memories WHERE state='current'"), [('b',)])
+        ms.withdraw(self.store,'b')
+        self.assertFalse(self.rows('SELECT * FROM memory_vectors'))
+
+
+class Script:
+    def __init__(self):
+        self.calls = []
+
+    def interpret(self, text, perspective):
+        self.calls.append(('read',text,perspective))
+        return 'Impression: ' + text
+
+    def assess(self, text, interpretation):
+        self.calls.append(('assess', text, interpretation))
+        return 'review' if 'unsure' in text else 'skip' if 'skip' in text else 'keep'
+
+    def understand(self, texts, perspective):
+        self.calls.append(('connect', texts, perspective))
+        return 'Possibly tries before seeing an example.'
+
+    def screen(self, texts, result):
+        self.calls.append(('screen', texts, result))
+        return 'review' if 'conflict' in ''.join(texts) else 'keep'
+
+
+class Learning(Setup):
+    def setUp(self):
+        super().setUp()
+        from observatory.learning import Worker
+        self.brain = Script()
+        self.worker = Worker(self.store, self.brain, self.model)
+
+    def drain(self):
+        for _ in range(100):
+            if not self.worker.step():
+                return
+        self.fail('Worker failed to drain')
+
+    def test_order_exclusions_and_supersession(self):
+        for t in ['pots','stars','coding','skip','unsure','maps']:
+            self.put(t,t)
+        self.drain()
+        self.assertEqual(self.brain.calls[:2],[('read','pots','person'),('assess','pots','Impression: pots')])
+        group = [v for k,v,_ in self.brain.calls if k=='connect'][-1]
+        self.assertCountEqual(group,['Impression: '+x for x in ['pots','coding','maps']])
+        self.assertEqual(self.rows("SELECT state FROM memories WHERE kind='understanding' ORDER BY id"), [('retired',),('current',)])
+        self.assertEqual(self.rows("SELECT source FROM experiences WHERE state='skip'"),[(None,)])
+        self.put('other','conflict')
+        self.drain()
+        self.assertFalse(self.rows("SELECT id FROM memories WHERE kind='understanding' AND state='current'"))
+        self.assertEqual(len(self.rows('SELECT * FROM memory_vectors')), 5)
+
+    def test_failures_hold_and_retry(self):
+        self.put('one','first')
+        with patch.object(self.model,'embed',side_effect=TimeoutError('no leaked text')):
+            self.drain()
+        self.assertEqual(self.rows('SELECT state,attempts,reason FROM experiences'),[('review',3,'TimeoutError')])
+        self.assertFalse(self.rows('SELECT * FROM memories'))
+
+    def test_withdraw_mid_model(self):
+        self.put('one','first')
+        self.drain()
+        self.put('two','second')
+        self.worker.step()
+        with patch.object(self.brain,'understand', side_effect=lambda *a: ms.withdraw(self.store,'one') or 'wrong'):
+            self.drain()
+        self.assertFalse(self.rows("SELECT * FROM memories WHERE kind='understanding'"))
+
+
+class Ingress(Setup):
+    def test_separate_socket(self):
+        from observatory import identities, learning, private_reader
+        from fastapi.testclient import TestClient
+        sid = spaces.registry(self.root)[0]['id']
+        sender = dict(harness='openclaw',instance='test',kind='human',external_id='reader')
+        observer = dict(sender,kind='agent',external_id='pilot')
+        for local,account in [('kite',observer),('fern',sender)]:
+            identities.link(self.root,sid,identities.Link(subject=local,account=account))
+        grant = learning.Capture(self.root,'test','b'*64,[sid],'synthetic')
+        path = '/local/v1/observe'
+        with TestClient(private_reader.private_reader(grant,path,16384)) as app:
+            def submit(key='b', **changes):
+                q = dict(observer=observer,sender=sender,text='I collect paper birds.',event='a'*64)
+                return app.post(path,json=q|changes,headers={'Authorization':'Bearer '+key*64})
+            self.assertEqual(submit('a').status_code,403)
+            self.assertEqual(submit(sender=dict(sender,external_id='someone')).status_code,403)
+            self.assertEqual(submit(assistant=True).status_code,403)
+            self.assertTrue(submit().json()['accepted'])
+            self.assertTrue(submit().json()['accepted'])
+            self.assertFalse(submit(text='changed').json()['accepted'])
+            self.assertEqual(self.rows('SELECT state FROM experiences'), [('pending',)])
+            self.assertFalse(self.rows('SELECT * FROM memories'))
+            with self.root.connection() as db:
+                self.assertFalse(db.execute('SELECT * FROM experiences').fetchall())
+
+
+class Recall(Setup):
+    def setUp(self):
+        super().setUp()
+        from observatory import identities, learning, linked
+        sid = spaces.registry(self.root)[0]['id']
+        self.sender = dict(harness='openclaw',instance='test',kind='human',external_id='reader')
+        self.observer = dict(self.sender,kind='agent',external_id='pilot')
+        for local,account in [('kite',self.observer),('fern',self.sender)]:
+            identities.link(self.root,sid,identities.Link(subject=local,account=account))
+        self.worker = learning.Worker(self.store,Script(),self.model)
+        self.reader = linked.LinkedReader(self.root,'test','a'*64,self.model, unified=True)
+        self.put('a','clay')
+        self.put('b','pottery')
+        while self.worker.step():
+            pass
+
+    def read(self, cue='ceramics', **kw):
+        return self.reader.project(dict(observer=self.observer,sender=self.sender,cue=cue)|kw)
+
+    def test_before_cards(self):
+        with patch.object(self.model,'query',wraps=self.model.query) as spy:
+            reply = self.read()
+            self.assertIsNone(reply['cards'])
+            self.assertEqual([m['kind'] for m in reply['memories']],['understanding','interpretation','interpretation'])
+            spy.assert_called_once()
+        self.assertFalse(self.read('stars')['memories'])
+        self.assertFalse(self.read(sender=dict(self.sender,external_id='not-me'))['memories'])
+        self.assertFalse(self.read('Observatory · echo'))
+        ms.withdraw(self.store,'a')
+        self.assertEqual(len(self.read()['memories']),1)
+
+    def test_mentions_and_timeout(self):
+        with self.store.connection() as db:
+            for subject, label in [('lark','Paper Kite'),('moon','Paper')]:
+                spaces.identify(db,spaces.Identity(subject=subject,label=label,previous=0,aliases=['Star']))
+            keys = dict(db.execute("SELECT subject,id FROM library WHERE kind='person'"))
+        for name, value in [('lark','violet'),('moon','indigo'),('fern','amber')]:
+            spaces.remember(self.store,keys[name],spaces.Memory(scope='synthetic',field='interests',text=value,experienced='2020-01-01'))
+        with patch.object(self.model,'query',side_effect=TimeoutError):
+            response = self.read('clay',mentionCue='Do you know Paper Kite?')
+            self.assertEqual(response['cards']['person'],{'interests':['amber']})
+            self.assertEqual([x['label'] for x in response['mentions']],['Paper Kite'])
+            self.assertEqual(len(response['memories']),1)
+            self.assertFalse(self.read('Star')['mentions'])
+            self.assertFalse(self.read('ceramics')['memories'])
+
+
+class DreamScript(Script):
+    def dream(self, kind, items):
+        self.calls.append(('dream',kind,items))
+        name = {'person':'preferences','relationship':'trust','soul':'curiosities'}[kind]
+        item = items[-1]
+        return {name:(item['value'],[item['id']])}
+
+
+class Dream(Setup):
+    def setUp(self):
+        super().setUp()
+        from observatory import learning
+        self.worker = learning.Worker(self.store,DreamScript(),self.model,dream_interval=30)
+        self.put('a','clay')
+        self.put('b','coding')
+        self.put('c','I am curious about clocks',subject='kite',perspective='self',origin='self')
+        self.put('d','I can share a draft',perspective='relationship',origin='self')
+        while self.worker.step():
+            pass
+
+    def test_schedule_unknown_and_revisions(self):
+        from observatory import dreaming
+        self.assertEqual(dreaming.due(self.worker,100),3)
+        self.assertEqual(dreaming.due(self.worker,101),0)
+        self.assertEqual(dreaming.due(self.worker,131),0)
+        cards = {k:json.loads(v) for k,v in self.rows("SELECT perspective,body FROM memories WHERE kind='card'")}
+        self.assertIsNone(cards['relationship']['fields']['admiration'])
+        self.assertIn('curious',cards['self']['fields']['curiosities'])
+        self.assertIn('Possibly',cards['person']['fields']['preferences'])
+        self.assertEqual(len(cards['person']['inputs']),3)
+        self.assertEqual(len(cards['person']['citations']['preferences']),1)
+        self.assertEqual(len(self.rows('SELECT * FROM memory_vectors')),8)
+        self.put('f','new answer',replaces='b')
+        self.assertEqual(len(self.rows("SELECT * FROM memories WHERE kind='card' AND state='current'")),2)
+        self.assertEqual(dreaming.due(self.worker,170),0)
+        while self.worker.step():
+            pass
+        self.assertEqual(dreaming.due(self.worker,170),1)
+        self.assertEqual(len(self.rows("SELECT * FROM memories WHERE kind='card'")),4)
+
+    def test_no_stale_commit(self):
+        from observatory import dreaming
+        def change(*args):
+            ms.withdraw(self.store,'a')
+            return {}
+        with patch.object(self.worker.models,'dream',side_effect=[{}, {}, {}]) as mock:
+            mock.side_effect = lambda *a: change() if mock.call_count==1 else {}
+            with self.assertRaisesRegex(ValueError,'Sources changed'):
+                dreaming.consolidate(self.worker)
+        self.assertFalse(self.rows("SELECT * FROM memories WHERE kind='card'"))
+        self.assertEqual(self.rows('SELECT last_success FROM reflection_clock'),[(0,)])
+
+    def test_unknown_and_empty(self):
+        from observatory import dreaming
+        with patch.object(self.worker.models,'dream',return_value={}):
+            self.assertEqual(dreaming.consolidate(self.worker),3)
+        for body, in self.rows("SELECT body FROM memories WHERE kind='card'"):
+            self.assertTrue(all(v is None for v in json.loads(body)['fields'].values()))
+
+
+class Schedule(Setup):
+    def test_real_worker_and_clock_restart(self):
+        import threading
+        import time
+        from observatory import learning, dreaming
+        self.put('a','clay')
+        self.put('b','coding')
+        worker = learning.Worker(self.store,DreamScript(),self.model,dream_interval=1)
+        stop = threading.Event()
+        thread = threading.Thread(target=worker.run,args=(stop,),kwargs={'poll':.04},daemon=True)
+        thread.start()
+        try:
+            until = time.monotonic()+5
+            while time.monotonic()<until and not self.rows("SELECT id FROM memories WHERE kind='card'"):
+                time.sleep(.04)
+            self.assertEqual(len(self.rows("SELECT id FROM memories WHERE kind='card'")),1)
+        finally:
+            stop.set()
+            thread.join(3)
+        self.assertFalse(thread.is_alive())
+        last = self.rows('SELECT last_success FROM reflection_clock')[0][0]
+        reopened = spaces.lookup(self.root,spaces.registry(self.root)[0]['id'])
+        again = learning.Worker(reopened,DreamScript(),self.model,dream_interval=300)
+        self.assertEqual(dreaming.due(again,last+90),0)
+        self.assertEqual(self.rows('SELECT last_success FROM reflection_clock'), [(last,)])
+        self.assertEqual(again.models.calls,[])
+
+
+class Lifecycle(Setup):
+    def test_two_observers_blind_recall_revision_and_restart(self):
+        from observatory import dreaming, identities, learning, linked, verify
+        reader = linked.LinkedReader(self.root,'demo','e'*64,self.model,unified=True)
+        pair = {}
+        sender = dict(kind='human',harness='openclaw',instance='demo',external_id='contact')
+        for agent, store, marker in [('kite',self.store,'saffron'),('owl',self.space('owl'),'violet')]:
+            with store.connection() as db:
+                sid = db.execute('SELECT id FROM steward').fetchone()[0]
+            observer = dict(sender,kind='agent',external_id=agent)
+            pair[agent] = dict(observer=observer,sender=sender,cue='What helps me learn new things?')
+            for account, who in [(observer,agent),(sender,'fern')]:
+                identities.link(self.root,sid,identities.Link(subject=who,account=account))
+            grant = learning.Capture(self.root,'demo','d'*64,[sid],'synthetic')
+            for char,text in [('a','tried clay'),('b','tried coding')]:
+                self.assertTrue(grant.project(dict(observer=observer,sender=sender,event=char*64,
+                                                   text=marker+' '+text))['accepted'])
+            worker = learning.Worker(store,DreamScript(),self.model)
+            while worker.step():
+                pass
+            with store.connection() as db:
+                self.assertEqual(len(ms.active(db,'fern','person')),3)
+            blind = reader.project(pair[agent])
+            self.assertIsNone(blind['cards'])
+            self.assertIn(marker,json.dumps(blind['memories']))
+            self.assertEqual(dreaming.consolidate(worker),1)
+        verify.verify(self.root)
+        for agent,expected,banned in [('kite','saffron','violet'),('owl','violet','saffron')]:
+            result = reader.project(pair[agent])
+            self.assertIn(expected,json.dumps(result))
+            self.assertNotIn(banned,json.dumps(result))
+            self.assertTrue(result['cards']['person']['preferences'])
+            self.assertEqual(len(result['memories']),2)
+        self.put('c','corrected: use cheap materials',replaces='a'*64)
+        self.assertNotIn('tried clay',json.dumps(reader.project(pair['kite'])))
+        self.assertIn('tried clay',json.dumps(reader.project(pair['owl'])))
+        self.assertIsNone(reader.project(pair['kite'])['cards'])
+        with self.assertRaisesRegex(ValueError,'separate spaces'):
+            self.put('mixed','not permitted',scope='personal')
+        worker = learning.Worker(self.store,DreamScript(),self.model)
+        while worker.step():
+            pass
+        dreaming.consolidate(worker)
+        self.assertIn('cheap materials',json.dumps(reader.project(pair['kite'])))
+        self.assertNotIn('cheap materials',json.dumps(reader.project(pair['owl'])))
+        self.assertFalse(self.rows('PRAGMA foreign_key_check'))
+
+    def test_who_search_is_unique_and_never_changes_pair(self):
+        from observatory import dreaming, identities, learning, linked
+        sid = spaces.registry(self.root)[0]['id']
+        sender = dict(kind='human',harness='openclaw',instance='demo',external_id='contact')
+        observer = dict(sender,kind='agent',external_id='kite')
+        for account, who in [(observer,'kite'),(sender,'fern')]:
+            identities.link(self.root,sid,identities.Link(subject=who,account=account))
+        reader = linked.LinkedReader(self.root,'demo','e'*64,self.model,unified=True)
+        worker = learning.Worker(self.store,DreamScript(),self.model)
+        for who in ('lark','moth'):
+            with self.store.connection() as db:
+                spaces.identify(db,spaces.Identity(subject=who,label=who.title(),previous=0))
+            self.put(who,'likes stars',subject=who)
+            while worker.step():
+                pass
+            dreaming.consolidate(worker)
+            result = reader.project(dict(observer=observer,sender=sender,cue='Who likes stars?'))
+            self.assertEqual([m['label'] for m in result['mentions']],['Lark'] if who=='lark' else [])
+            self.assertEqual(result['scope']['sender'],sender)
+            self.assertFalse(result['memories'])
+            self.assertIsNone(result['cards'])

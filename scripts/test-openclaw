@@ -46,14 +46,26 @@ if [ "${TEST_WEBCHAT:-}" = 1 ]; then
     OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
     "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/webchat_rehearsal.py)
 fi
-if [ "${TEST_LINKED:-}" = 1 ]; then
+for mode in linked cards unified; do
+  unified=0
+  if [ "$mode" = linked ]; then
+    [ "${TEST_LINKED:-}" = 1 ] || continue
+    cards=0
+  elif [ "$mode" = unified ]; then
+    [ "${TEST_UNIFIED:-}" = 1 ] || continue
+    unified=1
+    cards=1
+  else
+    [ "${TEST_CARDS:-}" = 1 ] || continue
+    cards=1
+  fi
   for channel in discord webchat; do
-    mkdir -m 700 "$tmp/linked-$channel"
-    (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/linked-$channel" PROBE_ROOT="$tmp" \
-      TEST_LINKED=1 OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
+    mkdir -m 700 "$tmp/$mode-$channel"
+    (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/$mode-$channel" PROBE_ROOT="$tmp" \
+      TEST_UNIFIED="$unified" TEST_LINKED=1 TEST_CARDS="$cards" OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
       "${OBSERVATORY_PYTHON:-.venv/bin/python}" "tests/${channel}_rehearsal.py")
   done
-fi
+done
 if [ "${TEST_EMBEDDED:-}" = 1 ]; then
   mkdir -m 700 "$tmp/embedded"
   (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/embedded" PROBE_ROOT="$tmp" \

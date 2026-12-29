@@ -174,3 +174,62 @@ REJECTION_SCHEMA = (
         field TEXT NOT NULL, scope TEXT NOT NULL, event TEXT NOT NULL, kind TEXT NOT NULL,
         value TEXT NOT NULL, created TEXT NOT NULL, UNIQUE(card,field,scope,event,kind))''',
 )
+
+# Standard float32 blobs keep backups and ordinary store operations independent
+# of loading an extension. A vector is a disposable index, never evidence.
+INTERPRETATION_SCHEMA = (
+    '''CREATE TABLE interpretation_vectors (
+        interpretation INTEGER PRIMARY KEY REFERENCES understandings(id) ON DELETE CASCADE,
+        model TEXT NOT NULL, revision TEXT NOT NULL, digest TEXT NOT NULL,
+        dimensions INTEGER NOT NULL CHECK(dimensions BETWEEN 2 AND 4096),
+        embedding BLOB NOT NULL CHECK(length(embedding)=4*dimensions), created TEXT NOT NULL)''',
+    '''CREATE TRIGGER drop_reviewed_vector AFTER UPDATE ON understandings
+       BEGIN DELETE FROM interpretation_vectors WHERE interpretation=NEW.id; END''',
+    '''CREATE TRIGGER drop_changed_vectors AFTER INSERT ON changes
+       BEGIN DELETE FROM interpretation_vectors WHERE interpretation IN
+       (SELECT id FROM understandings WHERE card=NEW.card AND
+        (field=NEW.field OR field IN ('atmosphere','development','enduring','turning_point'))); END''',
+    """CREATE TRIGGER drop_source_vectors AFTER DELETE ON card_sources
+       BEGIN DELETE FROM interpretation_vectors WHERE interpretation IN
+       (SELECT id FROM understandings WHERE card=OLD.destination); END""",
+)
+
+# Memory-first path. Never promote a legacy card entry to a fresh observation.
+MEMORY_SCHEMA = (
+    '''CREATE TABLE experiences (
+        event TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES identities(subject),
+        perspective TEXT NOT NULL CHECK(perspective IN ('person','self','relationship')),
+        scope TEXT NOT NULL CHECK(scope IN ('personal','synthetic')), observed TEXT NOT NULL,
+        source TEXT, fingerprint TEXT NOT NULL, replaces TEXT UNIQUE REFERENCES experiences(event),
+        state TEXT NOT NULL CHECK(state IN ('pending','kept','review','skip','withdrawn')),
+        attempts INTEGER NOT NULL DEFAULT 0, reason TEXT)''',
+    'CREATE INDEX work_order ON experiences(state,observed)',
+    '''CREATE TABLE memories (
+        id INTEGER PRIMARY KEY, subject TEXT NOT NULL REFERENCES identities(subject),
+        perspective TEXT NOT NULL CHECK(perspective IN ('person','self','relationship')),
+        kind TEXT NOT NULL CHECK(kind IN ('interpretation','understanding','card')),
+        event TEXT UNIQUE REFERENCES experiences(event), body TEXT NOT NULL, created TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('current','retired','review')),
+        CHECK((kind='interpretation')=(event IS NOT NULL)))''',
+    '''CREATE UNIQUE INDEX one_current_card ON memories(subject,perspective)
+       WHERE kind='card' AND state='current' ''',
+    'CREATE INDEX local_memories ON memories(subject,perspective,state,kind)',
+    '''CREATE TABLE supports (
+        derived INTEGER NOT NULL REFERENCES memories, source INTEGER NOT NULL REFERENCES memories,
+        PRIMARY KEY(derived,source), CHECK(source < derived))''',
+    'CREATE INDEX dependent_memories ON supports(source)',
+    '''CREATE TABLE memory_vectors (
+        memory INTEGER PRIMARY KEY REFERENCES memories ON DELETE CASCADE,
+        model TEXT NOT NULL, revision TEXT NOT NULL, dimensions INTEGER NOT NULL CHECK(dimensions BETWEEN 2 AND 4096),
+        embedding BLOB NOT NULL CHECK(length(embedding)=4*dimensions))''',
+    '''CREATE TRIGGER retire_embedding AFTER UPDATE OF state ON memories WHEN NEW.state!='current'
+       BEGIN DELETE FROM memory_vectors WHERE memory=NEW.id; END''',
+    '''CREATE TRIGGER immutable_memory BEFORE UPDATE OF body,kind,event,subject,perspective ON memories
+       BEGIN SELECT RAISE(ABORT,'Create a new memory revision'); END''',
+    """CREATE TABLE synthesis_jobs (memory INTEGER PRIMARY KEY REFERENCES memories,
+        state TEXT NOT NULL CHECK(state IN ('pending','kept','skip','review')),
+        attempts INTEGER NOT NULL DEFAULT 0, reason TEXT)""",
+    '''CREATE TABLE reflection_clock (
+       singleton INTEGER PRIMARY KEY CHECK(singleton=1), last_success REAL NOT NULL)''',
+    'INSERT INTO reflection_clock VALUES(1,0)',
+)

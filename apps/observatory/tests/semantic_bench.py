@@ -3,6 +3,7 @@ import math
 import statistics
 import time
 
+import fact_baseline
 import test_linked
 from observatory import semantic
 
@@ -21,8 +22,11 @@ CASES = [('Do you genuinely agree with my conclusion?',0), ('Should we book a sl
 def run():
     model = semantic.configured()
     assert model
+    model.client.close()
+    model = fact_baseline.Model(model.profile, round(1000 * model.budget))
     e = test_linked.Linked()
     e.setUp()
+    e.reader = fact_baseline.Reader(e.root, 'stage', 'a' * 64)
     try:
         for value, field in zip(DOCS, ['preferences','context','interests','values']):
             assert e.report(value,field=field)['state'] == 'accepted'
