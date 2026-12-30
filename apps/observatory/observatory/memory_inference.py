@@ -1,6 +1,6 @@
-"""Stateless memory worker transports and local joint screening.
+"""Stateless memory worker transports for explicitly selected roles.
 
-The operator selects one interpreter per invocation. Provider destinations and
+The operator selects intake and optional dream roles. Provider destinations and
 credentials come only from deployment settings, never from a space or input.
 """
 import json
@@ -14,9 +14,6 @@ from pydantic import Field
 from . import llama, policy
 
 OPENAI = "https://api.openai.com"
-FIT = ('supported', 'unclear', 'contradicted')
-JOINT = dict(type='object', additionalProperties=False, required=[*policy.Score.model_fields, 'fit'],
-             properties={**llama.SCHEMA['properties'], 'fit': dict(type='string', enum=list(FIT), maxLength=16)})
 
 
 class Interpreter(policy.Strict):
@@ -65,17 +62,3 @@ def generate(role, prompt, payload, schema):
         return part["text"]
     except (KeyError, TypeError, ValueError):
         raise llama.Failure("invalid-envelope") from None
-
-
-def joint_score(profile, text, reading):
-    """Keep the interpretation separate from evidence; validate fit and salience independently."""
-    payload = json.dumps(dict(memory=text, interpretation=reading), ensure_ascii=False)
-    raw = llama.generate(profile, payload)
-    if not isinstance(raw, str) or len(raw) > 4096:
-        raise ValueError('Invalid joint score')
-    data = json.loads(raw, object_pairs_hook=policy._unique)
-    if not isinstance(data, dict) or data.get('fit') not in FIT:
-        raise ValueError('Missing or invalid source fit')
-    fit = data.pop('fit')
-    score = policy.Score.model_validate(data)
-    return policy.route(score.model_dump_json(), threshold=profile.threshold), fit

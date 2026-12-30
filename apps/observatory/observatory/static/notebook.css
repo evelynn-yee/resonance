@@ -5,12 +5,15 @@ label{min-width:0;color:#cadaef;font-size:14px;margin:0}select{max-width:min(320
 #stats article{padding:14px 19px}#stats b{margin:0;color:#e6f4ff;font:normal 29px Georgia,serif}
 .desk{margin:16px 0 30px;padding:17px 20px;border:1px solid #365279;border-radius:14px;background:linear-gradient(115deg,#162b49,#101c30)}
 .desk p,footer{font-size:14px;color:var(--soft);margin:12px 0}.desk summary{justify-content:flex-start;color:var(--blue)}
+#compaction .nb-row{padding:0 0 12px}#compactStatus{min-width:0;font-variant-numeric:tabular-nums}
 #views button{background:none;color:var(--soft);border-radius:0;border-bottom:2px solid transparent;padding:9px 5px}
 #views [aria-pressed=true]{color:#fff;border-bottom-color:var(--mint)}
 #filters,#trail,#pages{margin:16px 0}#filters{gap:16px}
 #records{display:grid;gap:12px}#records article{padding:18px 22px;min-width:0;overflow-wrap:anywhere}
 #records h2{color:#ecf4ff;font-size:17px;font-weight:600}#records p{white-space:pre-wrap;line-height:1.6;margin:10px 0}
 #records .nb-row{margin-top:8px}#records button,#trail button{padding:6px 10px}#records small{display:block;margin:5px 0}
+#records time,#records .score{font-variant-numeric:tabular-nums}#records .score{display:inline-block;color:var(--mint)}
+#records .interpretation,#records .field p{unicode-bidi:plaintext}#scoreHelp{display:block;line-height:1.5}
 #records .field{border-left:2px solid #436797;padding-left:13px;margin:16px 0}#records .field p{margin:4px 0}
 .chip{font-size:13px;border:1px solid #485b78;border-radius:20px;padding:3px 10px;color:#c4d6ed}.good{color:var(--mint);border-color:#306767}.warn,#issue{color:#ffca89;border-color:#845941}
 button.danger{color:#ffb5ac;border-color:#93545c}button:disabled{cursor:not-allowed}#notice{overflow-wrap:anywhere}
@@ -27,6 +30,7 @@ dialog [role=alert]{margin:0;color:#ffca89}dialog [role=alert]:empty,#linksStatu
 :focus-visible{outline:3px solid var(--mint);outline-offset:3px}
 footer{padding:24px 0 40px} [hidden]{display:none!important}
 @media(max-width:600px){
+  #compactStatus{flex-basis:100%}#compaction button{width:100%}
   .grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}dialog form:not([hidden]){padding:16px}
   .desk{padding:14px}#directory button{padding:10px 12px}.heading label,#directory label{width:100%}
   input:not([type=checkbox]),label input:not([type=checkbox]),label select,label textarea{font-size:16px}

@@ -22,6 +22,11 @@ WRAPPED = re.compile(r'Observatory ·|⟦openclaw:|\[\[OPENCLAW_INTERNAL_CONTEXT
                      r'\[Current message - only)', re.I | re.M)
 
 
+# Leave time inside the connector’s 1.5 s timeout for transport and the final
+# controls/link checks, neither of which can be skipped on a slow read.
+OPTIONAL_SECONDS = 1.15
+
+
 def controls(store):
     with store.connection() as db:
         return db.execute("""SELECT recall, recall AND capture AND paused IS NULL, generation
@@ -57,7 +62,7 @@ class LinkedReader:
             item = UnifiedQuery.model_validate(query)
         except ValidationError:
             return None
-        deadline = time.monotonic() + .175
+        deadline = time.monotonic() + OPTIONAL_SECONDS
         a, b = item.observer, item.sender
         if (a.harness != 'openclaw' or a.instance != self.instance or b.instance != self.instance or
                 not (b.harness == 'openclaw' or b.harness == 'discord' and b.kind == 'human')):

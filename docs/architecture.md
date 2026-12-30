@@ -19,7 +19,7 @@ Forge controller :8767 ◀── paired worker polls for jobs
 
 **Observatory**, formerly Asterkeep, has an independent scoring sandbox
 with local settings and a SQLite queue. Published 0.5.1 is the synthetic
-pilot; the schema 18 notebook below is unreleased. Preset examples use fixed
+pilot; the schema 20 notebook below is unreleased. Preset examples use fixed
 scores. A model-scored trial instead needs an
 explicit scoring profile and a suitable endpoint. A retained observation has
 no automatic right to become training material.
@@ -55,19 +55,18 @@ The separate writer can queue only an eligible, bound human report after a
 validated turn. Reading does not grant write access. Neither socket nor the
 worker starts with Compose. Synthetic modes are offline test controls only.
 
-[Schema 18](memory-first.md#cutover-and-rollback) retires the manual library.
-New stores omit it. Upgrades freeze historical records in `archive_*`, clear
-old reader grants and retain notebook records, identities and links. There is
-no import into live memory. Stop all readers and writers and verify a cold
-backup of both mounts before upgrading. Roll back only by restoring that pair
-with its matching old build. See the [owner contract](../contracts/README.md#owner-notebook-schema-18)
-and [decisions 010–014](decisions/README.md#010--one-authority-for-unified-recall).
+[Schema 20](memory-first.md#cutover-and-rollback) starts with fresh mounts.
+Ingest once, retain the original reading, score in context, reflect on every
+field and compact last. Both scores and card text may change. The evidence
+does not. Archive links target real observations, not generated summaries.
+See the [owner contract](../contracts/README.md#owner-notebook-schema-20)
+and [design decisions](decisions/README.md).
 
 ## Original experiences versus feedback
 
 [Decision 008](decisions/README.md#008--memory-must-not-corroborate-itself)
 separates original reports from retrieved or generated text. The worker
-interprets an experience without using old cards or understandings as evidence.
+interprets an experience without using old cards or model replies as evidence.
 An interpretation is not an event or standing instruction. A read changes
 no score, timestamp or revision. These boundaries cannot prevent a person
 from pasting an echo or control other plugins, profiles or model behavior.

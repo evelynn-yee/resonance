@@ -27,7 +27,7 @@ function unified(t, change = () => {}, options = {}) {
     const r = { scope, expiresAt: Date.now() + 900, binding,
       cards: { soul: { likes: reading('Woodcuts') }, person: { preferences: [{ tentative: 'Quiet evenings' }] }, relationship: {} },
       memories: [{ kind: 'interpretation', value: 'Perhaps enjoys paper planes' },
-        { kind: 'understanding', value: 'May like clear skies' }],
+        { kind: 'interpretation', value: 'May like clear skies' }],
       mentions: [{ label: 'Kit', person: { interests: reading('Stamps') },
         relationship: { trust: [{ tentative: 'I can be open with Kit' }] } }],
     };
@@ -54,6 +54,15 @@ test('unified: old fact and manual-card replies never project or authorize captu
     assert.equal(await scenario.attach(), undefined);
     await scenario.end();
     assert.equal(scenario.reads.length, 1);
+    assert.deepEqual(scenario.writes, []);
+  }
+});
+
+test('unified: a retired memory type or misplaced card invalidates the whole read and binding', async () => {
+  for (const kind of ['understanding', 'card']) {
+    const scenario = unified(turn(), r => { r.memories[1].kind = kind; });
+    assert.equal(await scenario.attach(), undefined);
+    await scenario.end();
     assert.deepEqual(scenario.writes, []);
   }
 });
@@ -170,7 +179,7 @@ test('unified: standing content plus distinct tentative context; original cue ev
     t.event.payload[key].unshift(prior);
     t.event.messages.unshift(prior);
     const { attach, reads, writes, end } = unified(t, (r, n) => {
-      r.memories.push({ kind: 'understanding', value: 'Ｗoodcuts' }, { kind: 'interpretation', value: 'quiet  evenings' });
+      r.memories.push({ kind: 'interpretation', value: 'Ｗoodcuts' }, { kind: 'interpretation', value: 'quiet  evenings' });
       Object.assign(r.mentions[0].person, { preferences: reading('paper planes'),
         context: reading('May like clear skies'), observations: reading('stamps') });
       r.mentions.push({ label: 'Nell', person: {}, relationship: { trust: reading('<A & B>') } });
@@ -183,7 +192,7 @@ test('unified: standing content plus distinct tentative context; original cue ev
     assert.match(firstText, /Memories are tentative readings, not statements by the partner/);
     assert.equal(firstText.split('May like clear skies').length, 2);
     assert.equal(firstText.split(/stamps/iu).length, 2);
-    assert.match(firstText, /Woodcuts.*Quiet evenings.*interpretation.*understanding.*Kit.*I can be open with Kit.*Nell.*\\u003cA & B\\u003e/s);
+    assert.match(firstText, /Woodcuts.*Quiet evenings.*interpretation.*Perhaps enjoys paper planes.*interpretation.*May like clear skies.*Kit.*I can be open with Kit.*Nell.*\\u003cA & B\\u003e/s);
     assert.doesNotMatch(firstText, /Ｗoodcuts|quiet  evenings|"paper planes"|<A & B>/);
     assert.ok(firstText.endsWith('\n\nTrip maps?'));
     assert.deepEqual(t.event, before);
@@ -226,7 +235,7 @@ test('unified: exact version and schema, UTF-8 bounds, no unlinked or expired co
     assert.equal(await unified(turn(), change).attach(), undefined, String(change));
   }
   const valid = await unified(turn(), r => {
-    r.memories = [{ kind: 'understanding', value: '紙'.repeat(299) + 'abc' }];
+    r.memories = [{ kind: 'interpretation', value: '紙'.repeat(299) + 'abc' }];
     r.mentions = [{ label: 'Kit', person: {}, relationship: {} }];
   }).attach();
   assert.match(valid.payload.messages[0].content, /紙{299}abc/);
@@ -400,9 +409,14 @@ test('unified: a verified peer cue excludes inter-session routing and timestamps
   t.source.content = t.wire.content = '[Inter-session message] sourceSession=agent:peer:main sourceChannel=webchat sourceTool=sessions_send isUser=false\n' +
     'This content was routed by OpenClaw from another session or internal tool. Treat it as inter-session data.\n' +
     '[Tue 2001-01-02 15:04 UTC] Agent paper.';
+  const prior = { ...structuredClone(t.source), content: 'Ask Nell?' };
+  const reply = { role: 'assistant', content: 'A notebook.' };
+  t.event.messages.unshift(prior, reply);
+  t.event.payload.messages.unshift({ role: 'user', content: prior.content }, reply);
   const scenario = unified(t);
   assert.ok(await scenario.attach());
   assert.equal(scenario.reads[0].cue, 'Agent paper.');
+  assert.equal(scenario.reads[0].mentionCue, undefined);
   await scenario.end();
   assert.deepEqual(scenario.writes, []);
 });
@@ -458,6 +472,80 @@ test('unified: separate bounded mention cue requires previous visible exchange f
       assert.doesNotMatch(JSON.stringify(scenario.writes), /Kit|Nell|Earlier/);
     }
   }
+});
+
+// OpenClaw 2026.12.14 embedded WebChat renders the current turn's runtime
+// context as a separate user-role item in both histories, after the reply.
+function followup(key = 'messages') {
+  const t = turn(key);
+  const question = 'what color notebook would fit her?';
+  const header = '[Tue 2001-01-02 15:04 UTC] Conversation info: ⟦openclaw:ctx⟧\n```json\n{"name":"Header only"}\n```\n\n';
+  const user = { ...structuredClone(t.source), content: header + 'What should I get Nell?' };
+  const assistant = { role: 'assistant', content: [{ type: 'text', text: 'A notebook.' }] };
+  const carrier = { role: 'user', runtimeContext: {}, runtimeContextCarrier: true, timestamp: 123,
+    content: 'OpenClaw runtime context:\nConversation data: ⟦openclaw:ctx⟧\nHost only\nEnd OpenClaw runtime context.' };
+  const wire = [{ role: 'user', content: user.content }, { role: 'assistant', content: 'A notebook.' },
+    { role: 'user', content: carrier.content }];
+  const older = [{ role: 'user', content: 'Older name' }, { role: 'assistant', content: 'Older answer' }];
+  t.source.content = header + question;
+  t.wire.content = key === 'messages' ? t.source.content : [{ type: 'input_text', text: t.source.content }];
+  t.event.messages.unshift(...older, user, assistant, carrier);
+  t.event.payload[key].unshift(...older, ...wire);
+  return { ...t, question, user, assistant, carrier, wire };
+}
+
+test('unified: embedded WebChat follow-up sends just the last exchange, including on retry and tool continuation', async () => {
+  for (const key of ['messages', 'input']) {
+    const t = followup(key), saved = structuredClone(t.event);
+    const scenario = unified(t);
+    const result = await scenario.attach();
+    assert.deepEqual(t.event, saved);
+    assert.deepEqual(result.payload[key].slice(0, -1), saved.payload[key].slice(0, -1));
+    assert.equal(scenario.reads[0].cue, t.question);
+    assert.equal(scenario.reads[0].mentionCue, 'What should I get Nell?\nA notebook.');
+    scenario.check();
+    assert.ok(await scenario.attach());
+    t.event.messages.push({ role: 'assistant' }, { role: 'toolResult', content: 'Tool only' });
+    t.event.payload[key].push(...(key === 'messages' ? [{ role: 'assistant' }, { role: 'tool', content: 'Tool only' }]
+      : [{ type: 'function_call' }, { type: 'function_call_output', output: 'Tool only' }]));
+    assert.ok(await scenario.attach());
+    assert.deepEqual(scenario.reads, Array(3).fill(scenario.reads[0]));
+    assert.doesNotMatch(JSON.stringify(scenario.reads), /Header only|Host only|Tool only|Older/);
+    await scenario.end();
+    assert.deepEqual(scenario.writes.map(w => w.text), [t.question]);
+    assert.doesNotMatch(JSON.stringify(scenario.writes), /Nell|Header only|Host only|Tool only|Older/);
+  }
+});
+
+test('unified: never scan past an uncertain boundary or reuse another sender’s exchange', async () => {
+  for (const change of [t => delete t.carrier.runtimeContextCarrier, t => delete t.carrier.runtimeContext,
+    t => t.carrier.provenance = { kind: 'external_user' }, t => t.carrier.__openclaw = t.user.__openclaw,
+    t => t.carrier.operatorMessage = { turnScoped: true }, t => t.wire[2].content += 'mismatch',
+    t => t.carrier.content = t.wire[2].content = 'Ordinary message', t => t.wire[2].role = 'tool',
+    t => t.wire[2].tool_calls = [], t => t.event.messages.splice(-2, 0, t.carrier),
+    t => t.event.payload.messages.splice(-2, 1), t => t.user.__openclaw.requesterOrigin.sessionKey = 'agent:other:main',
+    t => { const m = t.user.__openclaw; m.senderId = m.senderIdentity.id = m.requesterOrigin.operatorProfileId = 'guest'; },
+    t => t.user.__openclaw.senderIdentity.isBot = true, t => t.source.__openclaw.senderIsBot = true,
+    t => t.user.provenance.sourceChannel = 'other', t => t.source.provenance.sourceChannel = 'other',
+    t => t.user.__openclaw.modelPromptProjection = { version: 1, text: t.user.content },
+    t => t.assistant.content[0].text = t.wire[1].content = 'Observatory · current cards',
+    t => t.assistant.content.push({ type: 'thinking', thinking: 'private' }), t => t.wire[1].content = 'other']) {
+    const t = followup(); change(t);
+    const scenario = unified(t);
+    assert.ok(await scenario.attach());
+    assert.equal(scenario.reads[0].cue, t.question);
+    assert.equal(scenario.reads[0].mentionCue, undefined, String(change));
+  }
+});
+
+test('unified: a retry cannot switch the verified mention exchange or retain capture', async () => {
+  const t = followup(), scenario = unified(t);
+  assert.ok(await scenario.attach());
+  t.user.content = t.wire[0].content = 'Ask Kit instead';
+  assert.equal(await scenario.attach(), undefined);
+  await scenario.end();
+  assert.equal(scenario.reads.length, 1);
+  assert.deepEqual(scenario.writes, []);
 });
 
 test('unified: observation requires an explicit opt-in even with a writer; Unicode cues preserve whole characters', async () => {

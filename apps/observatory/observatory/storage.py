@@ -1,4 +1,4 @@
-"""SQLite connections, migrations and synthetic diagnostics."""
+"""SQLite connections, fresh baseline and synthetic diagnostics."""
 import json
 import os
 import sqlite3
@@ -10,10 +10,9 @@ from threading import Lock
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
-from .schema import (PROCESSOR_SCHEMA, LIVE_SCHEMA, OPERATOR_SCHEMA, CARD_SCHEMA,
-                     LIBRARY_SCHEMA, TIER_SCHEMA, TIMELINE_SCHEMA, UNDERSTANDING_SCHEMA, SPACE_SCHEMA, REFLECTION_SCHEMA,
-                     EXTERNAL_SCHEMA, EVIDENCE_SCHEMA, REJECTION_SCHEMA, INTERPRETATION_SCHEMA, MEMORY_SCHEMA, NOTEBOOK_SCHEMA,
-                     DIRECTORY_SCHEMA, RETIRE_MANUAL)
+from .search import SCHEMA as SEARCH_SCHEMA
+from .schema import (PROCESSOR_SCHEMA, LIVE_SCHEMA, OPERATOR_SCHEMA, DIRECTORY_SCHEMA,
+                     EXTERNAL_SCHEMA, MEMORY_SCHEMA, NOTEBOOK_SCHEMA, LIFECYCLE)
 
 
 class Settings(BaseModel):
@@ -28,18 +27,15 @@ def mock_score() -> dict:
 
 
 FIXTURE = "Could a pause in a melody sound like a question?"
-MIGRATIONS = (
-    ("CREATE TABLE checks (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, "
-     "created_utc TEXT NOT NULL, fixture TEXT NOT NULL, output TEXT NOT NULL)",),
-    PROCESSOR_SCHEMA, LIVE_SCHEMA, OPERATOR_SCHEMA, CARD_SCHEMA, LIBRARY_SCHEMA, TIER_SCHEMA,
-    TIMELINE_SCHEMA, UNDERSTANDING_SCHEMA, SPACE_SCHEMA, REFLECTION_SCHEMA, EXTERNAL_SCHEMA, EVIDENCE_SCHEMA, REJECTION_SCHEMA,
-    INTERPRETATION_SCHEMA, MEMORY_SCHEMA, NOTEBOOK_SCHEMA, RETIRE_MANUAL,
+# Breaking development baseline. Do not replay the retired manual-card schema or
+# silently initialize over unversioned data. The caller chooses new mounts.
+SCHEMA_VERSION = 20
+BASELINE = (
+    "CREATE TABLE checks (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, "
+    "created_utc TEXT NOT NULL, fixture TEXT NOT NULL, output TEXT NOT NULL)",
+    *PROCESSOR_SCHEMA, *LIVE_SCHEMA, *OPERATOR_SCHEMA, *DIRECTORY_SCHEMA,
+    *EXTERNAL_SCHEMA, *MEMORY_SCHEMA, *NOTEBOOK_SCHEMA, *LIFECYCLE, *SEARCH_SCHEMA,
 )
-
-# Pin this baseline to v18. Future migrations are still applied in order.
-BASELINE_VERSION = 18
-BASELINE = (*MIGRATIONS[0], *PROCESSOR_SCHEMA, *LIVE_SCHEMA, *OPERATOR_SCHEMA,
-            *DIRECTORY_SCHEMA, *EXTERNAL_SCHEMA, *MEMORY_SCHEMA, *NOTEBOOK_SCHEMA)
 
 
 class Store:
@@ -65,19 +61,12 @@ class Store:
                 raise RuntimeError("SQLite WAL unavailable; check the local data mount")
             db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if not 0 <= version <= len(MIGRATIONS):
-                raise RuntimeError("Unsupported database version; check your image and backup")
-            if version == 0 and len(MIGRATIONS) >= BASELINE_VERSION:
+            if version == 0 and not db.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone():
                 for statement in BASELINE:
                     db.execute(statement)
-                version = BASELINE_VERSION
-                db.execute(f"PRAGMA user_version={version}")
-            for index, statements in enumerate(MIGRATIONS[version:], start=version + 1):
-                for statement in statements:
-                    db.execute(statement)
-                if index == BASELINE_VERSION and db.execute('PRAGMA foreign_key_check').fetchone():
-                    raise RuntimeError('Broken foreign keys during archive migration')
-                db.execute(f"PRAGMA user_version={index}")
+                db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif version != SCHEMA_VERSION:
+                raise RuntimeError('Unsupported database version; use fresh configuration and data directories')
             db.commit()
         self.status()
 
@@ -120,7 +109,7 @@ class Store:
         with self.connection() as db:
             db.execute("BEGIN")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version != len(MIGRATIONS):
+            if version != SCHEMA_VERSION:
                 raise RuntimeError("Unexpected schema version")
             total = db.execute("SELECT count(*) FROM checks").fetchone()[0]
             rows = db.execute("SELECT * FROM checks ORDER BY id DESC LIMIT 5").fetchall()

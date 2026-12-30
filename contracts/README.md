@@ -24,7 +24,7 @@ space an account can identify one local subject, including self. A single
 local subject may have many accounts. Other observers map their contacts
 independently. Aliases are mention cues only, never account bindings.
 
-### Owner directory (schema 18, unreleased)
+### Owner directory (schema 20, unreleased)
 
 Use **Contacts & linked accounts** on `/notebook`. Every directory and
 notebook API request requires HTTP Basic owner authentication **and**
@@ -43,7 +43,7 @@ socket credential grants access. Responses are `no-store`.
   case-sensitive `[a-zA-Z0-9._:-]{1,80}`. Labels and aliases are 1–64 characters;
   at most 12 aliases, distinct ignoring case. Each row contains **only**
   `{subject,label,aliases,version}`. No `reader` or `expires`. GET the
-  [notebook summary](#owner-notebook-schema-18) to refresh `people`.
+  [notebook summary](#owner-notebook-schema-20) to refresh `people`.
 - GET `/api/v1/spaces/{sid}/links` → `[{id,subject,account}]` in that space.
 - POST `/api/v1/spaces/{sid}/links` with `{subject,account}` → `{id}`. Existing local
   identities only. Self requires an agent account. Duplicate or conflicting keys
@@ -63,7 +63,7 @@ or provide an atomic guarantee after it returns.
 ## Unified Observatory (development)
 
 [Operator workflow and examples](../docs/memory-first.md). This is the only
-operational connector contract in the unreleased schema 18 build. The plugin
+operational connector contract in the unreleased schema 20 build. The plugin
 must select `unified` and the reader requires `OBSERVATORY_RECALL=unified`.
 Missing or obsolete modes fail closed. The route name `linked` refers to
 account resolution, not a fallback mode. Use separate private Unix sockets
@@ -83,7 +83,7 @@ only. Only the current cue can go to the configured embedder.
 
 Response: `{scope:{observer,sender},expiresAt,cards,memories,mentions,binding?}`.
 `expiresAt` is Unix milliseconds, lifetime at most one second. The adapter
-rejects stale or mismatched responses. Transport limits: 300 ms and 65,536
+rejects stale or mismatched responses. Unified read timeout: `readTimeoutMs` (1–2,000 ms, default 1,500). Capture remains 300 ms. Response limit: 65,536
 UTF-8 bytes. An unlinked pair or hidden recall gets `cards:null`, empty lists
 and no binding. A linked pair may have optional context before any card exists.
 
@@ -93,8 +93,7 @@ and no binding. A linked pair may have optional context before any card exists.
   `{"preferences":[{"tentative":"May prefer paper models."}]}`. Use only
   [projected fields](../apps/observatory/observatory/fields.py) of current
   notebook cards, never the archive, unknowns, history, changes or citations.
-- `memories`: up to four `{kind,value}` entries, `interpretation` or
-  `understanding`, 900 UTF-8 bytes each including the perspective prefix.
+- `memories`: up to four `{kind,value}` entries, `interpretation` only, 900 UTF-8 bytes each including the perspective prefix.
 - `mentions`: up to two `{label,person,relationship}` entries from other
   current cards, no IDs or evidence. An ambiguous name blocks semantic guessing.
   The adapter budgets 8 KiB for optional background and never clips standing cards.
@@ -115,18 +114,53 @@ failed initial lookup or a binding change disqualifies the turn. The writer
 checks the links under the registry lock and rechecks permission at enqueue.
 Update both ends together. There is no durable client delivery guarantee.
 
-### Owner notebook (schema 18)
+### Owner notebook (schema 20)
 
 The owner page is `/notebook`. Base `/api/v1/spaces/{sid}/notebook` requires
 owner authentication plus `X-Observatory: 1` on **all** notebook API calls;
 `no-store`. No vector contents, raw provider responses, prompts or credentials
 in responses. Text, IDs and derived history are still sensitive.
 
-- GET base: observer, `people` (same format as the [directory](#owner-directory-schema-18-unreleased)), scope, receipt/current memory/synthesis counts, vector count, controls (generation, recall, capture, paused, requested, last_success).
-- GET `/records?view=events|queue|interpretations|understandings|cards|dreams` returns `{items,before}` (20 most recent first, pass returned `before` for older records). Optional `subject`, `perspective=self|person|relationship`, `current=true` for derived rows. Dreams are space-wide. GET `/event/{number}` or `/memory/{number}` for local provenance. Receipt numbers are for navigation only; mutations use stable event keys.
+- GET base: observer, `people` (same format as the [directory](#owner-directory-schema-20-unreleased)), scope, receipt/current memory counts, vector count, controls (generation, recall, capture, paused, requested, last_success).
+- GET `/records?view=events|queue|interpretations|cards|dreams` returns `{items,before}` (20 most recent first, pass returned `before` for older records). Optional `subject`, `perspective=self|person|relationship`, `current=true` for derived rows. Dreams are space-wide. GET `/event/{number}` or `/memory/{number}` for local provenance. Receipt numbers are for navigation only; mutations use stable event keys.
 - POST `/controls` with `{generation,action}` for `allow|stop` capture, `show|hide` unified recall, `pause|resume` processing, `dream|cancel` one requested run. Stale generation or invalid transition returns 409. No worker launch or provider settings here.
 - POST `/report`: `{event,subject,perspective,scope,text,authorized,replaces?}`. Fresh 32-lowercase-hex receipt, existing local subject, explicit speaker perspective, synthetic or personal, 1–800 characters, authorization true. Person means the subject spoke; Soul and Relationship require the observer's own report. Identical accepted submissions are idempotent; wrong speaker, scope, capacity, pause, withdrawal or mismatched correction returns 409. No implicit overwrite.
-- POST `/resolve` with `{event,action}`: `withdraw` invalidates evidence and descendants, `retry` requeues an exhausted operational error, `close` acknowledges a substantive held pattern without approving it. No general accept endpoint. Malformed requests return 422.
+- POST `/resolve` with `{event,action}`: `withdraw` invalidates evidence and descendants, `retry` requeues an exhausted operational error. No general accept endpoint. Malformed requests return 422.
+
+Notebook worker routing is operator-only, not part of the HTTP or connector
+payload. `--interpreter` reads original reports. `--fit-with-interpreter` opts
+into a separate source/reading check by that model instead of the local
+profile. Explicit `--reflector` covers all dream synthesis and evidence
+review on interpretations, never intake. Otherwise the interpreter still
+writes dream notes and the local model checks them. Salience and redundancy
+stay local. No automatic transport fallback. See [role configuration](../docs/memory-first.md#choosing-model-roles).
+
+Optional `run --incremental` is process-local. It requires a schedule,
+`--dream-revision`, `--full-every` and `--reflection-limit`. The existing
+owner dream request forces fresh reflection, including after an incremental
+failure blocks automatic runs. `DreamBudgetExceeded` is a failed run, never
+an empty result. No changes to payloads, grants or database schema. See
+[incremental dreaming](../docs/memory-first.md#incremental-dreaming).
+
+Only owner event detail exposes the original wording. An interpretation has
+one `body`, `created` and `salience` (integer 0–100; initially 50). `assessed`
+indicates whether there is a cached score, not an extra content field. A
+rebuild preserves the last score while marking it for reassessment.
+A card's `body.fields` maps names to paragraphs or null, `citations` maps
+known fields to original IDs, `inputs` lists every considered interpretation.
+Only current field values in the wire allowlist can enter the connector.
+
+### Per-space lifecycle controls
+
+The base response includes `compaction` with `enabled`, `trigger`,
+`target`, `days`, plus counts `archived`, `representatives`, `pinned`. Settings objects
+contain only the first four values: one boolean and three integers. Compaction
+defaults off; `3 <= trigger <= 1000000`, `1 <= target < trigger`, `0 <= days <= 3650`.
+
+- POST `/compaction` with `{previous,settings}`. Stopping new compactions does not release old groups.
+- POST `/compaction/restore` with `{previous}` disables compaction and returns `{restored}`. This releases all archived interpretations without changing card evidence.
+- POST `/compaction/pin` with `{memory,pinned,archived_by?}`. Supply the expected representative ID for archived observations. Pinning reopens the pinned member. A pin prevents compaction, not withdrawal or correction.
+- Derived rows expose `archived_by`, `compacted`, `pinned`. Use `membership=archived|compacted|pinned` on applicable records views. Stale settings or archive membership conflict (409). Existing owner checks apply. See [lifecycle](../docs/memory-first.md#experimental-lifecycle).
 
 ## OpenClaw identity probe
 

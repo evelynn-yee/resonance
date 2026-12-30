@@ -18,17 +18,13 @@ class Notebook:
     def assess(self, text, interpretation):
         return "review" if self.fields[text] is None else "keep"
 
-    def understand(self, texts, perspective):
-        return None  # Never promote a hypothesis to a stated preference.
+    def score(self, target, neighbours, *, checkpoint):
+        return 50, False
 
-    def dream(self, kind, items):
-        # These scripted statements are unambiguous only if all current
-        # interpretations for a field agree. Cite the exact retained wording.
-        groups = {}
-        for item in items:
-            text = item["value"]
-            groups.setdefault(self.fields[text], {})[text] = [item["id"]]
-        return {field: next(iter(values.items())) for field, values in groups.items() if len(values) == 1}
+    def reflect(self, kind, field, items, *, checkpoint):
+        # Exact synthetic statements, not the production paragraph model.
+        values = {i['value']:[i['id']] for i in items if self.fields[i['value']] == field}
+        return next(iter(values.items())) if len(values) == 1 else None
 
     def submit(self, text, subject="kit", *, field="preferences", perspective="person", hold=False, replaces=None):
         target = None if hold else field

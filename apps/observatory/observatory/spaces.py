@@ -8,7 +8,7 @@ from pydantic import Field, field_validator
 
 from .policy import Identifier, Strict
 from .processor import Reject
-from .storage import MIGRATIONS, Store
+from .storage import SCHEMA_VERSION, Store
 
 Label = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$")]
 
@@ -61,11 +61,11 @@ def lookup(root, sid):
 
 
 def require_current(root):
-    """Services attach only after the owner has migrated the whole installation."""
+    """Services attach only to a consistent installation."""
     def check(store):
         with store.connection() as db:
-            if db.execute('PRAGMA user_version').fetchone()[0] != len(MIGRATIONS):
-                raise RuntimeError('Complete owner migration before starting notebook services')
+            if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
+                raise RuntimeError('Choose fresh schema 20 stores before starting notebook services')
 
     check(root)
     for row in registry(root):

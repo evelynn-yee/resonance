@@ -164,3 +164,116 @@ as a read-only archive, seals old grants and retains notebook lineage and links.
 This is not erasure or conversion. Upgrade each database transactionally while
 all services are stopped; roll back the whole installation using a matching
 cold backup, not a schema-number edit. See [the upgrade guide](../memory-first.md).
+
+## 015 · Preserve evidence while changing its retrieval cost
+
+Screening a single observation cannot predict every future pattern. Make weak
+retention optional, not a new default or an automatic reward for self-origin.
+Keep numerical evidence and profile identity apart from free-text explanations.
+A compacted group is one derived understanding with direct citation edges, not
+an extra witness. Hide covered originals only from ordinary retrieval and
+synthesis. Never store an irreversible paraphrase in place of an observation.
+A group and its cited cards commit together after a final version check. This
+can abort a busy dream, but prevents publishing a stale summary over a correction.
+Missing scores stay unknown. See [controls and trade-offs](../memory-first.md#experimental-lifecycle).
+
+## 016 · Separate search budgets from permission lifetimes
+
+Meaning and exact words surface different evidence. Limit candidates per
+subject and perspective, then rerank with the original vectors. Never treat an
+index match as authorization. Reserve time for post-read identity and permission
+checks. On an optional lookup deadline prefer intact standing cards to an empty
+request. On failed authorization or transport drop everything. A longer read
+budget does not justify a longer-lived response, write grant or transcript cache.
+
+## 017 · Separate what happened from what we think now (schema 20)
+
+This supersedes 015 and the previous migration plan. A weak signal can only
+become interesting in retrospect. Ingestion still checks authority, attribution,
+fit and safety; it does not ask a single experience to prove its significance.
+Use one receipt for the raw event, one immutable reading, one creation time
+and a mutable integer salience. `memory_content` exposes exactly those four
+values; the event key and the record ID join the operational tables. A score
+of 50 before the first dream means uncalibrated, not a model judgement. An
+absent relevance cache distinguishes that case from a considered 50.
+
+No synthesis jobs or persistent understanding objects. Card revisions share the
+indexed object table for transactional invalidation and vector maintenance,
+but are outputs, never observation inputs. Scope, authorization, fault state,
+embeddings and links are not additional autobiographical facts. Correct by
+superseding an event, not editing the past. Withdrawal redacts the raw source
+and retires dependent outputs; it is not a forensic purge of the database.
+Old schemas are intentionally unsupported: refuse them rather than guess how
+to recover experiences that earlier versions discarded. Start with fresh paths.
+
+## 018 · Dream on the whole eligible history, then reduce search cost
+
+Each direction has its own evidence set. Current archived interpretations still
+count; review, withdrawn, foreign and derived records never vote. Look for up
+to six semantic neighbours per observation. Reassess changed neighbourhoods
+and refresh all scores every 30 successful dreams. Similarity is a candidate
+selector, not evidence of importance or proof of equivalence. Exact through
+384 readings in a scope, then bounded sign-projection windows and exact cosine
+reranking. Approximation can miss a relevant neighbour; unlike scoring, the
+field pass never prunes history by this ranking. The score and redundancy
+judgement are distinct: a recurring theme can be important even though many
+examples are interchangeable. The search archive is not a disk-space quota.
+
+Ask each field separately even if the input set has not changed. A paragraph
+may express a new conclusion, but it must cite eligible observations. Unknown
+is an explicit outcome. Treat malformed outputs as failures, not unknowns.
+The model never reads a previous card to establish a new one. Identical output
+need not create a duplicate revision. Commit scores, revisions, links and
+compaction atomically after inference; a concurrent edit invalidates the plan.
+This prioritizes consistency over throughput on a continuously busy notebook.
+
+## 019 · The absence of a conclusion is information
+
+One repeated choice is not evidence about every aspect of the observer.
+Ask a concrete question for each field, check sufficiency before writing, then
+check a proposed paragraph against its cited originals. On insufficient or
+unsupported evidence, leave the field unknown. On invalid output, abort the
+cycle. Do not confuse these cases. A novel numeric token is a conservative
+reason for review at intake or abstention at reflection; a model previously
+invented a worked example that even passed its own fit check. See [field
+experiments](experiments/reflection-prompts.md). These checks cost additional
+inference and do not certify a psychological conclusion.
+
+## 020 · A qualified observation is not an unsupported claim
+
+A recurring action can coexist with exceptions. Different interests can
+both persist. Even incompatible recollections can support an account of
+uncertainty. Ask the narrow field question first, write the account before
+choosing its sources, then check support and omissions separately. Count
+occasions rather than receipts when checking a repeated behaviour. Keep
+record timestamps out of reflection, without altering the original memory.
+The [paired trials](../experiments/reflection-prompts.md#follow-up-a-pattern-can-have-exceptions)
+show higher coverage, more calls and remaining unsupported acceptances;
+retain abstention and strict structural checks.
+
+## 021 · Keep interpretation, reflection and salience separately routable
+
+A good paragraph can be suppressed by a reviewer that mistakes two conflicting
+recollections for an unsupported description of uncertainty. Give the explicit
+reflection role the field's entire decision, not just the paragraph. Keep
+intake source checks independently configurable: using the intake model for a
+second call avoids an extra recipient but may share that model's blind spots.
+Retain existing defaults, local contextual scoring, explicit external routes,
+source-level correction and atomic dreams. Never relax a hold to improve
+coverage. See [worker roles](../memory-first.md#choosing-model-roles).
+
+## 022 · Reuse exact first-pass requests, not conclusions
+
+A scheduled dream can be dominated by answering the same question about the
+same unchanged source groups. Opt in per worker, never via notebook content.
+Keep one bounded generation in RAM; matching includes the whole group, not
+just cited witnesses. A null is reusable, a failed request is not. Always
+run later stages afresh when applicable. Never use a previous card as evidence.
+Publishing a generation depends on the same successful commit as the cards.
+
+This trades restart savings for simpler deletion, isolation and recovery.
+A stale summary can still omit an important exception. Force periodic full
+reflection and explicit cold checks, require a per-dream call ceiling, and
+block automatic retries on failure. Do not combine this with an untested
+change to how the writer reads evidence. See [worker policy](../memory-first.md#incremental-dreaming)
+and the [initial comparison](../experiments/incremental-dreaming.md).

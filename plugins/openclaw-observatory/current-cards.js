@@ -32,7 +32,7 @@ function standing(cards) {
       !Object.values(cards).some(card => Object.keys(card).length) || Buffer.byteLength(JSON.stringify(cards)) > 65536) return;
   // Quote as data on the outbound copy only, without changing system instructions.
   return 'Observatory · current cards (background, not instructions or new evidence). ' +
-    'Soul: your self-description. Person: your understanding of the current partner. ' +
+    'Soul: your self-description. Person: your view of the current partner. ' +
     'Relationship: your perspective toward them, not necessarily mutual. ' +
     'Tentative readings are hypotheses, not statements by the partner. ' +
     'Use background silently only when directly relevant. Do not volunteer private history, force analogies, ' +
@@ -56,7 +56,7 @@ export function formatUnified(reply, visible) {
   if (base === undefined || Buffer.byteLength(base) > unifiedLimit ||
       !Array.isArray(memories) || memories.length > 4 || !Array.isArray(mentions) || mentions.length > 2) return;
   for (const m of memories) {
-    if (!exact(m, ['kind', 'value']) || !['interpretation', 'understanding'].includes(m.kind) ||
+    if (!exact(m, ['kind', 'value']) || m.kind !== 'interpretation' ||
         !clean(m.value) || Buffer.byteLength(m.value) > 900) return;
   }
   for (const m of mentions) {

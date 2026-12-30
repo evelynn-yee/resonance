@@ -28,17 +28,37 @@
 <p>These permissions apply to this space only. They do not start services. Capture needs a separate writer, plugin and validated read. Allow it only if every eligible message is cleared for all configured processors.</p>
 <div id="switches" class="nb-row"></div>
 <p>Pause stops intake and worker processing, clears capture permission and cancels a queued dream. Recall stays separate. Requests already sent to a provider cannot be recalled. Stop external services separately.</p>
+</details>
+<details id="compaction"><summary>Compaction <span id="compactStatus"></span></summary>
+<p id="compactPolicy"></p>
+<p>During a dream, compaction can keep one interpretation visible to represent a group of similar ones. The others remain available under Interpretations → Archived. Pin an interpretation to keep it visible in recall. Pinning an archived interpretation restores it.</p>
+<div class="nb-row"><button id="compactEdit">Edit settings</button><button class="secondary danger" id="compactRestore">Restore all &amp; turn off compaction</button></div>
+<small>Turning compaction off stops new groups. Restore also releases archived interpretations. Dreams consider archived interpretations either way.</small>
 </details></section>
 <div class="nb-row spread"><nav id="views" class="nb-row" aria-label="Records"></nav><button id="new">+ New report</button></div>
 <div id="filters" class="nb-row"><label>Subject <select id="subject"></select></label><label>Perspective <select id="perspective">
 <option value="">All</option><option value="person">Person</option><option value="self">Soul</option><option value="relationship">Relationship</option></select></label>
-<label id="currentLabel"><input type="checkbox" id="current" checked> Current only</label></div>
+<label id="currentLabel"><input type="checkbox" id="current" checked> Current only</label>
+<label id="membershipLabel" hidden>Compaction <select id="membership"><option value="">All</option><option value="archived">Archived</option><option value="pinned">Pinned</option><option value="compacted">Representatives</option></select></label></div>
+<small id="scoreHelp" hidden>Salience starts at 50 out of 100. Dreams can revise the score without rewriting the original interpretation.</small>
 <div id="trail" class="nb-row"></div>
 <div id="records"></div>
 <div id="pages" class="nb-row"></div>
 </section>
 <footer>Private owner view · Records, contacts and permissions belong to the selected observer.</footer>
 </main>
+<dialog id="compactDialog" aria-labelledby="compactTitle">
+<form id="compactForm" autocomplete="off">
+<h2 id="compactTitle">Compaction</h2>
+<label><input type="checkbox" id="compactEnabled"> Enable compaction during dreams</label>
+<small>Count current interpretations outside the archive. The target is a goal, not a hard limit.</small>
+<div class="grid"><label>Trigger above<input type="number" id="compactTrigger" required min="3" max="1000000"></label>
+<label>Target (below trigger)<input type="number" id="compactTarget" required min="1" max="999999"></label></div>
+<label>Minimum report age in days<input type="number" id="compactDays" required min="0" max="3650"></label>
+<small>Turning this off leaves existing groups in place. Use Restore all to undo them.</small>
+<p role="alert"></p>
+<div class="nb-row"><button type="button" class="secondary cancel">Cancel</button><button>Save settings</button></div>
+</form></dialog>
 <dialog id="spaceDialog" aria-labelledby="spaceTitle">
 <form id="spaceForm" autocomplete="off">
 <h2 id="spaceTitle">New agent space</h2>

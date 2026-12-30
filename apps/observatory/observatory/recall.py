@@ -1,11 +1,11 @@
-"""One cue, one bounded vector lookup; no scoring, indexing, capture or model generation."""
+"""One cue, one optional embedding and a bounded read-only hybrid lookup."""
 import json
 import re
 import sqlite3
 import time
 import unicodedata
 
-from . import memory_store as ms, spaces
+from . import memory_store as ms, search, spaces
 from .fields import PROJECTED
 from .linked import words
 
@@ -13,6 +13,7 @@ from .linked import words
 # each including JSON escaping, two 80-byte instances), binding and expiry.
 PAYLOAD_BYTES = 65536 - 3072
 MEMORY_BYTES = 900
+DIRECTORY_LIMIT = 256
 
 
 def fold(s):
@@ -78,7 +79,7 @@ def described(db, vector, match):
         if populated and populated.issubset(PROJECTED[row['perspective']]):
             candidates[row['id']] = row['subject']
     try:
-        ranks = vector.rank(db, candidates)
+        ranks = search.rerank(db, vector, candidates)
     except (ValueError, sqlite3.Error, OSError, AttributeError):
         return None
     if ranks and ranks[0][1] >= .62:
@@ -93,22 +94,81 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(',',':')).encode()
 
 
-def related(db, rows, vector, cue):
-    if vector:
-        try:
-            hits = vector.rank(db,rows)
-            return [key for key, score in hits if score >= .56]
-        except (ValueError,sqlite3.Error,OSError,AttributeError):
-            pass
-    terms = words(cue)
-    return sorted((key for key,r in rows.items() if terms & words(r['body'])),
-                  key=lambda k:(len(terms & words(rows[k]['body'])), k),reverse=True)
+def mentions(db, match, item, vector):
+    # Never guess from a partial directory (ambiguous aliases and competing
+    # card scores both veto guesses). Bound Python regex and card work too.
+    if db.execute('SELECT 1 FROM identities LIMIT 1 OFFSET ?', (DIRECTORY_LIMIT,)).fetchone():
+        return []
+    directory = spaces.identities(db)
+    excluded = {match.subject, match.observer}
+    subjects, explicit = named(directory, [item.cue, item.mentionCue], excluded)
+    labels = {r['subject']:r['label'] for r in directory}
+    if vector and not explicit and re.search(r'\b(who|whose|which person)\b', item.cue, re.I):
+        if who := described(db, vector, match):
+            subjects.append(who)
+    result = []
+    for other in subjects:
+        person = card(db, other, 'person')
+        relationship = card(db, other, 'relationship')
+        if person or relationship:
+            result.append(dict(label=labels[other], person=person, relationship=relationship))
+    return result
+
+
+def details(db, row, cue, terms):
+    # The group representative is an original reading, not a generated
+    # summary. Require a word match, not just semantic similarity, then
+    # recheck membership, subject and view in the same read snapshot.
+    if not row['summary'] or row['kind'] != 'interpretation' or not terms.intersection(words(row['body'])):
+        return
+    from . import compaction
+    for detail in compaction.expand(db, row['id'], cue)[:2]:
+        member = db.execute("""SELECT id,kind,body,perspective AS view FROM memories m
+            JOIN compact_members cm ON cm.memory=m.id WHERE m.id=? AND cm.summary=?
+            AND m.subject=? AND m.perspective=? AND m.state='current'
+            AND m.kind='interpretation'""",
+            (detail['id'], row['id'], row['subject'], row['view'])).fetchone()
+        if member:
+            yield member
+
+
+def memories(db, match, cards, cue, terms, vector, deadline):
+    scopes = [(match.subject,'person'), (match.subject,'relationship'), (match.observer,'self')]
+    present = {fold(v['tentative']) for values in (cards or {}).values()
+               for field in values.values() for v in field}
+    result = []
+
+    def include(row):
+        if row['kind'] != 'interpretation':
+            return
+        text = fold(row['body'])
+        if any(text in value for value in present):
+            return
+        prefix = {'person':'About the speaker: ', 'relationship':'Your side of this relationship: ',
+                  'self':'About yourself: '}[row['view']]
+        value = prefix + row['body']
+        if len(value.encode()) <= MEMORY_BYTES:
+            result.append(dict(kind=row['kind'],value=value))
+            present.add(text)
+
+    for row in search.ranked(db, scopes, terms, vector, deadline):
+        if time.monotonic() >= deadline:
+            return []
+        include(row)
+        if len(result) == 4:
+            break
+        for member in details(db, row, cue, terms):
+            include(member)
+            if len(result) == 4:
+                return result
+    return result
 
 
 def project(store, match, item, model, deadline):
     cue = item.cue
+    terms = words(cue)
     vector = None
-    if model and words(cue):
+    if model and terms and time.monotonic() < deadline:
         try:
             values = model.query(cue, deadline)
             if values is not None and time.monotonic() < deadline:
@@ -122,36 +182,18 @@ def project(store, match, item, model, deadline):
             return None
         cards = snapshot(db,match)
         result = dict(cards=cards,memories=[],mentions=[])
-        directory = spaces.identities(db)
-        excluded = {match.subject,match.observer}
-        subjects, explicit = named(directory, [cue, item.mentionCue], excluded)
-        labels = {r['subject']:r['label'] for r in directory}
-        if vector and not explicit and re.search(r'\b(who|whose|which person)\b', cue, re.I):
-            if who := described(db, vector, match):
-                subjects.append(who)
-        for other in subjects:
-            person = card(db, other, 'person')
-            relationship = card(db, other, 'relationship')
-            if person or relationship:
-                result['mentions'].append(dict(label=labels[other], person=person, relationship=relationship))
-        rows = {}
-        for subject, view in [(match.subject,'person'),(match.subject,'relationship'),(match.observer,'self')]:
-            for key, row in ms.active(db,subject,view).items():
-                rows[key] = {**row,'view':view}
-        present = {fold(v['tentative']) for values in (cards or {}).values()
-                   for field in values.values() for v in field}
-        for key in related(db,rows,vector,cue):
-            row = rows[key]
-            if any(fold(row['body']) in value for value in present):
-                continue
-            prefix = {'person':'About the speaker: ', 'relationship':'Your side of this relationship: ',
-                      'self':'About yourself: '}[row['view']]
-            value = prefix + row['body']
-            if len(value.encode()) <= MEMORY_BYTES:
-                result['memories'].append(dict(kind=row['kind'],value=value))
-                present.add(fold(row['body']))
-            if len(result['memories']) == 4:
-                break
+        if time.monotonic() < deadline:
+            db.set_progress_handler(lambda: time.monotonic() >= deadline, 1000)
+            try:
+                result['memories'] = memories(db, match, cards, cue, terms, vector, deadline)
+                if time.monotonic() < deadline:
+                    result['mentions'] = mentions(db, match, item, vector)
+            except (sqlite3.Error, TimeoutError):
+                pass  # Optional index failure must not veto authorized cards.
+            finally:
+                db.set_progress_handler(None, 0)
+            if time.monotonic() >= deadline:
+                result.update(memories=[], mentions=[])
         # Preserve space for the response envelope and never clip a sentence.
         while len(encode(result)) > PAYLOAD_BYTES:
             if not result['mentions'] and not result['memories']:

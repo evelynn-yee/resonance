@@ -1,29 +1,21 @@
-# Memory-first Observatory · isolated development workflow
+# Reflective Observatory · isolated development workflow
 
-**Unreleased schema 18, not published 0.5.1.** The notebook is the only
-active memory workflow. The dashboard scoring sandbox remains independent;
-its jobs never become notebook evidence. Use separate demonstration and
-personal installations. Do not share production mounts, sockets or profiles.
+**Schema 20, unreleased.** A memory records what happened and the original
+interpretation. Cards record what the observer thinks now. Generalization is
+intentional: a card can express a pattern not written in any single event. Do
+not reconstruct missing details from it, or count it as another witness.
 
 ## Cutover and rollback
 
-1. Stop **all readers and writers**: disable the plugin and any restart jobs,
-   stop private sockets, workers and the owner app. Record the exact old build.
-   Take and verify a [paired cold backup](../apps/observatory/README.md#cold-backup-and-restore)
-   of **both** config and data, including all spaces, with the old build.
-2. Rehearse on isolated copies. Start only the new owner app to migrate the
-   root and registered spaces. New databases omit manual tables. Upgrades
-   preserve historical material in read-only `archive_*` tables and clear
-   retired reader grants. No archive import, replay or inference occurs as
-   part of migration. Existing active notebook records, controls, dream clock,
-   identities and account links survive. Treat archives as sensitive.
-3. Stop the owner app and verify the migrated pair with the new build. Check
-   each observer, permissions, queues and destinations before enabling the
-   matching worker, reader, plugin or writer. Older plugin modes fail closed;
-   there is no automatic changeover or fallback to archived fields.
-4. To roll back, stop everything and restore **both** original mounts together
-   to fresh paths, with the matching **old build** and environment only.
-   Never run old code on upgraded stores. Recheck restored permissions before use.
+Start with empty, separate configuration and data paths. There is **no upgrade
+path** or legacy reader. Do not point this build at an existing installation,
+change its `user_version` or reuse its credentials. Stop old processes, preserve
+both old mounts and their matching build together, and keep old backups private.
+Old and newer schema numbers and populated unversioned databases are refused.
+Rollback means switching back to the old build and its paired mounts, not
+opening this notebook with another version. Require SQLite FTS5, matching
+web, worker and connector code. Test links and grants on synthetic accounts
+before opting in. The separate scoring dashboard is not a notebook feed.
 
 ## Deployment boundary
 
@@ -50,28 +42,105 @@ with semantic search enabled. For a protected local endpoint set the exact
 `LLAMA_KEY_ORIGIN` and inject `LLAMA_KEY` privately. Verify the origin before
 sending evidence. `reindex` needs only the embedding settings and store access.
 
-For processing, set `LLAMA_ORIGIN` to the local joint scorer's origin. `PROFILE`
-is the path to a private JSON `llama.Profile` with matching `url`, `model`
-and an explicit `prompt` for [the joint schema](../apps/observatory/observatory/memory_inference.py).
-The worker supplies the output schema. The scorer gets `memory` and
-`interpretation` and returns seven ratings, three flags, `why` and `fit`
-(`supported`, `unclear` or `contradicted`). Keep private prompts outside the
-checkout. Choose `ROLE` explicitly:
+Set `LLAMA_ORIGIN` to the approved local model origin. Use `PROFILE` to point
+at private JSON with `url` (that same origin), `model` (fit and salience
+checker), optionally `context`, `tokens` and `timeout`. Do not reuse a private
+rubric: schema, prompts and score policy are defined in the notebook code,
+not loaded from the scoring sandbox. The local profile is always required.
 
-- `llama/model-name` uses the local origin.
-- `openai/model-name` with `--gateway` uses a separately authorized OpenClaw
-  Gateway, checking the exact provider and model without fallback.
-- `openai/model-name` without `--gateway` uses the direct API. Only if authorized,
-  set `ENABLE_OPENAI=yes` and supply `OPENAI_API_KEY` in the **worker**
-  environment, not the web Compose file or command arguments. Provider calls
-  may incur costs and providers may retain data.
+### Choosing model roles
 
-Example for an approved local role:
+Roles are process arguments, never notebook content. Choose `llama/model-name`
+for a model on the approved local origin or `openai/model-name` for an
+**explicitly authorized** external model. With `--gateway`, all external roles
+use the configured OpenClaw Gateway. Without that flag they use the direct
+API (`ENABLE_OPENAI=yes` and privately injected `OPENAI_API_KEY`). There is
+no automatic fallback between transports or models. A task tier selects a
+model, not a provider-specific thinking setting. Check cost, retention and
+permission for each role **before** starting the worker.
+
+- `--interpreter` receives each raw report separately. A second, stateless
+  fit/safety check sees the report and its proposed reading on the local
+  profile, or on the intake model if `--fit-with-interpreter` is set. That
+  switch adds a raw-source call and is not an independent-model review. It
+  does not reopen held receipts or override safety and number checks.
+- `--reflector` receives scoped interpretations and source IDs, not raw
+  report rows, previous cards or recording timestamps. An interpretation
+  can still quote an entire report. This role handles temporary reduction,
+  eligibility, writing, evidence checks, omissions and distinct occasions.
+  **Omitting this flag** preserves the existing split: the interpreter
+  reduces and writes during dreams; the local profile reviews those claims.
+- The local profile always scores salience and redundancy against neighbouring
+  readings. Embeddings cover interpretations and card fields, not raw rows.
+
+For a one-shot dream using separately authorized roles (stop other workers
+first; use the same arguments on `drain` to process pending reports):
+
+```sh
+python -m observatory.memory_worker "$SPACE" dream --profile "$PROFILE" \
+  --interpreter "$INTAKE" --fit-with-interpreter --reflector "$DREAM" --gateway
+```
+
+For existing local-only operation, with no change to routing:
 
 ```sh
 python -m observatory.memory_worker "$SPACE" run --profile "$PROFILE" \
-  --interpreter "$ROLE" --dream-seconds 86400
+  --interpreter "llama/$LOCAL_MODEL" --dream-seconds 86400
 ```
+
+Batching limits request size, **not total spend**. A full pass over 5,000 short
+readings incurs at least 157 first-pass requests per field (2,355 across
+15 Soul fields) before further reduction or review. Avoid unattended runs
+until a budget and scheduling policy have been tested. See the offline
+[scale rehearsal](../apps/observatory/tests/dream_scale.py) and
+[role and scale results](experiments/role-routing.md).
+
+### Incremental dreaming
+
+Development option, off by default. One worker, one notebook. For a scheduled
+`run` only, add all four flags below to the usual explicit model arguments.
+Choose the cadence and budget deliberately. The revision is a non-secret
+operator label for the actual model build, generation settings and transport;
+restart and change it on a backend revision, even behind a stable model name.
+
+```sh
+python -m observatory.memory_worker "$SPACE" run --profile "$PROFILE" \
+  --interpreter "llama/$LOCAL_MODEL" --dream-seconds 86400 \
+  --incremental --dream-revision "$ROUTE_REVISION" \
+  --full-every "$CYCLES" --reflection-limit "$CALLS"
+```
+
+- The first dream is full. `--full-every 3` means full on 1, 4, 7, etc.;
+  choose 2–30 cycles. Restart, pause observed by the worker, an explicit
+  owner dream request or seven days since the last full cycle forces a fresh
+  reflection. `dream` as a separate one-shot command is always fresh. Local
+  relevance scoring has its own refresh cadence, independent of reflection.
+- At most 4,096 first-pass batches from one committed generation are retained
+  in process memory. Excess entries are recomputed. Reuse requires the same
+  space, subject, perspective, field, route revision, model, generation settings,
+  question, schema and ordered source IDs and values. A change to an uncited
+  member still invalidates that group. Removing an early item can shift every
+  later group. There is no guarantee of savings for small or reordered decks.
+- The worker checks the current snapshot before reuse. Withdrawing or correcting
+  a source still retires the dependent card immediately. Obsolete RAM references
+  are pruned on the next worker pass, not synchronously across processes. All
+  applicable merges, writing, eligibility checks and evidence reviews are fresh.
+  Reuse does not fix mistakes in an intermediate note.
+- `--reflection-limit` (1–100000) caps new reflection calls per dream, across
+  all subjects and fields. It is not a dollar limit. Excludes intake, salience,
+  embedding and retrieval. Preflight rejects a first pass known to exceed the
+  cap before scoring. Later calls depend on the answers; the cap can still
+  interrupt a dream after some calls have been spent. Budget for a full cycle.
+- Failure, including cancellation or a source race, discards reuse and blocks
+  automatic dreams in that worker. No partial revision or clock advancement.
+  Check the failed run and remedy its cause. Request a full dream in the
+  notebook to resume, or restart the worker with corrected settings. A restart
+  is cold and can immediately trigger a full dream if due. Remove all four flags
+  to revert to ordinary operation. Intake continues unless separately paused.
+  At INFO level, successful incremental dreams log only full/reuse and call
+  counters, never text. No database migration or new connector permission.
+
+### Worker lifecycle
 
 Run one worker per space. Stop it before one-shot `drain` or `dream` (same
 model arguments) or `reindex` (embedding settings only). Omitting
@@ -125,7 +194,7 @@ blocks future access through that pair; it is not a deletion request.
 
 `/notebook` is the owner-only screen for the selected observer. No inference runs inside the web request. Capture permission is independent of the external writer configuration. Pause disables capture and new reports, cancels an outstanding dream request and pauses processing, not unified reads. Disable recall separately to stop both new unified context and capture. Neither action recalls a provider request or reply already sent. Resume and allow recall leave capture off. Stop the processes for a full shutdown.
 
-An explicit dream request is serviced by `run` when idle even without a periodic interval; it is not a scheduler change. Success (including zero revisions) advances the clock. Failed attempts log an error class and do not advance it. Inspect pending/review rows before assuming background work has finished. A retry requires an exhausted operational error; a substantive hold cannot be approved into evidence. Close a pattern review to remove it from the queue without changing its non-current status. Correct or withdraw the source to resolve a held interpretation. A correction is atomic: rejected intake leaves the original unchanged. A correction screened as incidental is held for review, not silently discarded. Withdrawal logically retires descendants, not every historical copy.
+An explicit dream request is serviced by `run` when idle even without a periodic interval; it is not a scheduler change. Success (including zero revisions) advances the clock. Failed attempts log an error class and do not advance it. Inspect pending/review rows before assuming background work has finished. A retry requires an exhausted operational error; a substantive hold cannot be approved into evidence. Correct or withdraw the source to resolve a held interpretation. A correction is atomic: rejected intake leaves the original unchanged. Withdrawal logically retires descendants, not every historical copy.
 
 After an offline restore **keep all connectors and workers stopped**. Review restored account links and permissions, including previously revoked ones, queued requests and raw reports. Verify the stopped stores with the matching release, check the embedding model/revision against the configured one, and explicitly reindex if needed. The offline verifier checks internal index consistency, not which service will start. Recheck links, cue routing, read/write isolation, and a synthetic correction before reconnecting. Never infer consent from an old backup.
 
@@ -137,16 +206,63 @@ With a disposable `finch` contact already defined, pass one JSON object on stdin
 {"event":"demo-1","subject":"finch","scope":"synthetic","origin":"user","authorized":true,"text":"I fold an example out of scrap paper before I try expensive paper."}
 ```
 
-A second example `demo-2` might describe testing a design with spare fabric. A possible interpretation is “They try cheap paper first.” A possible understanding is “They may prototype with inexpensive material before committing.” `demo-3` with `"replaces":"demo-1"` retires the original and dependent pattern before replacement scoring. `origin:self` requires `perspective:self` with the observer's own subject ID, or `perspective:relationship` with the partner's ID. The source must be an original observer report, not a generated answer or retrieved quote. No direction is inferred from wording. All notebook events in one space must use the same scope. Intake and interpretation share the same text check: printable characters, newline, tab and carriage return only. In particular, zero-width joiners and nonbreaking spaces are refused before replacing evidence, not stripped from a quotation. A withdrawal requeues eligible surviving readings of the invalidated pattern, since similarity to one reading does not imply similarity to all the others. Exact current and held groups are reused. Pause, withdrawal and dream cancellation are checked between inference stages, not a guarantee that an in-flight call can be stopped.
+A second observation might involve trying scrap fabric before cutting silk.
+The current card could now say “They may try inexpensive material before
+committing.” This is a conclusion, not a third event. Use a new event with
+`"replaces":"demo-1"` for a correction. Person receipts require `origin:user`;
+`origin:self` requires `perspective:self` with the observer ID or
+`perspective:relationship` with the partner ID. No attribution from wording or
+implicit conversion of generated replies to self-reports. Keep synthetic and
+personal histories in different spaces. Use 1–800 characters, printable text
+plus newline, tab and carriage return. An explicit action receipt can be worth
+retaining even without a spontaneous explanation of its importance.
 
 ## Storage and processing
 
-- `experiences` is a bounded pending queue plus receipts, primary text and outcomes. Skips clear the raw text, while reviews are quarantined. Only scored current readings enter `memories`; non-current proposals can be retained for inspection. Independent `synthesis_jobs` survive restarts. Calls happen outside write transactions. Repeated operational failures move to review. These are not dashboard jobs.
-- Search every current interpretation in the same space, subject and perspective at cosine similarity ≥ `--similarity` (default 0.56). No top-k truncation in synthesis. Require more than one distinct reading. Large inputs are batched with a provisional synthesis; independent checks must pass for every batch. No stored understandings or cards are used to interpret new evidence. Replace narrower patterns whose entire support was checked again. Salience and source fit are separate; a held proposal is not evidence. No guarantee of semantic independence or correctness.
-- `supports` is a directed record of immutable revisions. `memory_vectors` holds normalized, model/revision-bound float32 indexes of current interpretations, understandings and dreamed cards. A changed embedding model requires `reindex`. No embedding of archived, raw or quarantined records by this index. Withdrawing evidence retires affected cards conservatively, including decision context that was not quoted. Withdraw or replace the actual source; eligible surviving evidence is queued for new synthesis, not promoted directly.
-- Dreaming runs per perspective, selecting screened text with citations for [`fields.FIELDS`](../apps/observatory/observatory/fields.py). Unknown = JSON null. Conflicting batch proposals abstain. Unknowns and history-only fields stay out of the reply. An unchanged input list skips generation; changes during model calls cancel the transaction. A stored card is never a new observation. First-person input is required for Soul and Relationship learning. No model-training, Distillery transfer or writes to workspace directives.
-- Unified reader: direct cards plus optional directional recall. At most one embedding request, up to four memories (cosine ≥ .56) and two other subjects from unambiguous names or aliases. Only when no known name was matched (ambiguous names count as matches), an English “who/whose/which person” cue can select one clear card match (≥ .62 and ≥ .055 ahead of every other person). These are conservative pilot settings, not calibrated probabilities. See the [wire contract](../contracts/README.md#unified-observatory-development). Model output may echo context even when request-only injection is working.
+- Enqueue one authorized event. Interpret independently and check fidelity and
+  safety. Keep supported ordinary observations; quarantine uncertain or unsafe
+  readings. Three operational failures go to review with a sanitized error
+  class. No salience rejection, synthesis queue or additional pattern records.
+- `memory_content` joins one raw receipt and one immutable interpretation to
+  the current salience (integer 0–100; provisional 50) and creation timestamp.
+  It is **private**, not the query interface. `memories` also indexes separate
+  card revisions. `supports` covers every considered input, not just citations.
+  Withdrawing even an uncited counterexample invalidates the dependent card.
+- Vectors belong to a particular embedding model and revision. Changing either
+  requires explicit `reindex`. Rebuilding reopens archives and forces score
+  reassessment at the next dream. Only the current interpretations and current
+  cards have vectors. Archiving does not destroy an interpretation's vector.
+
+## Experimental lifecycle
+
+1. Work within one observer, subject and perspective. Reassess the importance
+   of each memory against up to six similar interpretations (cosine at least
+   `--similarity`, default 0.56). Above 384 inputs use approximate candidate
+   windows, not full pairwise comparison. Rescore changed neighbourhoods and
+   refresh all every 30 successful dreams. Redundancy is a separate judgement.
+2. Every dream asks every field of each evidenced Soul, Person and Relationship
+   card separately. All current readings for that direction count, including
+   archived ones. No old card, raw experience or held item enters that prompt.
+   Batches produce temporary cited notes only. A field is unknown or one
+   paragraph up to 400 characters and 800 UTF-8 bytes with original references. Identical results
+   do not create a revision. References are validated; their meaning cannot be
+   verified by ID checks alone. Cost grows with history and number of fields.
+3. Only after reflection, optional compaction replaces no text: it hides
+   redundant low-scoring interpretations from ordinary recall behind a similar
+   visible original. Defaults: disabled, trigger above 5,000 visible readings,
+   target 3,500, minimum age 30 days. Thresholds are soft. A pin reopens one
+   member. Restore releases all links and disables compaction, without card
+   changes. A new score may reopen an item even with compaction disabled.
+   [Representative selection](experiments/representatives.md) describes limits.
+4. Score updates, card revisions, archive links and clock advance together.
+   Concurrent writes during inference abort that plan. Cancellation stops
+   future calls, not an in-flight request. Repeated aborts can starve busy spaces.
+
+See [the prompt design](experiments/reflection-prompts.md) and [decisions
+017–018](decisions/README.md) for the reasoning behind these choices.
 
 ## Verification
+
+See [the synthetic lifecycle protocol](experiments/memory-lifecycle.md) for paired replay, a scale sweep and a separate opt-in local-model trial.
 
 Run `scripts/test observatory` and `TEST_UNIFIED=1 OPENCLAW_ROOT=/path/to/openclaw LOSSLESS_ROOT=/path/to/lossless-claw scripts/test-openclaw`. Tests use local invented data and dummy providers. The SDK exercise verifies WebChat end-hook capture, Discord SDK read routing and an actual tool continuation. It does not establish native app-server support, real Discord capture or provider deletion. Do not use a production profile to run these checks.

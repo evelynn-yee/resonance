@@ -8,7 +8,7 @@ import { unifiedHooks } from "./linked.js";
 import { captureSocket, unifiedSocket, activeSocket, identitySocket, socketReader } from "./transport.js";
 import { makeHooks } from "./reader.js";
 
-const schema = buildJsonPluginConfigSchema(manifest.configSchema, { cacheKey: "observatory:pilot10" });
+const schema = buildJsonPluginConfigSchema(manifest.configSchema, { cacheKey: "observatory:pilot11" });
 
 export default definePluginEntry({
   id: manifest.id,
@@ -38,9 +38,11 @@ export default definePluginEntry({
         try { observe = captureSocket(socket, secret); } catch { /* Invalid writer settings disable only capture. */ }
       }
     }
-    let hooks;
+    let hooks, requestTimeoutMs = 500;
     if (unified) {
-      hooks = unifiedHooks(instance, unifiedSocket(path, token), { discord, capture: config.data.capture, observe });
+      const readTimeoutMs = config.data.readTimeoutMs ?? manifest.configSchema.properties.readTimeoutMs.default;
+      requestTimeoutMs = readTimeoutMs + 200; // Leave time to validate and project after the socket deadline.
+      hooks = unifiedHooks(instance, unifiedSocket(path, token, readTimeoutMs), { discord, capture: config.data.capture, observe });
     } else if (mode === "synthetic-identity") {
       hooks = identityHooks(instance, identitySocket(path, token), match =>
         api.logger?.debug?.(match ? "Observatory identity linked" : "Observatory identity unlinked"), { discord });
@@ -50,7 +52,7 @@ export default definePluginEntry({
       hooks = makeHooks(rehearsal, socketReader(path, token));
     } else return;
     api.on("before_prompt_build", hooks.check, { timeoutMs: 500 });
-    api.on("before_model_request", hooks.attach, { timeoutMs: 500 });
+    api.on("before_model_request", hooks.attach, { timeoutMs: requestTimeoutMs });
     if (hooks.end) api.on("agent_end", hooks.end);
   },
 });

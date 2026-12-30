@@ -140,19 +140,39 @@ test("socket errors and broader-than-granted replies omit context without cached
   }
 });
 
+test("unified: only the model request hook gets the bounded read budget plus validation time", t => {
+  process.env.OBSERVATORY_LINK_SOCKET = socket;
+  process.env.OBSERVATORY_LINK_TOKEN = "a".repeat(64);
+  t.after(() => {
+    delete process.env.OBSERVATORY_LINK_SOCKET;
+    delete process.env.OBSERVATORY_LINK_TOKEN;
+  });
+  const config = { mode: "unified", instance: "studio" };
+  for (const readTimeoutMs of [0, -1, 2001, 100.5, "1500"]) {
+    assert.deepEqual(register({ ...config, readTimeoutMs }), []);
+  }
+  for (const [settings, budget] of [[{}, 1500], [{ readTimeoutMs: 2000 }, 2000]]) {
+    const [build, request] = register({ ...config, ...settings });
+    assert.equal(build.timeoutMs, 500);
+    assert.equal(request.timeoutMs, budget + 200);
+  }
+  assert.equal(register({ mode: "synthetic" })[1].timeoutMs, 500);
+});
+
 test("unified registration: two private sockets, exact 64 KiB boundary, explicit capture only", async t => {
   const calls = [], capture = join(dir, "capture.sock"), linked = join(dir, "linked.sock");
-  let bytes = 65536;
+  let bytes = 65536, lifetime = 900, stall = false;
   async function listen(path, write) {
     const server = createServer(async (req, res) => {
       let body = "";
       for await (const chunk of req) body += chunk;
       const data = JSON.parse(body);
       calls.push({ write, method: req.method, path: req.url, auth: req.headers.authorization, data });
+      if (stall && !write) return;
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       if (write) return res.end(JSON.stringify({ accepted: true }));
       const { observer, sender } = data;
-      const reply = JSON.stringify({ scope: { observer, sender }, expiresAt: Date.now() + 900, binding: "c".repeat(64),
+      const reply = JSON.stringify({ scope: { observer, sender }, expiresAt: Date.now() + lifetime, binding: "c".repeat(64),
         cards: null, memories: [{ kind: "interpretation", value: "Map paper" }], mentions: [] });
       res.end(reply.padEnd(bytes));
     });
@@ -203,4 +223,16 @@ test("unified registration: two private sockets, exact 64 KiB boundary, explicit
     assert.ok(await run({ capture: true }));
   }
   assert.equal(calls.filter(c => c.write).length, 1);
+
+  Object.assign(process.env, env);
+  const deadlines = t.mock.method(AbortSignal, "timeout"); // Call through to real UDS deadlines.
+  assert.ok(await run({ capture: true }));
+  assert.ok(await run({ capture: true, readTimeoutMs: 2000 }));
+  assert.deepEqual(deadlines.mock.calls.map(c => c.arguments[0]), [1500, 300, 2000, 300]);
+  lifetime = 3000; // A longer wait never grants a longer lifetime.
+  assert.equal(await run({ capture: true, readTimeoutMs: 2000 }), undefined);
+  stall = true;
+  assert.equal(await run({ capture: true, readTimeoutMs: 50 }), undefined);
+  assert.equal(deadlines.mock.calls.at(-1).arguments[0], 50);
+  assert.equal(calls.filter(c => c.write).length, 3);
 });

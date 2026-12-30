@@ -33,17 +33,30 @@ function cleanText(raw, role = 'user', peer = false) {
   if (value.trim() && !wrapped.test(value) && !stamp.test(value)) return value;
 }
 
+// The pinned embedded host inserts one user-role runtime carrier just before
+// the current WebChat message. Only step over the exact host/wire pair. Never
+// search backwards for a plausible exchange or treat wrapper text as proof.
+function webchatCarrier(source, item) {
+  return source?.role === 'user' && source.runtimeContextCarrier === true && exact(source.runtimeContext, []) &&
+    Object.keys(source).every(k => ['role', 'content', 'timestamp', 'runtimeContext', 'runtimeContextCarrier'].includes(k)) &&
+    typeof source.content === 'string' && source.content.startsWith('OpenClaw runtime context:\n') &&
+    source.content.endsWith('\nEnd OpenClaw runtime context.') && exact(item, ['role', 'content']) &&
+    item.role === 'user' && text(item.content) === source.content;
+}
+
 // A separate mention-only cue: one contiguous exchange, never an orphan
 // assistant, summary, projection, tool argument, or different speaker's text.
 function priorExchange(event, input, ctx, origin, pair, discord) {
   const history = event.messages, wire = event.payload[input.key];
-  if (history.length < 3 || input.index < 2) return;
-  const user = history.at(-3);
+  if (!externalHuman(history.at(-1), ctx, origin, pair)) return;
+  const gap = ctx.channel === 'webchat' && webchatCarrier(history.at(-2), wire[input.index - 1]) ? 1 : 0;
+  if (history.length < 3 + gap || input.index < 2 + gap) return;
+  const user = history.at(-3 - gap);
   const prior = conversation(pair.observer.instance, { requestKind: 'turn', messages: [user] }, ctx, origin, discord);
-  if (!equal(pair, prior)) return;
+  if (!equal(pair, prior) || !externalHuman(user, ctx, origin, prior)) return;
   const parts = [];
   for (const [offset, role] of [[2, 'user'], [1, 'assistant']]) {
-    const source = history.at(-1 - offset), item = wire[input.index - offset];
+    const source = history.at(-1 - gap - offset), item = wire[input.index - gap - offset];
     const read = m => {
       if (m?.role !== role || m.tool_calls || m.function_call || m.__openclaw?.modelPromptProjection !== undefined) return;
       if (typeof m.content === 'string') return m.content;
@@ -54,7 +67,7 @@ function priorExchange(event, input, ctx, origin, pair, discord) {
     };
     const raw = read(source);
     if (!raw || raw !== read(item) || raw.includes('Observatory ·')) return;
-    const value = cleanText(raw, role, pair.sender.kind === 'agent');
+    const value = cleanText(raw, role);
     if (!value) return;
     parts.push(value);
   }
@@ -113,16 +126,21 @@ function visible(body, key) {
     .filter(s => typeof s === 'string' && s);
 }
 
-// The external-user requirement is stricter than read authority. In particular,
-// a Discord observation with unknown sender kind may read but cannot teach.
-function observation(source, ctx, origin, pair) {
-  const { channel, sessionKey, sessionId, runId } = ctx;
+// Reading the current cue does not authorize disclosing history or capture.
+// In particular a Discord sender of unknown kind may read but cannot teach.
+function externalHuman(source, ctx, origin, pair) {
+  const { channel } = ctx;
   const p = source.provenance, meta = source.__openclaw, identity = meta?.senderIdentity;
-  if (p?.kind !== 'external_user' || pair.sender.kind !== 'human' || ctx.channelContext?.sender?.isBot === true ||
-      identity?.isBot === true || meta?.senderIsBot === true ||
-      [p, ctx.inputProvenance, origin].some(o => o?.sourceChannel != null && o.sourceChannel !== channel) ||
-      (identity?.senderKind != null && identity.senderKind !== 'human') ||
-      (channel === 'discord' && identity?.senderKind !== 'human')) return;
+  return p?.kind === 'external_user' && pair.sender.kind === 'human' && ctx.channelContext?.sender?.isBot !== true &&
+    identity?.isBot !== true && meta?.senderIsBot !== true &&
+    [p, ctx.inputProvenance, origin].every(o => o?.sourceChannel == null || o.sourceChannel === channel) &&
+    (identity?.senderKind === 'human' || (channel !== 'discord' && identity?.senderKind == null));
+}
+
+function observation(source, ctx, origin, pair) {
+  if (!externalHuman(source, ctx, origin, pair)) return;
+  const { channel, sessionKey, sessionId, runId } = ctx;
+  const meta = source.__openclaw;
   const value = cleanText(text(source.content));
   if (!value || value.length > 1600 || [...value].length > 800) return;
   const transport = meta?.transport;

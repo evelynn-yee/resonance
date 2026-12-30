@@ -1,14 +1,15 @@
 # OpenClaw and Observatory: local connector
 
-**Unreleased schema 18.** The published 0.5.1 scoring pilot does not include
+**Unreleased schema 20.** The published 0.5.1 scoring pilot does not include
 this connector. Leave it off on production profiles. Use one isolated, trusted
 installation; the owner can read all spaces. No automatic installation, model
 deployment or replacement of the host memory engine is involved.
 
 ## Unified notebook recall
 
-Follow the [cutover and worker guide](memory-first.md) before connecting an
-existing store. Only `unified` is supported outside disposable rehearsals. Set
+Use fresh configuration and data directories for schema 20; older stores
+are not migrated. Follow the [worker guide](memory-first.md) before connecting
+a reader. Only `unified` is supported outside disposable rehearsals. Set
 `OBSERVATORY_RECALL=unified` explicitly on the reader. Configure the plugin
 with `{"mode":"unified","instance":"studio"}` for a `studio` installation.
 Missing or retired modes fail closed, without fallback to archived fields.
@@ -40,10 +41,27 @@ score, update or consolidate records.
 
 Only current notebook records contribute. The response can include the
 observer's self-view, their view of the speaker and relationship, up to four
-relevant memories and up to two other subjects' cards. Before the first dream,
-a linked pair can receive relevant memories without any standing cards. An
-ambiguous known name blocks a guess from semantic similarity. On timeout,
-invalid scope or a stale response, omit context; never reuse cached content.
+relevant interpretations and up to two other subjects' cards. A card field
+can be a newly written paragraph, not a quotation. Its citations stay in the
+notebook. Cards travel separately so a reflection cannot appear again as an
+independent observation. The plugin rejects the entire read, including any
+capture binding, if a memory has a kind other than `interpretation`.
+
+Before the first dream, a linked pair can receive interpretations without any
+standing cards. Ordinary search sees one representative interpretation per
+compacted group. A word match on that reading can surface up to two other
+matching interpretations from the same group, subject and perspective, within
+the four-memory limit. Similarity alone cannot open the group. Raw reports and
+salience scores never travel with these readings.
+
+An ambiguous known name blocks a guess from semantic similarity. On embedded
+WebChat, one matching host-marked runtime carrier may separate the two turns;
+never search farther back. The previous exchange is for names only. Unified
+reads default to 1,500 ms (`readTimeoutMs` up to 2,000). The internal optional
+lookup has 1,150 ms from request start; on exhaustion, validated standing cards
+can survive. This does not extend response expiry or the 300 ms capture window.
+On transport timeout, invalid scope or a stale response, omit context; never
+reuse cached content.
 See [selection rules](memory-first.md#storage-and-processing) and the
 [wire contract](../contracts/README.md#unified-observatory-development).
 

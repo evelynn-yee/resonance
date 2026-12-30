@@ -1,0 +1,155 @@
+"""Optional, worker-private reuse of first-level dream reductions only."""
+from contextlib import contextmanager
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import re
+import time
+
+from . import llama, memory_inference, memory_models as mm
+from .fields import FIELDS
+
+
+class DreamBudgetExceeded(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Policy:
+    revision: str
+    refresh_every: int
+    max_calls: int
+
+    def __post_init__(self):
+        if (not isinstance(self.revision, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,80}', self.revision)
+                or type(self.refresh_every) is not int or not 2 <= self.refresh_every <= 30
+                or type(self.max_calls) is not int or not 1 <= self.max_calls <= 100_000):
+            raise ValueError('Supply a revision, refresh interval (2–30) and call limit (1–100000)')
+
+
+class Models(mm.Models):
+    """Single worker, one immutable route per process. No disk or shared cache."""
+    LIMIT = 4096
+    TTL = 7 * 86400
+
+    def __init__(self, *args, policy, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not isinstance(policy, Policy):
+            raise ValueError('Explicit incremental policy required')
+        self.policy = policy
+        self._next = self._subject = None
+        self._previous = {}
+        self._transport = (self.external, self.generate)
+        self._withdrawals = None
+        self.blocked = False
+        self.clear()
+
+    def clear(self):
+        self._previous.clear()
+        self._age = 0
+        self._expires = 0
+
+    def prune(self, db):
+        # Exact source matching already prevents use after withdrawal. Also
+        # release obsolete references on the worker's next pass while idle.
+        if not self._previous:
+            return
+        if time.monotonic() >= self._expires:
+            self.clear()
+            return
+        count = db.execute("SELECT count(*) FROM experiences WHERE state='withdrawn'").fetchone()[0]
+        if count != self._withdrawals:
+            current = {r[0] for r in db.execute("SELECT id FROM memories WHERE kind='interpretation' AND state='current'")}
+            self._previous = {k:v for k,v in self._previous.items() if current.issuperset(v[0])}
+            self._withdrawals = count
+
+    @contextmanager
+    def cycle(self, space, *, refresh=False):
+        if self._next is not None or not space:
+            raise ValueError('Expected one active notebook')
+        if self.external is not self._transport[0] or self.generate is not self._transport[1]:
+            self.clear()
+            self._transport = (self.external, self.generate)
+        if refresh or self._age >= self.policy.refresh_every or time.monotonic() >= self._expires:
+            self.clear()
+        self._space = space
+        self.full = self._age == 0
+        self._next = {}
+        self.calls = self.hits = 0
+        try:
+            yield
+            # The outermost context exits only AFTER SQLite committed.
+            self._previous = self._next
+            if self.full:
+                self._expires = time.monotonic() + self.TTL
+            self._age += 1
+            self.blocked = False
+        except BaseException:
+            self.clear()
+            self.blocked = True
+            raise
+        finally:
+            self._subject = self._space = self._next = None
+
+    def select(self, subject):
+        if self._next is None or not subject:
+            raise ValueError('Expected an active dream and subject')
+        self._subject = subject
+
+    def _key(self, subject, role, prompt, payload, group):
+        p = self.profile
+        request = [self._space, subject, self.policy.revision, role.provider, role.model,
+                   p.url, p.tokens, p.context, p.temperature, mm.COMMON + prompt,
+                   payload, mm._cited(mm._ids(group))]
+        return sha256(json.dumps(request, ensure_ascii=False).encode()).digest()
+
+    def preflight(self, decks, checkpoint):
+        """Reject a known overrun before scoring. Later gates are data dependent."""
+        minimum = 0
+        for (subject, view), readings in decks.items():
+            kind = 'soul' if view == 'self' else view
+            items = [dict(id=x['id'], value=x['value']) for x in readings.values()]
+            for field in FIELDS[kind]:
+                checkpoint()
+                scope = dict(kind=kind, field=field)
+                _, final, prompt = mm.field_prompts(kind, field)
+                groups = self._groups(scope, 'items', items, final, prompt)
+                if len(groups) == 1:
+                    minimum += 1  # eligibility
+                else:
+                    for group in groups:
+                        key = self._key(subject, self.reflector, prompt, dict(scope, items=group), group)
+                        minimum += key not in self._previous
+                if minimum > self.policy.max_calls:
+                    raise DreamBudgetExceeded('First pass exceeds reflection call limit')
+
+    def _call(self, role, prompt, payload, schema, checkpoint=None):
+        # select() is called after local scoring, before field inference.
+        if self._subject is not None:
+            if self.calls >= self.policy.max_calls:
+                raise DreamBudgetExceeded('Reflection call limit reached')
+            self.calls += 1
+        return super()._call(role, prompt, payload, schema, checkpoint)
+
+    def _leaf(self, role, prompt, payload, group, checkpoint):
+        if self._next is None:
+            return super()._leaf(role, prompt, payload, group, checkpoint)
+        if self._subject is None:
+            raise ValueError('Missing subject')
+        if checkpoint is not None:
+            checkpoint()
+        origins = memory_inference.destinations()
+        if (origins.get('llama') != self.profile.url or
+                (role.provider == 'openai' and self.external is memory_inference.generate
+                 and 'openai' not in origins)):
+            raise llama.Failure('provider-disabled')
+        key = self._key(self._subject, role, prompt, payload, group)
+        if key in self._previous:
+            self.hits += 1
+            saved = self._previous[key]
+        else:
+            note = super()._leaf(role, prompt, payload, group, checkpoint)
+            saved = (tuple(mm._ids(group)), json.dumps(note, ensure_ascii=False))
+        if len(self._next) < self.LIMIT:
+            self._next[key] = saved
+        return json.loads(saved[1])

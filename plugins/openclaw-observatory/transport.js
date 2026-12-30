@@ -9,8 +9,9 @@ export function socketReader(socketPath, token) {
     !Object.keys(reply.cards).some(k => k !== "person"));
 }
 
-export function unifiedSocket(socketPath, token) {
-  return socketPost(socketPath, token, "/local/v1/linked", unifiedLimit, 300, () => true);
+export function unifiedSocket(socketPath, token, readTimeoutMs = 1500) {
+  if (!Number.isInteger(readTimeoutMs) || readTimeoutMs < 1 || readTimeoutMs > 2000) throw Error("Invalid read deadline");
+  return socketPost(socketPath, token, "/local/v1/linked", unifiedLimit, readTimeoutMs, () => true);
 }
 
 export function captureSocket(socketPath, token) {
