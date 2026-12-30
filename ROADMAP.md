@@ -3,8 +3,8 @@
 ## Local experiments and reproducible examples
 
 - Observatory: local scoring sandbox and a separate [memory notebook](docs/memory-first.md).
-  Owner-managed identities, experience receipts, screened interpretations,
-  understandings and dreamed cards. Unified is the only operational reader;
+  Owner-managed identities, experience receipts, original interpretations,
+  contextual salience, reflective cards and reversible compaction. Unified is the only operational reader;
   test-only synthetic grants are not an alternative production interface.
   [Earlier study decks](docs/experiments/historical-decks/README.md) are historical.
 - Distillery: interpretation, counterexample review and manual dataset export.

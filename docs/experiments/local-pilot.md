@@ -1,7 +1,7 @@
 # Local retrieval and observation pilot · historical results
 
 These observations describe retired experiments on an isolated development
-installation, not benchmarks or setup instructions for schema 18. For the
+installation, not benchmarks or setup instructions for schema 20. For the
 unreleased notebook, see [current setup and verification](../memory-first.md).
 The published 0.5.1 pilot does not include this connector.
 

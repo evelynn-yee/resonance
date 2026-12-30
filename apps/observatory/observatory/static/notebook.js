@@ -14,7 +14,7 @@ function button(label, run, danger = false) {
 }
 const row = () => el('div', null, 'nb-row');
 const views = {events:'Experiences', queue:'Queue & review', interpretations:'Interpretations',
-  understandings:'Understandings', cards:'Cards', dreams:'Dreams'};
+  cards:'Cards', dreams:'Dreams'};
 const names = {self:'Soul', person:'Person', relationship:'Relationship'};
 const chip = word => el('span', word, 'chip ' + (['current','kept','complete'].includes(word) ? 'good' :
   ['pending','review','failed'].includes(word) ? 'warn' : ''));
@@ -67,17 +67,17 @@ function options(select, people, all = false) {
   if (people.some(p => p.subject === previous)) select.value = previous;
 }
 function overview() {
-  const c = data.controls, k = data.current, e = data.events, s = data.synthesis;
+  const c = data.controls, k = data.current, e = data.events;
   $('stats').replaceChildren();
-  for (const [title,value] of [['Waiting', (e.pending||0)+(s.pending||0)], ['To review', (e.review||0)+(s.review||0)],
-    ['Current readings', k.interpretation||0], ['Understandings',k.understanding||0]]) {
+  for (const [title,value] of [['Waiting', e.pending||0], ['To review', e.review||0],
+    ['Current interpretations', k.interpretation||0], ['Current cards',k.card||0]]) {
     const card = el('article');
     card.append(el('h2',title), el('b', value));
     $('stats').append(card);
   }
   $('status').replaceChildren(chip(data.scope || 'No reports yet'), chip(c.paused ? 'Paused' : 'Processing permitted'),
     chip(c.capture ? 'Capture allowed' : 'Capture off'), chip(c.recall ? 'Recall allowed' : 'Recall off'),
-    chip(`${k.card||0} current card${k.card===1?'':'s'}`), chip(`${data.vectors} vectors`));
+    chip(`${data.vectors} vectors`));
   $('clock').textContent = 'Last successful dream: ' + (c.last_success ? new Date(c.last_success*1000).toLocaleString() : 'none') +
     (c.requested ? ' · Dream requested' : '') + ' · Permissions are not service health checks.';
   $('new').disabled = Boolean(c.paused);
@@ -91,14 +91,64 @@ function overview() {
   if (c.paused) control('Resume processing','resume','Resume queued work and any configured schedule? Capture stays off.');
   else control('Pause intake & processing','pause');
   if (c.capture) control('Stop capture','stop');
-  else if (!c.paused && c.recall) control('Allow capture','allow','Permit eligible linked human messages to be collected and processed? This includes raw text before screening.');
+  else if (!c.paused && c.recall) control('Allow capture','allow','Permit eligible linked human messages to be collected and processed? This stores the original wording.');
   if (c.recall) control('Disable recall','hide');
   else control('Allow recall','show','Allow the unified reader to return context to linked conversations?');
   if (c.requested) control('Cancel dream','cancel');
-  else if (!c.paused) control('Request dream','dream','Ask the running worker to consolidate screened records after the queue drains?');
+  else if (!c.paused) control('Request dream','dream','Ask the running worker to reflect on current interpretations after the queue drains?');
+  compaction();
   options($('subject'), data.people, true);
   $('spaceId').textContent = sid;
   people();
+}
+function compaction() {
+  const space = sid, {enabled,trigger,target,days,archived,representatives,pinned} = data.compaction;
+  const previous = {enabled,trigger,target,days};
+  const active = (data.current.interpretation||0) - archived;
+  $('compactStatus').textContent = `${enabled ? 'On' : 'Off'} · ${archived} archived · ${representatives} representative${representatives===1?'':'s'} · ${pinned} pinned`;
+  $('compactPolicy').textContent = `${active} current interpretations outside the archive · Trigger above ${trigger} · Target: ${target} · Minimum age: ${days} days`;
+  $('compactRestore').disabled = !archived;
+  $('compactRestore').onclick = () => {
+    if (!confirm(`${data.observer}: Restore all archived interpretations and turn off compaction?`)) return;
+    task(async () => {
+      checkBinding(space);
+      const result = await book('/compaction/restore', {previous});
+      await load();
+      $('notice').textContent = `Restored ${result.restored} records. Compaction is off.`;
+    });
+  };
+  $('compactEdit').onclick = () => {
+    const dialog = $('compactDialog');
+    $('compactTitle').textContent = `Compaction · ${data.observer}`;
+    $('compactEnabled').checked = enabled;
+    $('compactTrigger').value = trigger;
+    $('compactTarget').value = target;
+    $('compactDays').value = days;
+    $('compactTrigger').oninput = () => { $('compactTarget').max = $('compactTrigger').valueAsNumber - 1; };
+    $('compactTrigger').oninput();
+    $('compactForm').onsubmit = event => {
+      event.preventDefault();
+      const settings = {enabled:$('compactEnabled').checked,
+        trigger:$('compactTrigger').valueAsNumber, target:$('compactTarget').valueAsNumber, days:$('compactDays').valueAsNumber};
+      task(async () => {
+        checkBinding(space);
+        await book('/compaction', {previous, settings});
+        dialog.close();
+        await load();
+        $('notice').textContent = 'Compaction settings saved.';
+      });
+    };
+    openForm(dialog);
+  };
+}
+function togglePin(space,r) {
+  if (r.archived_by && !confirm(`${data.observer}: Pin #${r.id} and restore it from the archive under #${r.archived_by}?`)) return;
+  task(async () => {
+    checkBinding(space);
+    await book('/compaction/pin', {memory:r.id, pinned:!r.pinned, archived_by:r.archived_by});
+    await load();
+    $('notice').textContent = `Interpretation #${r.id} ${r.pinned ? 'unpinned' : 'pinned'}.`;
+  });
 }
 function link(kind, key, label) {
   return button(label || `#${key}`, () => task(async () => {
@@ -115,27 +165,24 @@ function refs(parent, label, ids) {
   parent.append(group);
 }
 function resolve(record, action) {
-  const message = action === 'close' ? 'Close this review without accepting the pattern or changing its sources?' :
-    action === 'retry' ? 'Retry this processing error using the configured models?' :
+  const message = action === 'retry' ? 'Retry this processing error using the configured models?' :
     'Withdraw this report and retire all dependent records? This cannot be undone and is not secure erasure.';
   if (!confirm(`${data.observer} · ${record.subject}: ${message}`)) return;
   task(async () => { await book('/resolve', {event:record.event,action}); await load(); });
 }
 function experience(a,r) {
-  a.append(el('p', r.source ?? 'Original text cleared.'), el('small',`Receipt ${r.event} · ${r.scope}`));
   const actions = row();
+  // A missing source key means a list, not erasure. Only the owner detail
+  // response distinguishes original wording from a cleared report.
+  if (Object.hasOwn(r,'source')) a.append(el('p', r.source ?? 'Original text cleared.'));
+  else actions.append(link('event',r.id,`Open report ${r.id}`));
+  a.append(el('small',`Receipt ${r.event} · ${r.scope}`));
   if (r.reading) actions.append(link('memory',r.reading,`Interpretation #${r.reading}`));
   for (const item of r.links) actions.append(link('event',item.id,(item.event===r.replaces?'Replaces ':'Replaced by ') + `report ${item.id}`));
-  for (const [stage,details] of [['Screen',r.screening],['Pattern',r.checks]]) {
-    if (details) a.append(el('small',stage+' · '+Object.entries(details).map(([k,v])=>`${k}: ${v}`).join(' · ')));
-  }
-  if (r.proposal) actions.append(link('memory',r.proposal,`Pattern #${r.proposal}`));
   if (r.attempts) a.append(el('small',`Processing failures: ${r.attempts} ${r.reason||''}`));
-  if (r.synthesis) a.append(el('small',`Synthesis: ${r.synthesis}${r.closed?' (closed)':''} · ${r.tries} failures ${r.problem||''}`));
   if (r.state !== 'withdrawn') {
-    if (r.synthesis==='review' && !r.problem && !r.closed) actions.append(button('Close pattern review',()=>resolve(r,'close')));
     if (!data.controls.paused) {
-      if ((r.state==='review' && r.reason) || (r.synthesis==='review' && r.problem)) actions.append(button('Retry error',()=>resolve(r,'retry')));
+      if (r.state==='review' && r.reason && r.attempts>=3 && !r.reading) actions.append(button('Retry error',()=>resolve(r,'retry')));
       actions.append(button('Correct',()=>edit(r)));
     }
     actions.append(button('Withdraw',()=>resolve(r,'withdraw'),true));
@@ -149,14 +196,27 @@ function memory(a,r) {
       if (!value) { unknown.push(field.replaceAll('_',' ')); continue; }
       const section = el('div',null,'field');
       section.append(el('small',field.replaceAll('_',' ')),el('p',value));
-      refs(section,'Cited',r.body.citations[field]);
+      // A paragraph cites its own evidence, not every input considered by the dream.
+      refs(section,'Cited interpretations',r.body.citations[field]);
       a.append(section);
     }
     if (unknown.length) a.append(el('small','Unknown: '+unknown.join(', ')));
-  } else a.append(el('p',r.body));
+  } else {
+    a.append(el('p',r.body,'interpretation'),el('span',`Salience ${r.salience}/100${r.assessed?'':' · awaiting assessment'}`,'chip score'));
+  }
   if (r.model) a.append(el('small',`Index: ${r.model} · ${r.revision} · ${r.dimensions} dimensions`));
-  if (r.receipt) a.append(link('event',r.receipt,`Original report ${r.receipt}`));
-  refs(a,r.kind==='card'?'All inputs':'Based on',r.sources);
+  if (r.receipt || r.archived_by) {
+    const actions = row();
+    if (r.receipt) actions.append(link('event',r.receipt,`Original report ${r.receipt}`));
+    if (r.archived_by) actions.append(link('memory',r.archived_by,`Representative #${r.archived_by}`));
+    if (r.kind==='interpretation' && r.state==='current') {
+      const space = sid;
+      actions.append(button(r.pinned ? 'Unpin' : r.archived_by ? 'Pin & restore' : 'Pin', () => togglePin(space,r)));
+    }
+    a.append(actions);
+  }
+  refs(a,'Archived interpretations',r.members);
+  if (r.kind==='card') refs(a,'All inputs',r.body.inputs);
   refs(a,'Used by',r.dependents);
 }
 function render(r) {
@@ -169,9 +229,17 @@ function render(r) {
   } else {
     const person = data.people.find(p=>p.subject===r.subject);
     top.append(el('h2',`${names[r.perspective]} · ${person?.label||r.subject} (${r.subject})`),chip(r.state));
-    a.append(el('small',`${r.kind||'report'} #${r.id} · ${r.observed||r.created}`));
+    if (r.archived_by) top.append(chip('archived'));
+    if (r.compacted) top.append(chip('representative'));
+    if (r.pinned) top.append(chip('pinned'));
+    const stamp = el('time',r.observed||r.created);
+    stamp.dateTime = stamp.textContent;
+    const metadata = el('small',`${r.kind||'report'} #${r.id} · `);
+    metadata.append(stamp);
+    a.append(metadata);
     if (r.kind) memory(a,r); else experience(a,r);
   }
+  if (r.kind==='interpretation') $('scoreHelp').hidden = false;
   $('records').append(a);
 }
 async function list() {
@@ -179,6 +247,8 @@ async function list() {
   for (const b of $('views').children) b.setAttribute('aria-pressed',String(b.dataset.view===view));
   $('filters').hidden = view==='dreams' || historyStack.length>0;
   $('currentLabel').hidden = ['events','queue'].includes(view);
+  $('membershipLabel').hidden = view!=='interpretations';
+  $('scoreHelp').hidden = true;
   if (historyStack.length) {
     $('trail').append(button('← Back',()=>task(async()=>{ historyStack.pop(); await list(); })),
       button('Back to list',()=>task(async()=>{ historyStack=[]; await list(); })));
@@ -187,6 +257,7 @@ async function list() {
   }
   const qs = new URLSearchParams({view,before:offsets.at(-1),subject:$('subject').value,
     perspective:$('perspective').value,current:$('current').checked});
+  if (!$('membershipLabel').hidden && $('membership').value) qs.set('membership',$('membership').value);
   const page = await book('/records?'+qs);
   if (!page.items.length) $('records').append(el('p','No matching records.'));
   page.items.forEach(render);
@@ -212,8 +283,8 @@ function selectSpace() {
   $('book').hidden=true;
   $('records').replaceChildren();
   $('subject').replaceChildren();
-  $('perspective').value=''; $('current').checked=true;
-  $('controls').open = $('directory').open = false;
+  $('perspective').value=''; $('current').checked=true; $('membership').value='';
+  $('controls').open = $('directory').open = $('compaction').open = false;
   $('search').value = '';
   $('people').replaceChildren();
   $('target').replaceChildren();
@@ -262,11 +333,11 @@ $('editor').onclose=()=>{ draft=null; $('report').reset(); };
 $('new').onclick=()=>edit(); $('cancel').onclick=()=>$('editor').close();
 $('direction').onchange=targets;
 for (const [key,label] of Object.entries(views)) {
-  const b=button(label,()=>task(async()=>{ reset(); view=key; await load(); }));
+  const b=button(label,()=>task(async()=>{ reset(); view=key; $('membership').value=''; await load(); }));
   b.dataset.view=key;
   $('views').append(b);
 }
-for (const id of ['subject','perspective','current']) $(id).onchange=()=>task(async()=>{reset();await list();});
+for (const id of ['subject','perspective','current','membership']) $(id).onchange=()=>task(async()=>{reset();await list();});
 $('space').onchange=()=>task(selectSpace);
 $('refresh').onclick=()=>task(() => start(sid));
 async function start(selected) {

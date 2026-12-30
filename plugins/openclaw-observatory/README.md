@@ -44,37 +44,51 @@ destinations, and channel audiences before switching.
 
 Only text-based embedded requests are supported, not CLI or native app-server
 dispatch. Each eligible request, including a supported retry or tool
-continuation, makes one 300 ms
-`POST /local/v1/linked` with `{observer,sender,cue}`. `cue` is the current
-user's text, not a tool result or a previous injection. The adapter strips a
-recognized WebChat or Discord timestamp and conversation header, or the
+continuation, makes one `POST /local/v1/linked` with `{observer,sender,cue}`.
+The read deadline defaults to **1,500 ms**. To change it, set `readTimeoutMs`
+under `plugins.entries.observatory.config` (integer, 1–2,000 ms). This does
+not extend the response lifetime (at most one second from receipt) or the
+separate 300 ms capture deadline. No retries or cached fallback on timeout.
+
+`cue` is the current user's text, not a tool result or a previous injection.
+The adapter strips a recognized WebChat or Discord timestamp and conversation header, or the
 routing prefix of a verified peer message. It skips ambiguous or residual
 host wrappers before taking the last 2,000 UTF-16 units for lookup. Header
 contents never establish identity or permission.
-The adapter may also send `mentionCue`: one immediately preceding user and
+
+The adapter may also send `mentionCue`: one immediately preceding human and
 assistant exchange, separated by a newline, at most 2,000 UTF-16 units total.
-The prior user must resolve to the same pair, and both plain-text messages
-must match the outgoing request. An incomplete, projected, mixed-media,
-ambiguous or overlong exchange is skipped. This extra cue is for mention
-matching only, not semantic search or capture. The reader may send the
+The prior speaker must resolve to the same account pair and route, and both
+plain-text messages must match the outgoing request. Embedded WebChat can
+insert one host-marked runtime-context message between the reply and the
+new question. The adapter skips it only when the host and wire copies agree;
+it never sends its text to the reader. This lets “What color notebook would
+fit her?” refer to Nell from the last exchange without searching older turns.
+An incomplete, projected, mixed-media, ambiguous or overlong exchange is
+skipped. Peer-agent turns and Discord turns without explicit human provenance
+use the current cue only. The extra cue is for name matching, not semantic
+search or capture. The reader may send the
 current cue to a configured embedding provider. See the
 [wire contract](../../contracts/README.md#unified-observatory-development).
 
 The response is `{scope,expiresAt,cards,memories,mentions,binding?}` within
 65,536 UTF-8 bytes, including the optional binding. Scope is the account pair
-alone. Standing cards contain only current notebook readings for the
-observer, partner and relationship, not the legacy library. A linked pair can
+alone. Standing cards contain only current notebook fields for the
+observer, partner and relationship. Each populated field is a single
+`[{"tentative":"…"}]` paragraph. The wording can be new; its supporting
+citations stay in the notebook. A linked pair can
 have no current cards yet (`null`) and still receive optional context; an
 unlinked pair gets `null` and two empty arrays, without a binding. Hiding
 recall gives the same empty response and skips the embedding call. Up to four
-memories carry `kind` (`interpretation` or `understanding`) and `value`
-(900 UTF-8 bytes maximum, including its perspective prefix). Up to two
+memories carry `{"kind":"interpretation","value":"…"}`
+(`value` is at most 900 UTF-8 bytes including its perspective prefix). Up to two
 mentions carry `label`, `person` and `relationship`; the two card objects
 may be empty. Optional values already present on the
 cards, in this request or earlier in the optional data are suppressed by
 normalized text comparison, not semantic matching. The optional block uses
 at most 8 KiB of remaining space; it never clips standing cards or individual
-values. An invalid response, stale scope or timeout contributes nothing.
+values. Any other memory kind invalidates the whole response, including its
+capture binding. An invalid response, stale scope or timeout contributes nothing.
 Only the outgoing user-message copy changes, not tool results, the original
 prompt, standing policy or stored history. The host and provider can retain
 information, and replies can still echo context.

@@ -33,6 +33,27 @@ class Gateway(unittest.TestCase):
         run.assert_not_called()
 
 
+    def test_explicit_external_interpreter_never_handles_local_score_or_fit(self):
+        from observatory import llama
+        local = 'http://localhost:8080'
+        with patch.dict('os.environ',LLAMA_ORIGIN=local), patch.object(llama,'generate') as check, \
+                patch.object(memory_worker,'gateway') as transport:
+            role = memory_inference.Interpreter(provider='openai',model='chosen')
+            profile = llama.Profile(url=local,model='local')
+            models = memory_models.Models(role,profile,external=transport)
+            transport.side_effect = ['{"interpretation":"Paper"}', '{"citations":[],"value":null}', TimeoutError]
+            check.side_effect = ['{"fit":"supported","safe":true}', '{"salience":20,"redundant":false}', '{"evidence":"sufficient"}']
+            self.assertEqual(models.interpret('paper','self'),'Paper')
+            self.assertEqual(models.assess('paper','Paper'),'keep')
+            item = dict(id=1,value='Paper',created='2026-01-01')
+            self.assertEqual(models.score(item,[]),(20,False))
+            self.assertIsNone(models.reflect('soul','desires',[item]))
+            with self.assertRaises(TimeoutError):
+                models.interpret('other','self')
+            self.assertEqual(transport.call_count,3)
+            self.assertEqual(check.call_count,3)
+
+
 class Worker(Setup):
     def setUp(self):
         super().setUp()
@@ -52,7 +73,7 @@ class Worker(Setup):
         self.fail('Worker never reached idle')
 
     def current(self):
-        return self.rows("SELECT id FROM memories WHERE kind='understanding' AND state='current'")
+        return self.rows("SELECT id FROM memories WHERE kind='interpretation' AND state='current'")
 
     def test_capture_generation_and_manual_pause(self):
         self.assertFalse(self.put('a', 'first', capture_generation=0))
@@ -84,72 +105,16 @@ class Worker(Setup):
         for event in ('paper', 'unsure', 'skip', 'conflict', 'missing'):
             self.assertEqual(ms.retry(self.store, event), 0)
         self.assertEqual(self.rows("SELECT kind FROM memories WHERE state='review' ORDER BY id"),
-                         [('interpretation',), ('understanding',)])
+                         [('interpretation',)])
 
-    def test_failed_screen_does_not_supersede_but_explicit_abstention_does(self):
-        self.drain('paper', 'clay')
-        before = self.current()
-        self.assertEqual(len(before), 1)
-        for failure in [TimeoutError('sensitive detail'), ValueError('bad JSON')]:
-            with patch.object(self.brain, 'screen', side_effect=failure):
-                self.drain('wood')
-            self.assertEqual(self.current(), before)
-            self.assertEqual(self.rows("SELECT attempts,reason FROM synthesis_jobs WHERE state='review'"),
-                             [(3, type(failure).__name__)])
-            self.assertEqual(ms.retry(self.store, 'wood'), 1)
-            self.assertEqual(ms.retry(self.store, 'wood'), 0)
-        with patch.object(self.brain, 'understand', return_value=None):
-            self.drain()
-        self.assertFalse(self.current())
-        self.assertEqual(ms.retry(self.store, 'wood'), 0)
-
-    def test_withdraw_does_not_reapprove_a_reviewed_cohort(self):
-        self.drain('feather', 'conflict', 'silk', 'paper', 'stars')
-        # A legitimate hold stays held even when its source is part of a later pattern.
-        with patch.object(self.brain, 'screen', return_value='keep'):
-            self.drain('clay')
-        self.assertEqual(len(self.current()), 1)
-        self.run_sql("UPDATE synthesis_jobs SET closed=1 WHERE state='review'")
-        ms.withdraw(self.store, 'clay')
-        self.assertFalse(self.current())
-        self.assertEqual(self.rows("SELECT count(*) FROM synthesis_jobs WHERE state='pending'"), [(1,)])
-        with patch.object(self.brain, 'understand', wraps=self.brain.understand) as combine:
-            self.drain()
-        # The exact remaining cohort already received a substantive review.
-        combine.assert_not_called()
-        self.assertFalse(self.rows("SELECT * FROM synthesis_jobs WHERE state='review' AND closed=0"))
-        self.assertFalse(self.current())
-        self.assertEqual(ms.retry(self.store, 'conflict'), 0)
-
-    def test_rebuild_survivors_after_withdrawal_and_skipped_correction(self):
-        self.drain('paper', 'clay', 'wood', 'silk', 'stars')
-        ms.withdraw(self.store, 'wood')
-        self.assertEqual(self.rows("SELECT proposal,screening FROM synthesis_jobs WHERE state='pending'"), [(None, None)]*3)
-        with patch.object(self.brain, 'understand', wraps=self.brain.understand) as combine:
-            self.drain()
-        combine.assert_called_once()
-        self.assertCountEqual(combine.call_args.args[0], ['Impression: '+x for x in ('paper','clay','silk')])
-        self.assertTrue(self.put('new', 'skip this', replaces='clay'))
-        self.assertFalse(self.current())
+    def test_correction_never_silently_skips_an_ordinary_observation(self):
+        self.drain('paper','clay')
+        self.assertTrue(self.put('new','skip this',replaces='clay'))
         self.drain()
-        self.assertEqual(self.rows("SELECT state,source,reason FROM experiences WHERE event='new'"),
-                         [('review', 'skip this', None)])
-        self.assertEqual(ms.retry(self.store, 'new'), 0)
-        self.assertEqual(self.rows("""SELECT i.event FROM supports JOIN memories u ON derived=u.id
-            JOIN memories i ON source=i.id WHERE u.kind='understanding' AND u.state='current' ORDER BY i.event"""),
-                         [('paper',), ('silk',)])
-        self.assertTrue(self.put('new', 'skip this', replaces='clay'))
+        self.assertEqual(self.rows('SELECT experience FROM memory_content ORDER BY experience'),
+                         [('paper',),('skip this',)])
+        self.assertTrue(self.put('new','skip this',replaces='clay'))
         self.assertFalse(self.worker.step())
-
-    def test_withdrawing_the_pending_repair_focus_keeps_the_survivors_queued(self):
-        self.drain('paper', 'clay', 'wood', 'silk')
-        ms.withdraw(self.store, 'paper')
-        ms.withdraw(self.store, 'silk')
-        with patch.object(self.brain, 'understand', wraps=self.brain.understand) as combine:
-            self.drain()
-        combine.assert_called_once()
-        self.assertCountEqual(combine.call_args.args[0], ['Impression: clay', 'Impression: wood'])
-        self.assertEqual(len(self.current()), 1)
 
     def test_pause_during_interpretation_stops_before_scoring(self):
         def pause(*args):
@@ -172,16 +137,16 @@ class Worker(Setup):
 
         self.drain('paper')
         self.put('clay', 'clay')
-        for stage, table in [('assess', 'experiences'), ('screen', 'synthesis_jobs')]:
+        for stage, table in [('assess', 'experiences')]:
             for interrupt in [paused, failed]:
                 with patch.object(self.brain, stage, side_effect=interrupt):
                     self.worker.step()
                 self.assertFalse(self.worker.step())
                 self.assertEqual(self.rows(f"SELECT attempts,reason FROM {table} WHERE state='pending'"), [(0, None)])
-                self.assertFalse(self.current())
+                self.assertEqual(len(self.current()),1)
                 self.run_sql('UPDATE runtime SET paused=NULL')
             self.assertTrue(self.worker.step())
-        self.assertEqual(len(self.current()), 1)
+        self.assertEqual(len(self.current()), 2)
 
     def test_cold_verify_and_explicit_repair(self):
         self.drain('paper', 'clay', 'unsure')
@@ -194,14 +159,14 @@ class Worker(Setup):
             ('UPDATE memory_vectors SET dimensions=3,embedding=? WHERE memory=1', (struct.pack('3f',1,0,0),)),
             ('UPDATE memory_vectors SET embedding=? WHERE memory=1', (struct.pack('2f',float('nan'),0),)),
             ('UPDATE memory_vectors SET embedding=? WHERE memory=1', (struct.pack('2f',2,0),)),
-            ('''INSERT INTO memory_vectors SELECT 4,model,revision,dimensions,embedding
+            ('''INSERT INTO memory_vectors SELECT 3,model,revision,dimensions,embedding
                 FROM memory_vectors WHERE memory=1''', ()),
         ]:
             with self.subTest(stmt=stmt):
                 self.run_sql(stmt, *args)
                 with self.assertRaisesRegex(RuntimeError, 'reindex'):
                     verify(self.root)
-                self.assertEqual(ms.reindex(self.store, self.model), 3)
+                self.assertEqual(ms.reindex(self.store, self.model), 2)
                 verify(self.root)
                 self.assertEqual(self.rows('SELECT * FROM memories ORDER BY id'), evidence)
 
@@ -213,7 +178,7 @@ class Worker(Setup):
             self.assertEqual(ms.reindex(self.store, self.model), 1)
             self.assertEqual(ms.retry(self.store, 'clay'), 1)
             self.drain()
-            self.assertEqual(len(self.current()), 1)
+            self.assertEqual(len(self.current()), 2)
             verify(self.root)
 
     def test_repair_is_atomic_on_bad_batches_or_concurrent_changes(self):

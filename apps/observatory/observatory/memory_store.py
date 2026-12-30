@@ -50,20 +50,8 @@ def _withdraw(db, event):
     if not row:
         return
     key = row[0]
-    patterns = [r[0] for r in db.execute('''SELECT id FROM memories JOIN supports ON derived=id
-        WHERE source=? AND kind='understanding' AND state='current' ''', (key,))]
-    db.execute("UPDATE synthesis_jobs SET state='skip',reason=NULL WHERE memory=? AND state='pending'", (key,))
+    # A card depends on all evidence it considered, including counterexamples.
     retire(db, [key])
-    # Similarity is not transitive. Search from all eligible survivors, reusing
-    # identical current or held cohorts. Never reopen a held or failed job.
-    if patterns:
-        db.execute("""WITH survivors AS (
-            SELECT derived,source FROM supports JOIN memories i ON i.id=source
-            WHERE derived IN (SELECT value FROM json_each(?)) AND i.state='current')
-            UPDATE synthesis_jobs SET state='pending',attempts=0,reason=NULL,proposal=NULL,screening=NULL
-            WHERE closed=0 AND state IN ('kept','skip') AND memory IN (
-                SELECT source FROM survivors WHERE derived IN (
-                    SELECT derived FROM survivors GROUP BY derived HAVING count(*)>=2))""", (json.dumps(patterns),))
 
 
 def withdraw(store, event):
@@ -84,9 +72,6 @@ def retry(store, event):
             WHERE event=? AND state='review' AND reason IS NOT NULL AND attempts>=3
             AND (SELECT count(*) FROM experiences WHERE state='pending') < 128
             AND NOT EXISTS (SELECT 1 FROM memories WHERE event=experiences.event)''', (event,)).rowcount
-        n += db.execute('''UPDATE synthesis_jobs SET state='pending',attempts=0,reason=NULL,proposal=NULL,screening=NULL
-            WHERE closed=0 AND memory IN (SELECT id FROM memories WHERE event=? AND state='current')
-            AND state='review' AND reason IS NOT NULL AND attempts>=3''', (event,)).rowcount
         return n
 
 
@@ -158,11 +143,14 @@ class Vector:
     def rank(self, db, keys):
         if not keys:
             return []
-        db.enable_load_extension(True)
-        try:
-            sqlite_vec.load(db)
-        finally:
-            db.enable_load_extension(False)
+        # A single transaction may rank many neighbourhoods.
+        # Reinitializing sqlite-vec on that connection can fail with active statements.
+        if not db.execute("SELECT 1 FROM pragma_function_list WHERE name='vec_version'").fetchone():
+            db.enable_load_extension(True)
+            try:
+                sqlite_vec.load(db)
+            finally:
+                db.enable_load_extension(False)
         rows = db.execute('''SELECT memory,1-vec_distance_cosine(embedding,?) score
           FROM memory_vectors JOIN memories ON id=memory WHERE state='current' AND model=? AND revision=?
           AND dimensions=? AND memory IN (SELECT value FROM json_each(?)) AND typeof(embedding)='blob'
@@ -171,7 +159,7 @@ class Vector:
                           (sqlite_vec.serialize_float32(self.values), self.model, self.revision,
                            len(self.values), json.dumps(list(keys)))).fetchall()
         if len(rows) != len(keys) or any(row[1] is None or not math.isfinite(row[1]) for row in rows):
-            raise ValueError('Incomplete vector index; rebuild before synthesis')
+            raise ValueError('Incomplete vector index; rebuild before dreaming')
         return [(r[0], r[1]) for r in rows]
 
 
@@ -194,6 +182,8 @@ def verify_vectors(db):
 def add(db, subject, perspective, kind, body, vector, *, event=None, sources=(), state='current'):
     if (steward(db) == subject) != (perspective == 'self'):
         raise ValueError('Wrong subject')
+    if kind not in ('interpretation', 'card'):
+        raise ValueError('Unknown notebook object')
     if kind != 'card':
         check_text(body)
     if kind == 'interpretation':
@@ -202,9 +192,8 @@ def add(db, subject, perspective, kind, body, vector, *, event=None, sources=(),
             raise ValueError('Missing original')
     else:
         valid = db.execute('''SELECT count(*) FROM memories WHERE id IN (SELECT value FROM json_each(?))
-            AND subject=? AND perspective=? AND state='current' AND kind!='card'
-            AND (kind='interpretation' OR ?='card')''', (json.dumps(list(sources)), subject, perspective, kind)).fetchone()[0]
-        if valid != len(sources) or valid < (2 if kind == 'understanding' else 1):
+            AND subject=? AND perspective=? AND state='current' AND kind='interpretation' ''', (json.dumps(list(sources)), subject, perspective)).fetchone()[0]
+        if valid != len(sources) or not valid:
             raise ValueError('Invalid support')
     if state == 'current' and db.execute('''SELECT 1 FROM memories LEFT JOIN memory_vectors ON memory=id
             WHERE state='current' AND (memory IS NULL OR model!=? OR revision!=? OR dimensions!=?) LIMIT 1''',
@@ -218,9 +207,10 @@ def add(db, subject, perspective, kind, body, vector, *, event=None, sources=(),
     return key
 
 
-def active(db, subject, perspective, kinds=('interpretation','understanding')):
+def active(db, subject, perspective, kinds=('interpretation',)):
     return {r['id']: dict(r) for r in db.execute('''SELECT id,kind,body,event FROM memories
             WHERE subject=? AND perspective=? AND state='current' AND kind IN (SELECT value FROM json_each(?))
+            AND NOT EXISTS (SELECT 1 FROM compact_members WHERE memory=memories.id)
             ORDER BY id''', (subject, perspective, json.dumps(kinds)))}
 
 
@@ -251,6 +241,11 @@ def reindex(store, model):
         db.execute('BEGIN IMMEDIATE')
         if version != db.execute('PRAGMA data_version').fetchone()[0]:
             raise ValueError('Changed while indexing')
+        # Rebuilding changes the geometry behind both the neighbourhood and
+        # the archive. Roll back these invalidations too if vector repair fails.
+        db.execute('DELETE FROM compact_members')
+        db.execute('DELETE FROM relevance')
+        db.execute('UPDATE lifecycle SET reducing=0')
         db.execute('DELETE FROM memory_vectors')
         for key, vector in vectors:
             vector.save(db, key)

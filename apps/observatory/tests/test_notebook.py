@@ -7,6 +7,9 @@ from observatory import dreaming, learning, main, spaces
 from test_memory_first import DreamScript, Setup
 
 
+DEFAULTS = dict(enabled=False, trigger=5000, target=3500, days=30)
+
+
 class Notebook(Setup):
     def setUp(self):
         super().setUp()
@@ -45,9 +48,117 @@ class Notebook(Setup):
         page = self.client.get('/notebook')
         self.assertEqual(page.status_code,200)
         self.assertEqual(page.headers['cache-control'],'no-store')
+        changes = {'compaction':dict(previous=DEFAULTS,settings=DEFAULTS),
+                   'compaction/restore':dict(previous=DEFAULTS),
+                   'compaction/pin':dict(memory=1,pinned=True)}
+        for path, body in changes.items():
+            self.assertEqual(self.client.post(self.base+'/'+path,json=body,auth=None).status_code,401)
         del self.client.headers['X-Observatory']
         self.assertEqual(self.client.get(self.base).status_code,403)
         self.post('controls',403,action='allow',generation=0)
+        for path, body in changes.items():
+            self.post(path,403,**body)
+
+    def test_compaction_settings_are_local_and_compare_before_writing(self):
+        empty = DEFAULTS | dict(archived=0,representatives=0,pinned=0)
+        self.assertEqual(self.get()['compaction'],empty)
+        controls = self.control('allow')
+        settings = dict(enabled=True,trigger=3,target=1,days=0)
+        for invalid in [dict(enabled=1),dict(gentle=True),dict(trigger=3.0),dict(target=True),
+                        dict(trigger=2),dict(trigger=1000001),dict(target=0),dict(target=3),
+                        dict(days=-1),dict(days=3651),dict(archived=10)]:
+            self.post('compaction',422,previous=DEFAULTS,settings=settings|invalid)
+        self.assertEqual(self.get()['compaction'],empty)
+        self.post('compaction',previous=DEFAULTS,settings=settings)
+        self.post('compaction',409,previous=DEFAULTS,settings=DEFAULTS)
+        self.post('compaction/restore',409,previous=DEFAULTS)
+        self.assertEqual(self.get()['compaction'],empty|settings)
+        self.assertEqual(self.get()['controls'],controls)
+        self.space('owl')
+        other = next(s['id'] for s in spaces.registry(self.root) if s['agent']=='owl')
+        self.assertEqual(self.client.get(f'/api/v1/spaces/{other}/notebook').json()['compaction'],empty)
+
+    def test_only_kept_interpretations_can_be_pinned(self):
+        self.put('a','paper')
+        self.put('b','cardboard')
+        self.put('c','unsure')
+        self.drain()
+        readings = {r['event']:r for r in self.get('/records?view=interpretations')['items']}
+        self.control('dream')
+        self.assertEqual(dreaming.due(self.worker,100),1)
+        card, = self.get('/records?view=cards&current=true')['items']
+        memory = readings['a']['id']
+        self.assertFalse(readings['a']['pinned'])
+        for invalid in [dict(memory=True),dict(memory=2**63),dict(pinned=1),dict(archived_by='3')]:
+            self.post('compaction/pin',422,**(dict(memory=memory,pinned=True)|invalid))
+        for key in (readings['c']['id'],card['id'],999):
+            self.post('compaction/pin',409,memory=key,pinned=True)
+        self.post('compaction/pin',memory=memory,pinned=True)
+        self.assertTrue(self.get(f'/memory/{memory}')['pinned'])
+        self.assertEqual(self.get()['compaction']['pinned'],1)
+        pinned, = self.get('/records?view=interpretations&membership=pinned')['items']
+        self.assertEqual(pinned['id'],memory)
+        self.post('compaction/pin',memory=memory,pinned=False)
+        self.assertFalse(self.get(f'/memory/{memory}')['pinned'])
+        self.post('resolve',event='a',action='withdraw')
+        self.post('compaction/pin',409,memory=memory,pinned=True)
+
+    def compact_group(self):
+        settings = dict(enabled=True,trigger=3,target=1,days=0)
+        self.post('compaction',previous=DEFAULTS,settings=settings)
+        for name in 'abcd':
+            self.put(name,'original wording '+name)
+        with patch.object(self.worker.models,'interpret',side_effect=['Paper bird','Paper boat','Paper kite','Paper hat']):
+            self.drain()
+        # The scripted embedder gives all four readings identical vectors.
+        # A low, redundant score allows compaction; it must not rewrite them.
+        def originals():
+            return [(r['id'],r['body'],r['created']) for r in self.get('/records?view=interpretations')['items']]
+        before = originals()
+        self.control('dream')
+        with patch.object(self.worker.models,'score',return_value=(20,True)):
+            self.assertEqual(dreaming.due(self.worker,100),1)
+        self.assertEqual(originals(),before)
+        self.assertEqual({r['salience'] for r in self.get('/records?view=interpretations')['items']},{20})
+        return settings
+
+    def test_archived_status_and_restore_are_separate_from_turning_off(self):
+        settings = self.compact_group()
+        status = self.get()
+        self.assertNotIn('original wording',str(status))
+        self.assertEqual(status['compaction']['representatives'],1)
+        archived = status['compaction']['archived']
+        self.assertEqual(archived,3)
+        representative, = self.get('/records?view=interpretations&membership=compacted')['items']
+        self.assertNotIn('original wording',str(representative))
+        self.assertTrue(representative['compacted'])
+        self.assertEqual(representative['kind'],'interpretation')
+        self.assertFalse(representative['sources'])
+        readings = self.get('/records?view=interpretations&membership=archived')['items']
+        self.assertEqual(len(readings),3)
+        self.assertEqual({r['archived_by'] for r in readings},{representative['id']})
+        self.assertCountEqual(representative['members'],[r['id'] for r in readings])
+        disabled = settings | dict(enabled=False)
+        self.post('compaction',previous=settings,settings=disabled)
+        self.assertEqual(self.get()['compaction']['archived'],archived)
+        self.assertEqual(self.post('compaction/restore',previous=disabled),{'restored':archived})
+        self.assertEqual(self.get()['compaction'],disabled|dict(archived=0,representatives=0,pinned=0))
+        restored = self.get('/memory/'+str(representative['id']))
+        self.assertFalse(restored['compacted'])
+        self.assertEqual((restored['body'],restored['state']),(representative['body'],'current'))
+        self.assertFalse(self.get('/records?view=interpretations&membership=archived')['items'])
+        self.assertEqual(self.client.get(self.base+'/records?view=events&membership=archived').status_code,422)
+
+    def test_pin_confirms_the_representative_and_restores_the_selected_member(self):
+        settings = self.compact_group()
+        reading = self.get('/records?view=interpretations&membership=archived')['items'][0]
+        self.post('compaction/pin',409,memory=reading['id'],pinned=True)
+        self.assertEqual(self.get()['compaction']['representatives'],1)
+        self.post('compaction/pin',memory=reading['id'],pinned=True,archived_by=reading['archived_by'])
+        self.assertEqual(self.get()['compaction'],settings|dict(archived=2,representatives=1,pinned=1))
+        self.assertIsNone(self.get('/memory/'+str(reading['id']))['archived_by'])
+        self.post('compaction/restore',previous=settings)
+        self.assertFalse(self.get()['compaction']['enabled'])
 
     def test_control_interlocks(self):
         self.assertFalse(self.get()['controls']['capture'])
@@ -79,16 +190,34 @@ class Notebook(Setup):
         self.assertEqual(self.get()['events'],{'pending':1})
         self.post('report',409,**(report|dict(scope='personal',event='b'*32)))
         self.put('second','second')
-        self.drain()
+        with patch.object(self.worker.models,'interpret',side_effect=['Enjoys origami','Likes tiny paper boats']):
+            self.drain()
+        readings = {r['event']:r for r in self.get('/records?view=interpretations')['items']}
+        reading = readings[report['event']]
+        paragraphs = {'interests':('Paper folding is a recurring interest.',[reading['id']]),
+                      'preferences':('Small boats seem especially appealing.',[readings['second']['id']])}
+        def reflect(kind,field,items,*,checkpoint):
+            checkpoint()
+            return paragraphs.get(field)
         self.control('dream')
-        self.assertEqual(dreaming.due(self.worker,100),1)
+        with patch.object(self.worker.models,'reflect',side_effect=reflect):
+            self.assertEqual(dreaming.due(self.worker,100),1)
         run = self.get('/records?view=dreams')['items'][0]
         self.assertEqual((run['trigger'],run['revised']),('requested',1))
         card = self.get('/memory/'+str(run['cards'][0]))
-        pattern = self.get('/memory/'+str(card['body']['citations']['preferences'][0]))
-        self.assertEqual(pattern['kind'],'understanding')
-        self.assertEqual(len(pattern['sources']),2)
-        reading = self.get('/memory/'+str(pattern['sources'][0]))
+        body = card['body']
+        self.assertEqual(set(body),{'fields','citations','inputs'})
+        self.assertEqual(len(body['inputs']),2)
+        self.assertCountEqual(card['sources'],body['inputs'])
+        self.assertEqual(set(body['citations']),set(paragraphs))
+        for field,ids in body['citations'].items():
+            self.assertEqual((body['fields'][field],ids),paragraphs[field])
+            self.assertTrue(ids and set(ids) <= set(body['inputs']))
+            for key in ids:
+                cited = self.get(f'/memory/{key}')
+                self.assertEqual(cited['kind'],'interpretation')
+                self.assertIn(card['id'],cited['dependents'])
+        self.assertEqual(reading['body'],'Enjoys origami')
         self.assertEqual(self.get('/event/'+str(reading['receipt']))['source'],'first')
         self.assertNotIn('embedding',reading)
         self.post('report',**(report|dict(event='b'*32,replaces=report['event'],text='instead')))
@@ -106,11 +235,16 @@ class Notebook(Setup):
             self.drain()
         queue = self.get('/records?view=queue')['items']
         self.assertEqual(queue[0]['reason'],'TimeoutError')
+        self.assertEqual(queue[0]['attempts'],3)
+        self.assertNotIn('secret',str(queue))
+        self.control('pause')
+        self.post('resolve',409,action='retry',event='error')
+        self.control('resume')
         self.post('resolve',action='retry',event='error')
         self.drain()
         self.assertFalse(self.get('/records?view=queue')['items'])
         self.control('dream')
-        with patch.object(self.worker.models,'dream',side_effect=TimeoutError('secret')), self.assertRaises(TimeoutError):
+        with patch.object(self.worker.models,'reflect',side_effect=TimeoutError('secret')), self.assertRaises(TimeoutError):
             dreaming.due(self.worker,110)
         self.assertFalse(self.get()['controls']['requested'])
         result = self.get('/records?view=dreams')['items'][0]
@@ -133,21 +267,43 @@ class Notebook(Setup):
         self.assertFalse(self.get('/records?view=queue&subject=kite')['items'])
         self.assertEqual(self.client.get(self.base+'/records?view=unexpected').status_code,422)
 
-    def test_closed_review_does_not_approve_pattern_or_forget_sources(self):
-        from observatory.memory_models import Screening
-        self.put('one','craft')
-        self.put('two','conflict')
-        with patch.object(self.worker.models,'assess',return_value=Screening('keep',{'fit':'supported'})), \
-             patch.object(self.worker.models,'screen',return_value=Screening('review',{'exceptions':'lost'})):
-            self.drain()
+    def test_review_holds_are_not_operational_errors(self):
+        self.put('one','unsure')
+        self.drain()
         item, = self.get('/records?view=queue')['items']
-        self.assertEqual(item['checks'],{'exceptions':'lost'})
-        self.assertEqual(item['screening'],{'fit':'supported'})
-        self.post('resolve',action='close',event=item['event'])
-        self.assertFalse(self.get('/records?view=queue')['items'])
-        self.assertEqual(self.get()['current'],{'interpretation':2})
-        self.assertEqual(self.get('/memory/'+str(item['proposal']))['state'],'review')
-        self.post('resolve',409,action='close',event=item['event'])
+        self.assertEqual((item['state'],item['reason']),('review',None))
+        self.assertEqual(self.get('/memory/'+str(item['reading']))['state'],'review')
+        self.assertFalse(self.get('/records?view=interpretations&current=true')['items'])
+        self.post('resolve',409,action='retry',event='one')
+        self.post('resolve',422,action='close',event='one')
+        self.assertEqual(self.get()['events'],{'review':1})
+        self.assertNotIn('synthesis',self.get())
+        self.assertEqual(self.client.get(self.base+'/records?view=understandings').status_code,422)
+
+    def test_raw_source_requires_owner_event_detail(self):
+        raw = 'Private toy report: a blue bird'
+        self.put('one',raw)
+        for view in ('events','queue'):
+            item, = self.get('/records?view='+view)['items']
+            self.assertNotIn('source',item)
+            self.assertNotIn(raw,str(item))
+        with patch.object(self.worker.models,'interpret',return_value='Draws birds'):
+            self.drain()
+        item, = self.get('/records?view=events')['items']
+        self.assertNotIn('source',item)
+        reading, = self.get('/records?view=interpretations')['items']
+        self.assertIs(reading['assessed'],False)
+        self.assertEqual((reading['body'],reading['salience']),('Draws birds',50))
+        self.assertTrue(reading['created'])
+        self.assertEqual((item['reading'],item['id']),(reading['id'],reading['receipt']))
+        self.assertNotIn(raw,str(reading))
+        self.assertNotIn(raw,str(self.get('/memory/'+str(reading['id']))))
+        path = '/event/'+str(reading['receipt'])
+        self.assertEqual(self.client.get(self.base+path,auth=None).status_code,401)
+        self.assertEqual(self.get(path)['source'],raw)
+        self.assertNotIn('fingerprint',self.get(path))
+        del self.client.headers['X-Observatory']
+        self.assertEqual(self.client.get(self.base+path).status_code,403)
 
     def test_invalid_correction_preserves_receipt(self):
         self.put('original','user wording')
@@ -160,10 +316,9 @@ class Notebook(Setup):
         self.put('self','stars',subject='kite',origin='self',perspective='self')
         self.drain()
         self.control('dream')
-        def cancel(*args):
+        def cancel(*args,checkpoint):
             self.control('cancel')
-            return {}
-        with patch.object(self.worker.models,'dream',side_effect=cancel) as call, patch.object(self.model,'embed') as embed:
+        with patch.object(self.worker.models,'reflect',side_effect=cancel) as call, patch.object(self.model,'embed') as embed:
             with self.assertRaisesRegex(ValueError,'cancelled'):
                 dreaming.due(self.worker,120)
             call.assert_called_once()
@@ -179,37 +334,3 @@ class Notebook(Setup):
             self.drain()
             check.assert_not_called()
         self.assertEqual(self.rows('SELECT state FROM experiences'),[('withdrawn',)])
-
-    def test_disjoint_surviving_neighbors(self):
-        import math
-        from observatory import memory_store as ms
-        def vectors(texts):
-            return [[math.cos(angle),math.sin(angle)] for t in texts
-                    for angle in [math.radians({'A':-45,'B':-40,'C':45,'D':0}.get(t[-1],0))]]
-        with patch.object(self.model,'embed',side_effect=vectors):
-            for name in 'ABCD':
-                self.put(name,name)
-                self.drain()
-            ms.withdraw(self.store,'D')
-            self.drain()
-        self.assertEqual(self.rows("""SELECT i.event FROM memories m JOIN supports s ON m.id=s.derived
-            JOIN memories i ON i.id=s.source WHERE m.kind='understanding' AND m.state='current' ORDER BY i.event"""),
-            [('A',),('B',)])
-
-    def test_upgrade_maps_schema16_held_pattern(self):
-        from observatory import storage, memory_store as ms
-        with patch.object(storage,'MIGRATIONS',storage.MIGRATIONS[:16]):
-            store = self.space('owl')
-            ids = []
-            for key in ('a','b'):
-                ms.enqueue(store,event=key,text=key,subject='fern',scope='synthetic',authorized=True,origin='user')
-                with store.connection() as db:
-                    db.execute("UPDATE experiences SET state='kept'")
-                    ids.append(ms.add(db,'fern','person','interpretation',key,ms.Vector.make(self.model,[1,0]),event=key))
-            with store.connection() as db:
-                proposal = ms.add(db,'fern','person','understanding','held',None,sources=ids,state='review')
-                db.execute("INSERT INTO synthesis_jobs(memory,state) VALUES(?,'review')", (ids[1],))
-        store.start()
-        ms.withdraw(store,'a')
-        with store.connection() as db:
-            self.assertEqual(tuple(db.execute('SELECT proposal,closed FROM synthesis_jobs').fetchone()),(proposal,1))

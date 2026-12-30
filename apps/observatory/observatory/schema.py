@@ -1,4 +1,4 @@
-"""Additive SQLite migration. No raw model output or transcript table."""
+"""Schema 20. One receipt and one reading per experience, no synthetic witnesses."""
 PROCESSOR_SCHEMA = (
     """CREATE TABLE jobs (
         id TEXT PRIMARY KEY, scope TEXT NOT NULL, event_id TEXT NOT NULL,
@@ -46,106 +46,11 @@ OPERATOR_SCHEMA = (
 )
 
 # No existing record is automatically available for person-card interpretation.
-CARD_SCHEMA = (
-    """CREATE TABLE card_sources (
-        job_id TEXT PRIMARY KEY REFERENCES records(job_id) ON DELETE CASCADE,
-        observer TEXT NOT NULL, subject TEXT NOT NULL, CHECK(observer <> subject))""",
-    "CREATE INDEX card_pair ON card_sources(observer,subject)",
-)
-
-# A fresh grant on every assignment prevents old suggestions from resurfacing.
-LIBRARY_SCHEMA = (
-    "ALTER TABLE card_sources RENAME TO old_sources",
-    """CREATE TABLE card_sources (
-        job_id TEXT PRIMARY KEY REFERENCES records(job_id) ON DELETE CASCADE,
-        observer TEXT NOT NULL, subject TEXT NOT NULL,
-        grant_id TEXT UNIQUE NOT NULL DEFAULT (lower(hex(randomblob(16)))))""",
-    "INSERT INTO card_sources(job_id,observer,subject) SELECT * FROM old_sources",
-    "DROP TABLE old_sources",
-    "CREATE INDEX card_pair ON card_sources(observer,subject)",
-    """CREATE TABLE library (
-        id INTEGER PRIMARY KEY, observer TEXT NOT NULL, subject TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK(kind IN ('soul','person','relationship')),
-        CHECK((observer=subject)=(kind='soul')), UNIQUE(observer,subject,kind))""",
-    "INSERT OR IGNORE INTO library(observer,subject,kind) SELECT observer,observer,'soul' FROM card_sources",
-    *("INSERT OR IGNORE INTO library(observer,subject,kind) "
-      f"SELECT observer,subject,'{kind}' FROM card_sources" for kind in ('person','relationship')),
-    """CREATE TABLE readings (
-        id INTEGER PRIMARY KEY, card INTEGER NOT NULL REFERENCES library,
-        grant_id TEXT NOT NULL, started TEXT NOT NULL, finished TEXT,
-        revision TEXT, model TEXT NOT NULL, state TEXT NOT NULL, error TEXT,
-        field TEXT, value TEXT, basis TEXT, reason TEXT, reviewed TEXT)""",
-    """CREATE TABLE changes (
-        id INTEGER PRIMARY KEY, card INTEGER NOT NULL REFERENCES library,
-        field TEXT NOT NULL, value TEXT, author TEXT NOT NULL, created TEXT NOT NULL,
-        reading INTEGER REFERENCES readings)""",
-    "CREATE INDEX card_history ON changes(card,field,id)",
-)
-
-TIER_SCHEMA = (
-    "ALTER TABLE runtime ADD COLUMN card_models TEXT",
-    "ALTER TABLE readings ADD COLUMN pipeline TEXT",
-    "ALTER TABLE readings ADD COLUMN router TEXT",
-    "ALTER TABLE readings ADD COLUMN route TEXT",
-)
-
-# Legacy changes were replacements within a field, never independent facts.
-TIMELINE_SCHEMA = (
-    "ALTER TABLE changes ADD COLUMN fact TEXT NOT NULL DEFAULT 'legacy'",
-    "ALTER TABLE changes ADD COLUMN valid_from TEXT",
-    "ALTER TABLE changes ADD COLUMN valid_until TEXT",
-    "ALTER TABLE changes ADD COLUMN disputed INTEGER NOT NULL DEFAULT 0",
-    "ALTER TABLE changes ADD COLUMN recorded TEXT",
-    "UPDATE changes SET recorded=created",
-    "CREATE INDEX fact_history ON changes(card,field,fact,id)",
-)
-
-UNDERSTANDING_SCHEMA = (
-    """CREATE TABLE understandings (
-        id INTEGER PRIMARY KEY, card INTEGER NOT NULL REFERENCES library, field TEXT NOT NULL,
-        context TEXT NOT NULL, model TEXT NOT NULL, created TEXT NOT NULL,
-        state TEXT NOT NULL CHECK(state IN ('pending','approved','dismissed','retired')),
-        hypothesis TEXT NOT NULL, reason TEXT NOT NULL, citations TEXT NOT NULL, reviewed TEXT)""",
-    "CREATE INDEX understanding_field ON understandings(card,field,context,state)",
-)
-
-# Only the owner database lists spaces. Each new child has an immutable
-# identity marker, its own runtime, observations, revisions and access grants.
 SPACE_SCHEMA = (
     "CREATE TABLE spaces (id TEXT PRIMARY KEY, agent TEXT NOT NULL UNIQUE)",
     "CREATE TABLE steward (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, agent TEXT NOT NULL)",
-    """CREATE TABLE identities (
-        subject TEXT PRIMARY KEY, label TEXT NOT NULL, aliases TEXT NOT NULL,
-        version INTEGER NOT NULL DEFAULT 1, reader TEXT UNIQUE, expires TEXT)""",
-    "ALTER TABLE card_sources ADD COLUMN destination INTEGER REFERENCES library",
-    "ALTER TABLE card_sources ADD COLUMN experienced TEXT",
-    "ALTER TABLE changes ADD COLUMN experienced TEXT",
-    """CREATE TRIGGER experience_date AFTER INSERT ON changes WHEN EXISTS(SELECT 1 FROM steward)
-        BEGIN UPDATE changes SET experienced=(
-            SELECT s.experienced FROM readings r JOIN card_sources s USING(grant_id) WHERE r.id=NEW.reading)
-            WHERE id=NEW.id; END""",
-    """CREATE TRIGGER local_card BEFORE INSERT ON library WHEN EXISTS(SELECT 1 FROM steward)
-        AND (NEW.observer != (SELECT agent FROM steward)
-        OR NOT EXISTS(SELECT 1 FROM identities WHERE subject=NEW.subject))
-        BEGIN SELECT RAISE(ABORT,'Wrong perspective'); END""",
-    """CREATE TRIGGER local_source BEFORE INSERT ON card_sources WHEN EXISTS(SELECT 1 FROM steward)
-        AND (NEW.experienced IS NULL OR NOT EXISTS(
-            SELECT 1 FROM library c JOIN jobs j ON j.id=NEW.job_id WHERE c.id=NEW.destination
-            AND c.observer=NEW.observer AND c.subject=NEW.subject
-            AND (c.kind='person')=(j.origin='user')))
-        BEGIN SELECT RAISE(ABORT,'Wrong source'); END""",
-    """CREATE TRIGGER local_change BEFORE INSERT ON changes WHEN EXISTS(SELECT 1 FROM steward)
-        AND NOT EXISTS(SELECT 1 FROM readings r JOIN card_sources s USING(grant_id)
-            WHERE r.id=NEW.reading AND r.card=NEW.card AND r.field=NEW.field AND s.destination=NEW.card)
-        BEGIN SELECT RAISE(ABORT,'Missing source'); END""",
 )
 
-REFLECTION_SCHEMA = (
-    "ALTER TABLE changes ADD COLUMN turning_point INTEGER NOT NULL DEFAULT 0 CHECK(turning_point IN (0,1))",
-)
-
-# Only populated in the owner registry. A responding account selects one
-# space; its identity as a contact in another space is a separate decision.
 EXTERNAL_SCHEMA = (
     """CREATE TABLE external_links (
         id TEXT PRIMARY KEY NOT NULL, space TEXT NOT NULL REFERENCES spaces(id),
@@ -157,58 +62,21 @@ EXTERNAL_SCHEMA = (
         WHERE is_self=1""",
 )
 
-# Comparisons are review artifacts, never jobs, facts or future model inputs.
-EVIDENCE_SCHEMA = (
-    "ALTER TABLE card_sources ADD COLUMN stimulus TEXT NOT NULL DEFAULT 'unknown'",
-    """CREATE TABLE reconsiderations (
-        id INTEGER PRIMARY KEY, prior INTEGER NOT NULL REFERENCES understandings,
-        snapshot TEXT NOT NULL, created TEXT NOT NULL, model TEXT NOT NULL,
-        reading TEXT NOT NULL, citations TEXT NOT NULL, verdict TEXT NOT NULL, reason TEXT NOT NULL,
-        resolved TEXT, UNIQUE(prior, snapshot))""",
-)
-
-# Rolling operator diagnostics. This table cannot serve as an intake source.
-REJECTION_SCHEMA = (
-    '''CREATE TABLE rejected_inputs (
-        id INTEGER PRIMARY KEY, card INTEGER NOT NULL REFERENCES library(id),
-        field TEXT NOT NULL, scope TEXT NOT NULL, event TEXT NOT NULL, kind TEXT NOT NULL,
-        value TEXT NOT NULL, created TEXT NOT NULL, UNIQUE(card,field,scope,event,kind))''',
-)
-
-# Standard float32 blobs keep backups and ordinary store operations independent
-# of loading an extension. A vector is a disposable index, never evidence.
-INTERPRETATION_SCHEMA = (
-    '''CREATE TABLE interpretation_vectors (
-        interpretation INTEGER PRIMARY KEY REFERENCES understandings(id) ON DELETE CASCADE,
-        model TEXT NOT NULL, revision TEXT NOT NULL, digest TEXT NOT NULL,
-        dimensions INTEGER NOT NULL CHECK(dimensions BETWEEN 2 AND 4096),
-        embedding BLOB NOT NULL CHECK(length(embedding)=4*dimensions), created TEXT NOT NULL)''',
-    '''CREATE TRIGGER drop_reviewed_vector AFTER UPDATE ON understandings
-       BEGIN DELETE FROM interpretation_vectors WHERE interpretation=NEW.id; END''',
-    '''CREATE TRIGGER drop_changed_vectors AFTER INSERT ON changes
-       BEGIN DELETE FROM interpretation_vectors WHERE interpretation IN
-       (SELECT id FROM understandings WHERE card=NEW.card AND
-        (field=NEW.field OR field IN ('atmosphere','development','enduring','turning_point'))); END''',
-    """CREATE TRIGGER drop_source_vectors AFTER DELETE ON card_sources
-       BEGIN DELETE FROM interpretation_vectors WHERE interpretation IN
-       (SELECT id FROM understandings WHERE card=OLD.destination); END""",
-)
-
-# Memory-first path. Never promote a legacy card entry to a fresh observation.
 MEMORY_SCHEMA = (
     '''CREATE TABLE experiences (
         event TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES identities(subject),
         perspective TEXT NOT NULL CHECK(perspective IN ('person','self','relationship')),
         scope TEXT NOT NULL CHECK(scope IN ('personal','synthetic')), observed TEXT NOT NULL,
         source TEXT, fingerprint TEXT NOT NULL, replaces TEXT UNIQUE REFERENCES experiences(event),
-        state TEXT NOT NULL CHECK(state IN ('pending','kept','review','skip','withdrawn')),
+        state TEXT NOT NULL CHECK(state IN ('pending','kept','review','withdrawn')),
         attempts INTEGER NOT NULL DEFAULT 0, reason TEXT)''',
     'CREATE INDEX work_order ON experiences(state,observed)',
     '''CREATE TABLE memories (
         id INTEGER PRIMARY KEY, subject TEXT NOT NULL REFERENCES identities(subject),
         perspective TEXT NOT NULL CHECK(perspective IN ('person','self','relationship')),
-        kind TEXT NOT NULL CHECK(kind IN ('interpretation','understanding','card')),
+        kind TEXT NOT NULL CHECK(kind IN ('interpretation','card')),
         event TEXT UNIQUE REFERENCES experiences(event), body TEXT NOT NULL, created TEXT NOT NULL,
+        salience INTEGER DEFAULT 50 CHECK(typeof(salience)='integer' AND salience BETWEEN 0 AND 100),
         state TEXT NOT NULL CHECK(state IN ('current','retired','review')),
         CHECK((kind='interpretation')=(event IS NOT NULL)))''',
     '''CREATE UNIQUE INDEX one_current_card ON memories(subject,perspective)
@@ -224,11 +92,16 @@ MEMORY_SCHEMA = (
         embedding BLOB NOT NULL CHECK(length(embedding)=4*dimensions))''',
     '''CREATE TRIGGER retire_embedding AFTER UPDATE OF state ON memories WHEN NEW.state!='current'
        BEGIN DELETE FROM memory_vectors WHERE memory=NEW.id; END''',
-    '''CREATE TRIGGER immutable_memory BEFORE UPDATE OF body,kind,event,subject,perspective ON memories
+    '''CREATE TRIGGER immutable_memory BEFORE UPDATE OF body,kind,event,subject,perspective,created ON memories
        BEGIN SELECT RAISE(ABORT,'Create a new memory revision'); END''',
-    """CREATE TABLE synthesis_jobs (memory INTEGER PRIMARY KEY REFERENCES memories,
-        state TEXT NOT NULL CHECK(state IN ('pending','kept','skip','review')),
-        attempts INTEGER NOT NULL DEFAULT 0, reason TEXT)""",
+    """CREATE TRIGGER immutable_receipt BEFORE UPDATE OF source,observed,subject,perspective,event ON experiences
+        WHEN NEW.observed IS NOT OLD.observed OR NEW.subject IS NOT OLD.subject OR NEW.event IS NOT OLD.event
+          OR NEW.perspective IS NOT OLD.perspective OR (NEW.source IS NOT OLD.source AND
+            NOT (NEW.state='withdrawn' AND NEW.source IS NULL))
+        BEGIN SELECT RAISE(ABORT,'Supersede the original receipt'); END""",
+    """CREATE VIEW memory_content AS SELECT e.source AS experience, m.body AS interpretation,
+        m.salience, m.created FROM memories m JOIN experiences e ON m.event=e.event
+        WHERE m.kind='interpretation' AND m.state='current' AND e.state='kept'""",
     '''CREATE TABLE reflection_clock (
        singleton INTEGER PRIMARY KEY CHECK(singleton=1), last_success REAL NOT NULL)''',
     'INSERT INTO reflection_clock VALUES(1,0)',
@@ -249,52 +122,40 @@ NOTEBOOK_SCHEMA = (
     '''CREATE TABLE dream_cards (
         run INTEGER NOT NULL REFERENCES dream_runs, memory INTEGER UNIQUE NOT NULL REFERENCES memories,
         PRIMARY KEY(run,memory))''',
-    'ALTER TABLE experiences ADD COLUMN screening TEXT',
-    'ALTER TABLE synthesis_jobs ADD COLUMN proposal INTEGER REFERENCES memories(id)',
-    'ALTER TABLE synthesis_jobs ADD COLUMN screening TEXT',
-    'ALTER TABLE synthesis_jobs ADD COLUMN closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1))',
-    # Schema 16 synthesized each new focus before processing the next receipt.
-    # Attach only unique supported holds, never manufacture an assessment.
-    """UPDATE synthesis_jobs SET proposal=(
-        SELECT min(u.id) FROM memories u JOIN supports s ON s.derived=u.id
-        WHERE s.source=memory AND u.kind='understanding' AND u.state='review'
-        AND s.source=(SELECT max(source) FROM supports WHERE derived=u.id)
-        HAVING count(*)=1) WHERE state='review' AND reason IS NULL""",
-    '''CREATE TRIGGER close_obsolete_review AFTER UPDATE OF state ON memories
-       WHEN NEW.kind='understanding' AND NEW.state='retired'
-       BEGIN UPDATE synthesis_jobs SET closed=1 WHERE state='review' AND proposal=NEW.id; END''',
     'CREATE INDEX memory_events ON memories(state,kind,id)',
 )
 
-# Schema 18: the old evidence graph is an offline archive. SQLite rewrites
-# the foreign keys during renames. Remove automatic invalidation triggers
-# first so the archive cannot keep running the retired vector pipeline.
-ARCHIVED = ('library', 'readings', 'changes', 'understandings', 'reconsiderations',
-            'rejected_inputs', 'interpretation_vectors', 'card_sources')
-RETIRE_MANUAL = (
-    *(f'DROP TRIGGER {name}' for name in (
-        'experience_date', 'local_card', 'local_source', 'local_change',
-        'drop_reviewed_vector', 'drop_changed_vectors', 'drop_source_vectors')),
-    *(f'ALTER TABLE {name} RENAME TO archive_{name}' for name in ARCHIVED),
-    'CREATE TABLE archive_settings AS SELECT card_models FROM runtime WHERE card_models IS NOT NULL',
-    'ALTER TABLE runtime DROP COLUMN card_models',
-    # SQLite cannot drop the UNIQUE reader column in place. Avoid rebuilding
-    # identities underneath live evidence FKs. Revoke and seal both columns.
-    'UPDATE identities SET reader=NULL, expires=NULL WHERE reader IS NOT NULL OR expires IS NOT NULL',
-    *(f'''CREATE TRIGGER revoked_reader_{action} BEFORE {action} ON identities
-          WHEN NEW.reader IS NOT NULL OR NEW.expires IS NOT NULL
-          BEGIN SELECT RAISE(ABORT,'Retired reader'); END''' for action in ('INSERT', 'UPDATE')),
-    # Also prevent cascading changes to archived evidence from a sandbox job.
-    *(f'''CREATE TRIGGER frozen_{name}_{action} BEFORE {action} ON archive_{name}
-          BEGIN SELECT RAISE(ABORT,'Read-only archive'); END'''
-      for name in (*ARCHIVED, 'settings') for action in ('INSERT', 'UPDATE', 'DELETE')),
-)
-
-# New stores need neither the old editor schema nor its archive. Share the
-# registry definitions and all notebook DDL with the upgrade path.
 DIRECTORY_SCHEMA = (
-    *SPACE_SCHEMA[:2],
+    *SPACE_SCHEMA,
     '''CREATE TABLE identities (
         subject TEXT PRIMARY KEY, label TEXT NOT NULL, aliases TEXT NOT NULL,
         version INTEGER NOT NULL DEFAULT 1)''',
+)
+
+# Membership controls retrieval, not the validity of an underlying observation.
+LIFECYCLE = (
+    '''CREATE TABLE lifecycle (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+        enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+        reducing INTEGER NOT NULL DEFAULT 0 CHECK(reducing IN (0,1)),
+        threshold INTEGER NOT NULL DEFAULT 5000 CHECK(threshold BETWEEN 3 AND 1000000),
+        target INTEGER NOT NULL DEFAULT 3500 CHECK(target BETWEEN 1 AND threshold-1),
+        days INTEGER NOT NULL DEFAULT 30 CHECK(days BETWEEN 0 AND 3650))''',
+    'INSERT INTO lifecycle(singleton) VALUES(1)',
+    'CREATE TABLE memory_pins(memory INTEGER PRIMARY KEY REFERENCES memories(id))',
+    """CREATE TABLE relevance (
+        memory INTEGER PRIMARY KEY REFERENCES memories(id), fingerprint TEXT NOT NULL,
+        redundant INTEGER NOT NULL CHECK(redundant IN (0,1)),
+        representative INTEGER REFERENCES memories(id) CHECK(representative!=memory))""",
+    'CREATE INDEX representative_links ON relevance(representative)',
+    '''CREATE TABLE compact_members (
+        memory INTEGER PRIMARY KEY REFERENCES memories(id),
+        summary INTEGER NOT NULL REFERENCES memories(id), CHECK(memory!=summary))''',
+    'CREATE INDEX compact_by_summary ON compact_members(summary)',
+    '''CREATE TRIGGER release_compaction AFTER UPDATE OF state ON memories
+       WHEN NEW.state='retired' BEGIN
+       DELETE FROM compact_members WHERE summary=NEW.id OR memory=NEW.id;
+       DELETE FROM memory_pins WHERE memory=NEW.id;
+       DELETE FROM relevance WHERE memory=NEW.id OR representative=NEW.id;
+       END''',
 )

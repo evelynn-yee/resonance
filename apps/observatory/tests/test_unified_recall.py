@@ -11,13 +11,15 @@ class RehearsalScript(Script):
     def interpret(self, text, perspective):
         return text.removeprefix('never-leak: ')
 
-    def understand(self, texts, perspective):
-        return None
-
-    def dream(self, kind, items):
-        field = {'soul': 'values', 'person': 'interests', 'relationship': 'trust'}[kind]
+    def reflect(self, kind, field, items, *, checkpoint):
+        checkpoint()
+        if field != {'soul': 'values', 'person': 'interests', 'relationship': 'trust'}[kind]:
+            return None
         item = items[-1]
-        return {field: (item['value'], [item['id']])}
+        text = item['value']
+        if kind == 'soul':
+            text = f'I seem to value {text}. I am still exploring what that means.'
+        return text, [item['id']]
 
 
 def seed_unified(store, partner):
@@ -59,6 +61,8 @@ class Unified(Setup):
         seed_unified(self.store, 'fern')
         answer = self.reader.project(query)
         self.assertNotIn('never-leak', json.dumps(answer))
+        self.assertEqual(answer['cards']['soul'], {'values': [
+            {'tentative': 'I seem to value indigo candor. I am still exploring what that means.'}]})
         self.assertEqual(answer['cards']['person'], {'interests': [{'tentative': 'indigo terrariums'}]})
         self.assertEqual(answer['memories'], [{'kind': 'interpretation', 'value': 'About the speaker: indigo paper cranes'}])
         ms.withdraw(self.store, 'topic')
@@ -66,9 +70,9 @@ class Unified(Setup):
         ms.withdraw(self.store, 'story')
         self.assertFalse(self.reader.project(query)['memories'])
 
-    def card(self, subject, view, fields):
+    def card(self, subject, view, fields, text=None):
         event = f'{subject}-{view}'
-        text = next(iter(fields.values()))
+        text = text or next(iter(fields.values()))
         self.assertTrue(self.put(event, text, subject=subject, perspective=view,
                                  origin='user' if view == 'person' else 'self'))
         vector = ms.Vector.make(self.model, [1, 0])
@@ -77,6 +81,17 @@ class Unified(Setup):
             ref = ms.add(db, subject, view, 'interpretation', text, vector, event=event)
             body = json.dumps(dict(fields=fields, citations={field: [ref] for field in fields}, inputs=[ref]))
             ms.add(db, subject, view, 'card', body, vector, sources=[ref])
+
+    def test_cited_paragraph_is_not_another_searchable_observation(self):
+        paragraph = 'They may enjoy miniature landscapes. Glass gardens seem especially appealing.'
+        self.card('fern', 'person', {'interests': paragraph}, text='Tends a terrarium')
+        answer = self.reader.project(dict(self.pair, cue='Miniature landscapes?'))
+        self.assertEqual(answer['cards']['person'], {'interests': [{'tentative': paragraph}]})
+        self.assertEqual(answer['memories'], [])
+        answer = self.reader.project(dict(self.pair, cue='Terrarium?'))
+        self.assertEqual(answer['memories'], [dict(kind='interpretation', value='About the speaker: Tends a terrarium')])
+        self.assertNotIn('citations', json.dumps(answer))
+        self.assertNotIn('salience', json.dumps(answer))
 
     def test_name_cannot_bridge_speakers(self):
         from observatory.recall import named

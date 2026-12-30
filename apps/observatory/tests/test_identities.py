@@ -157,23 +157,16 @@ class Migration(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "External identity"):
                 verify(root)
 
-    def test_v11_no_link_backfill_or_card_changes(self):
+    def test_directory_does_not_backfill_links_on_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = storage.Store(Path(tmp) / "c", Path(tmp) / "d")
-            with patch.object(storage, "MIGRATIONS", storage.MIGRATIONS[:11]):
-                root.start()
-                sid = spaces.create(root, "rook")["id"]
-                store = spaces.lookup(root, sid)
-                with store.connection() as db:
-                    spaces.identify(db, spaces.Identity(subject="kit", label="Kit", aliases=["Finch"], previous=0))
-                    db.execute("INSERT INTO library VALUES(1,'rook','kit','person')")
-                    cards = list(map(tuple, db.execute("SELECT * FROM library ORDER BY id")))
+            root = storage.Store(Path(tmp) / 'c', Path(tmp) / 'd')
+            root.start()
+            sid = spaces.create(root, 'rook')['id']
+            with spaces.lookup(root,sid).connection() as db:
+                spaces.identify(db, spaces.Identity(subject='kit',label='Kit',aliases=['Finch'],previous=0))
             root.start()
             spaces.recover(root)
             verify(root)
             self.assertEqual(identities.listing(root, sid), [])
-            pair = identities.Conversation(observer=account("rook", "agent"), sender=account("kit"))
+            pair = identities.Conversation(observer=account('rook', 'agent'), sender=account('kit'))
             self.assertIsNone(identities.resolve(root, pair))
-            with store.connection() as db:
-                self.assertEqual(cards, list(map(tuple, db.execute("SELECT * FROM archive_library ORDER BY id"))))
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 18)

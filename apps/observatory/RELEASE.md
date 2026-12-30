@@ -1,17 +1,13 @@
 # Observatory · Unreleased changes since 0.5.1
 
-**Schema 18 is a breaking development change, not a published upgrade.**
-The owner directory now lives in the memory notebook. The dashboard remains
-an independent scoring sandbox. Only unified notebook recall is supported;
-the private reader requires `OBSERVATORY_RECALL=unified`. Workers and private
-sockets remain separate opt-ins, not Compose services.
+**Breaking development baseline, schema 20.** Use new empty paths, not an
+upgrade. Preserve old mounts with the old build. No release or tag change.
 
-Stop all readers and writers and verify a paired cold backup before first
-startup. New stores omit the manual library. Upgrades freeze its history in
-read-only `archive_*` tables, clear old reader grants and retain the active
-notebook, identities and account links without importing archived evidence.
-Rollback requires restoring both mounts together with their matching old build.
-See [upgrade instructions](README.md#upgrade-to-schema-18).
+One original interpretation per receipt. Contextual scores and field-by-field
+reflection replace persistent synthesis. Only original interpretations and
+current cards enter the unified reader. Compaction uses reversible membership,
+not generated summaries. Update connector and reader together. FTS5 required.
+See [setup instructions](README.md#schema-20--fresh-stores-only).
 
 ## Published 0.5.1 · First Resonance pilot
 

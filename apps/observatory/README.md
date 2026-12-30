@@ -1,6 +1,6 @@
 # Observatory · Unraid handoff
 
-**Unreleased source, schema 18.** Published **0.5.1** is the synthetic scoring
+**Unreleased source, schema 20.** Published **0.5.1** is the synthetic scoring
 pilot, not this notebook build. Version strings and the local Compose image tag
 have not been bumped. Record the exact build; do not use a registry override
 or a floating image for this upgrade. For the published pilot, follow the
@@ -22,56 +22,22 @@ its active scorer and the notebook worker sends text to its configured models.
 Check saved prompts and destinations first. The included prompt is a generic
 demo; no private scoring policy, credentials or model weights are included.
 
-## Upgrade to schema 18
+## Schema 20 · fresh stores only
 
-**Breaking change.** Fresh databases have no manual card tables or archives.
-On upgrade the owner service migrates the root and each registered space. It
-preserves existing notebook evidence, revisions, controls, dream history,
-identities and account links. It clears retired reader grants and preserves
-historical manual data and settings in read-only `archive_*` tables. Nothing
-is imported from these tables into the notebook, even before its first dream.
-The archives still contain sensitive data. There is no online editor or reader
-for them.
+This is a new baseline, not a migration. Preserve previous configuration and
+data directories as a stopped pair with their matching build. Use **new empty
+paths** for both mounts. Never erase old data or edit a schema number to make
+it load. Recreate and check links explicitly. FTS5 is required.
 
-1. Record the exact old build, Compose project, mount paths, instance name,
-   diagnostic ID, active profile, known job and space IDs. Check destinations
-   and drain or pause sandbox work before shutdown; pending jobs can resume.
-2. Disable the connector. Stop **all readers and writers**, including private
-   sockets, workers, scheduled jobs and the owner service. Make and verify a
-   [paired cold backup](#cold-backup-and-restore) with the matching old build
-   **before** first startup. Rehearse on isolated copies, never production data.
-3. Use a clean source directory and the previous project name, UID/GID, port
-   and absolute mount paths for the intended pair. Never share mounts between
-   builds. Configure the owner password as for a fresh install. Keep old and
-   new environments separate, including worker credentials.
-4. [Start](#start) only the owner service. Check the markers and all spaces,
-   then stop it and verify the migrated pair with the new build. If migration
-   or verification fails, keep everything stopped. Do not mix migrated and
-   unmigrated spaces. Review links, capture and recall permissions, pending
-   work and model destinations before reconnecting matching components.
-
-**Rollback:** stop everything again. Restore **both** pre-upgrade mounts from
-one verified backup into empty locations with the matching **old build** and
-environment. Verify those copies before starting. Keep the migrated data
-separate. Never downgrade in place or restore just one mount. Later writes
-are not present in the backup.
-
-<a id="person-card-experiment"></a>
-<a id="card-library--unreleased-development-version"></a>
-
-### Historical card experiments
-
-The offline Person Card prototype and subsequent library tested how to
-separate reports from an observer's assumptions. Both are retired. A name
-change in today's directory updates metadata, not evidence. Only screened
-notebook records can support a current card.
-
-### Coming from Asterkeep
-
-Keep the filename `asterkeep.db`. The service, image and module are now
-`observatory`. Compose accepts `ASTERKEEP_PASSWORD` and `ASTERKEEP_INGEST`
-when the new variables are unset. Prefer `OBSERVATORY_PASSWORD` and
-`OBSERVATORY_INGEST`; use `user` for the human origin on new submissions.
+The four memory values are original experience, original interpretation,
+mutable salience (0–100) and creation time. Supported mundane observations
+are kept. Dreaming rates them in context, then writes a cited paragraph or
+unknown for each card field. It never treats earlier cards as fresh evidence.
+Optional compaction hides redundant readings behind an original example; it
+is reversible, off by default, and does not save disk space. At first use the
+trigger is 5,000 visible readings, target 3,500 and age floor 30 days. Pinning
+protects an interpretation from compaction. Restore disables compaction and
+releases all archive links. Archived readings still inform future dreams.
 
 ## Memory notebook
 
@@ -81,7 +47,7 @@ partners' exact accounts. Display names and aliases do not authenticate anyone.
 Use **+ New report** for original wording only. Person means the contact's
 report; Soul and Relationship require the observer's own report. Confirm
 permission for storage and all configured processors. Inspect receipts,
-queue outcomes, interpretations, understandings, cited cards and dream runs.
+queue outcomes, interpretations, contextual scores, cited cards and dream runs.
 Correct or withdraw the source rather than editing a derived card.
 
 Under **Collection, recall & dreaming**, pausing stops intake and processing,
@@ -236,7 +202,7 @@ those copies. Confirm the paths and exact image before running:
     docker compose run --rm --no-deps observatory python -m observatory.verify
 
 The verifier does not migrate. Use the pre-upgrade verifier for old backups,
-not this branch's verifier. Schema 18 checks the registry and spaces, SQLite
+not this branch's verifier. Schema 20 checks the registry and spaces, SQLite
 integrity, foreign keys, memory indexes and referenced profiles. Stop on any
 error. Before starting a restored service, check destinations, permissions and
 links (a backup can restore revoked access). Check the instance name, diagnostic
@@ -246,7 +212,7 @@ processes disconnected until you have tested a synthetic correction and withdraw
 ### Unraid acceptance checklist (still requires Docker host)
 
 - Build and confirm healthy. Test authenticated LAN/tunnel access.
-- Verify old state and add a check. Run `docker compose up -d --force-recreate`
+- Save an instance name and add a check. Run `docker compose up -d --force-recreate`
   and verify both the name and check ID survive.
 - Connect to the separate llama.cpp container. Activate, submit a synthetic
   example and inspect the result. A valid PASS has no retained record.

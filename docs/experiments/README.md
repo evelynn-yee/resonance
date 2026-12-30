@@ -1,5 +1,7 @@
 # Research journal
 
+- [Incremental dreaming](incremental-dreaming.md) — paired reflection costs, quality checks and failure cases.
+
 ## 2026-12-29 · [Can repeated interpretations become policy?](feedback.md)
 
 Luna scored 42/48 with echoes and 48/48 with only linked recall. A host that

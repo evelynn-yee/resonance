@@ -7,7 +7,7 @@ import subprocess
 import threading
 from pathlib import Path
 
-from . import learning, llama, memory_inference, memory_models, memory_store, semantic, spaces
+from . import incremental, learning, llama, memory_inference, memory_models, memory_store, semantic, spaces
 from .policy import _unique
 from .storage import Store
 
@@ -28,6 +28,24 @@ def gateway(role, prompt, payload, schema):
     return output['text']
 
 
+def models(profile, interpreter, reflector=None, *, use_gateway=False, fit_with_interpreter=False, policy=None):
+    def parse(spec):
+        provider, _, name = spec.partition('/')
+        return memory_inference.Interpreter(provider=provider, model=name)
+
+    intake = parse(interpreter)
+    dream = parse(reflector) if reflector is not None else None
+    external = None
+    if 'openai' in {intake.provider, (dream or intake).provider}:
+        external = gateway if use_gateway else memory_inference.generate
+    elif use_gateway:
+        raise ValueError('--gateway requires an explicitly selected openai role')
+    options = dict(reflector=dream, external=external, fit_with_interpreter=fit_with_interpreter)
+    if policy is not None:
+        return incremental.Models(intake, profile, policy=policy, **options)
+    return memory_models.Models(intake, profile, **options)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('space')
@@ -35,10 +53,28 @@ def main():
     p.add_argument('--event')
     p.add_argument('--profile', type=Path, help='private JSON scoring profile')
     p.add_argument('--interpreter', help='provider/model')
+    p.add_argument('--reflector', help='provider/model for dream writing and evidence review')
+    p.add_argument('--fit-with-interpreter', action='store_true',
+                   help='send source and reading to the intake model for a separate fit/safety check')
     p.add_argument('--gateway', action='store_true')
     p.add_argument('--dream-seconds',type=int)
     p.add_argument('--similarity',type=float,default=.56)
+    p.add_argument('--incremental', action='store_true', help='reuse exact first-pass batches in this worker only')
+    p.add_argument('--dream-revision', help='operator revision of the model and transport (not a secret)')
+    p.add_argument('--full-every', type=int, help='rebuild after N cycles including the full one (2–30)')
+    p.add_argument('--reflection-limit', type=int, help='max reflection generations per dream, not dollars')
     args = p.parse_args()
+    policy = None
+    controls = (args.dream_revision, args.full_every, args.reflection_limit)
+    if args.incremental:
+        if args.action != 'run' or not 1 <= (args.dream_seconds or 0) <= 31536000:
+            p.error('Incremental dreaming requires run and --dream-seconds')
+        try:
+            policy = incremental.Policy(*controls)
+        except ValueError as exc:
+            p.error(str(exc))
+    elif any(value is not None for value in controls):
+        p.error('Dream cache settings require --incremental')
     root = Store(Path(os.environ['OBSERVATORY_CONFIG']), Path(os.environ['OBSERVATORY_DATA']))
     spaces.require_current(root)
     store = spaces.lookup(root, args.space)
@@ -55,7 +91,7 @@ def main():
     if args.action == 'inspect':
         with store.connection() as db:
             db.execute('BEGIN')
-            for table in ('experiences','synthesis_jobs','memories','supports','reflection_clock'):
+            for table in ('experiences','memories','supports','relevance','compact_members','reflection_clock'):
                 print(json.dumps({table:[dict(r) for r in db.execute('SELECT * FROM '+table)]},ensure_ascii=False))
         return
     if args.action == 'retry':
@@ -69,13 +105,13 @@ def main():
         return
     if not args.interpreter or not args.profile:
         p.error('Explicit interpreter and scorer profile required')
-    provider,name = args.interpreter.split('/',1)
-    role = memory_inference.Interpreter(provider=provider,model=name)
     settings = json.loads(args.profile.read_text(), object_pairs_hook=_unique)
-    if 'prompt' not in settings:
-        p.error('Supply a matching joint prompt')
-    profile = llama.Profile(**(settings | dict(output=memory_inference.JOINT)))
-    brain = memory_models.Models(role,profile,generate=gateway if args.gateway else None)
+    profile = llama.Profile(**settings)
+    try:
+        brain = models(profile, args.interpreter, args.reflector, use_gateway=args.gateway,
+                       fit_with_interpreter=args.fit_with_interpreter, policy=policy)
+    except ValueError as exc:
+        p.error(str(exc))
     worker = learning.Worker(store,brain,model,similarity=args.similarity,dream_interval=args.dream_seconds)
     if args.action == 'run':
         stop = threading.Event()

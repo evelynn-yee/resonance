@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 from pydantic import Field
 
-from . import memory_store as ms, spaces
+from . import compaction, memory_store as ms, spaces
 from .identities import Exact
 from .policy import Identifier
 from .memory_text import valid_source
@@ -18,6 +18,33 @@ from .processor import Reject
 class Control(Exact):
     generation: int = Field(ge=0)
     action: Literal['pause', 'resume', 'allow', 'stop', 'show', 'hide', 'dream', 'cancel']
+
+
+class CompactionSettings(Exact):
+    enabled: bool
+    trigger: int = Field(ge=3, le=1000000)
+    target: int = Field(ge=1, le=999999)
+    days: int = Field(ge=0, le=3650)
+
+
+class CompactionSnapshot(Exact):
+    previous: CompactionSettings
+
+    def check(self, db):
+        # Compare policy, not changing counts or the unrelated capture generation.
+        current = compaction.settings(db)
+        if any(current[k] != v for k, v in self.previous.model_dump().items()):
+            raise Reject(409, 'Compaction settings changed. Refresh before continuing.')
+
+
+class Configure(CompactionSnapshot):
+    settings: CompactionSettings
+
+
+class Pin(Exact):
+    memory: int = Field(gt=0, lt=2**63)
+    pinned: bool
+    archived_by: int | None = Field(default=None, gt=0, lt=2**63)
 
 
 class Report(Exact):
@@ -32,7 +59,7 @@ class Report(Exact):
 
 class Resolve(Exact):
     event: str = Field(min_length=1, max_length=128)
-    action: Literal['withdraw', 'retry', 'close']
+    action: Literal['withdraw', 'retry']
 
 
 def controls(db):
@@ -69,18 +96,25 @@ def change(db, item):
     return controls(db)
 
 
-EVENTS = '''SELECT e.rowid id,e.event,e.observed,e.subject,e.perspective,e.scope,e.source,e.replaces,
-            e.state,e.attempts,e.reason,e.screening,m.id reading,j.state synthesis,j.reason problem,
-            j.attempts tries,j.proposal,j.screening checks,j.closed
-            FROM experiences e LEFT JOIN memories m ON m.event=e.event
-            LEFT JOIN synthesis_jobs j ON j.memory=m.id'''
-MEMORIES = '''SELECT m.*,v.model,v.revision,v.dimensions,e.rowid receipt FROM memories m
-              LEFT JOIN memory_vectors v ON v.memory=m.id LEFT JOIN experiences e ON m.event=e.event'''
+# Raw wording belongs to an explicit owner drill-down, not a paged response.
+# Keep the projection narrow in SQL so neither a queue nor a future list can
+# accidentally serialize the report or its fingerprint.
+EVENT_COLUMNS = '''e.rowid id,e.event,e.observed,e.subject,e.perspective,e.scope,e.replaces,
+                   e.state,e.attempts,e.reason,m.id reading'''
+EVENT_JOIN = ' FROM experiences e LEFT JOIN memories m ON m.event=e.event'
+EVENTS = 'SELECT '+EVENT_COLUMNS+EVENT_JOIN
+EVENT_DETAIL = 'SELECT '+EVENT_COLUMNS+',e.source'+EVENT_JOIN
+MEMORIES = '''SELECT m.id,m.kind,m.subject,m.perspective,m.event,m.body,m.created,m.salience,m.state,
+              EXISTS(SELECT 1 FROM relevance WHERE memory=m.id) assessed,
+              v.model,v.revision,v.dimensions,e.rowid receipt,c.summary archived_by,
+              EXISTS(SELECT 1 FROM compact_members WHERE summary=m.id) compacted,
+              p.memory IS NOT NULL pinned FROM memories m
+              LEFT JOIN memory_vectors v ON v.memory=m.id LEFT JOIN experiences e ON m.event=e.event
+              LEFT JOIN compact_members c ON c.memory=m.id LEFT JOIN memory_pins p ON p.memory=m.id'''
 PAGES = {
     'events': (EVENTS, 'e.rowid', '1'),
-    'queue': (EVENTS, 'e.rowid', "(e.state IN ('pending','review') OR (m.state='current' AND j.closed=0 AND j.state IN ('pending','review')))"),
+    'queue': (EVENTS, 'e.rowid', "e.state IN ('pending','review')"),
     'interpretations': (MEMORIES, 'm.id', "m.kind='interpretation'"),
-    'understandings': (MEMORIES, 'm.id', "m.kind='understanding'"),
     'cards': (MEMORIES, 'm.id', "m.kind='card'"),
     'dreams': ('SELECT * FROM dream_runs', 'id', '1'),
 }
@@ -89,6 +123,14 @@ PAGES = {
 def expand(db, row):
     record = dict(row)
     if 'kind' in record:
+        record['assessed'] = bool(row['assessed'])
+        record['compacted'] = bool(row['compacted'])
+        record['pinned'] = bool(row['pinned'])
+        # A representative is itself an original interpretation. Its group is
+        # reversible, not evidence that the representative was derived from it.
+        if record['compacted']:
+            record['members'] = [r[0] for r in db.execute(
+                'SELECT memory FROM compact_members WHERE summary=? ORDER BY memory', (row['id'],))]
         record['sources'] = [r[0] for r in db.execute('SELECT source FROM supports WHERE derived=? ORDER BY source', (row['id'],))]
         record['dependents'] = [r[0] for r in db.execute('SELECT derived FROM supports WHERE source=? ORDER BY derived DESC', (row['id'],))]
         if row['kind'] == 'card':
@@ -96,9 +138,6 @@ def expand(db, row):
     elif 'trigger' in record:
         record['cards'] = [r[0] for r in db.execute('SELECT memory FROM dream_cards WHERE run=?', (row['id'],))]
     else:
-        for field in ('screening','checks'):
-            if record[field]:
-                record[field] = json.loads(record[field])
         record['links'] = [dict(r) for r in db.execute('''SELECT rowid id,event FROM experiences
                            WHERE replaces=? OR event=?''', (row['event'],row['replaces']))]
     return record
@@ -122,21 +161,27 @@ def install(app, root, guard):
             db.execute('BEGIN')
             counts = dict(db.execute('SELECT state,count(*) FROM experiences GROUP BY state'))
             kinds = dict(db.execute("SELECT kind,count(*) FROM memories WHERE state='current' GROUP BY kind"))
-            synthesis = dict(db.execute('''SELECT j.state,count(*) FROM synthesis_jobs j JOIN memories m ON m.id=j.memory
-                                     WHERE m.state='current' AND j.closed=0 GROUP BY j.state'''))
             scope = db.execute('SELECT scope FROM experiences LIMIT 1').fetchone()
             return dict(observer=ms.steward(db), people=spaces.identities(db), controls=controls(db),
-                        events=counts, current=kinds, synthesis=synthesis, scope=scope[0] if scope else None,
+                        compaction=compaction.settings(db),
+                        events=counts, current=kinds, scope=scope[0] if scope else None,
                         vectors=db.execute('SELECT count(*) FROM memory_vectors').fetchone()[0])
 
     @router.get('/records')
     def records(view: str, before: int = Query(0, ge=0, le=2**63-1), subject: str = '',
                 perspective: Literal['','self','person','relationship'] = '', current: bool = False,
+                membership: Literal['','archived','compacted','pinned'] = '',
                 store=Depends(local)):
         if view not in PAGES:
             raise Reject(422,'Unknown notebook view.')
         sql, key, condition = PAGES[view]
         params = []
+        if membership:
+            if view != 'interpretations':
+                raise Reject(422, 'Compaction filter does not match this view.')
+            condition += {'archived':' AND m.id IN (SELECT memory FROM compact_members)',
+                          'compacted':' AND m.id IN (SELECT summary FROM compact_members)',
+                          'pinned':' AND m.id IN (SELECT memory FROM memory_pins)'}[membership]
         if before:
             condition += ' AND '+key+'<?'
             params.append(before)
@@ -154,7 +199,7 @@ def install(app, root, guard):
 
     @router.get('/{kind}/{key}')
     def detail(kind: Literal['memory','event'], key: int, store=Depends(local)):
-        sql = EVENTS+' WHERE e.rowid=?' if kind=='event' else MEMORIES+' WHERE m.id=?'
+        sql = EVENT_DETAIL+' WHERE e.rowid=?' if kind=='event' else MEMORIES+' WHERE m.id=?'
         with store.connection() as db:
             db.execute('BEGIN')
             row = db.execute(sql,(key,)).fetchone() if 0 < key < 2**63 else None
@@ -167,6 +212,38 @@ def install(app, root, guard):
         with store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             return change(db, item)
+
+    @router.post('/compaction')
+    def configure(item: Configure, store=Depends(local)):
+        if item.settings.target >= item.settings.trigger:
+            raise Reject(422, 'Target must be below the trigger.')
+        with store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            item.check(db)
+            compaction.configure(db, **item.settings.model_dump())
+            return compaction.settings(db)
+
+    @router.post('/compaction/restore')
+    def restore(item: CompactionSnapshot, store=Depends(local)):
+        with store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            item.check(db)
+            return {'restored':compaction.restore(db)}
+
+    @router.post('/compaction/pin')
+    def pin(item: Pin, store=Depends(local)):
+        with store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            # Pinning an archived reading restores it to recall. Require the
+            # same representative the owner saw, even if a dream has run since then.
+            group = db.execute('SELECT summary FROM compact_members WHERE memory=?', (item.memory,)).fetchone()
+            if (group[0] if group else None) != item.archived_by:
+                raise Reject(409, 'Reading group changed. Refresh before continuing.')
+            try:
+                compaction.pin(db, item.memory, item.pinned)
+            except ValueError:
+                raise Reject(409, 'Only current interpretations can be pinned.') from None
+            return {'memory':item.memory, 'pinned':item.pinned}
 
     @router.post('/report')
     def report(item: Report, store=Depends(local)):
@@ -185,13 +262,6 @@ def install(app, root, guard):
             if item.action == 'withdraw':
                 ms.withdraw(store, item.event)
                 return {'withdrawn':True}
-            if item.action == 'close':
-                with store.connection() as db:
-                    if db.execute('''UPDATE synthesis_jobs SET closed=1 WHERE closed=0 AND state='review'
-                            AND reason IS NULL AND memory IN (SELECT id FROM memories
-                            WHERE event=? AND state='current')''', (item.event,)).rowcount:
-                        return {'closed':True}
-                raise Reject(409, 'No held pattern to close.')
             if ms.retry(store, item.event):
                 return {'requeued':True}
         except ValueError:

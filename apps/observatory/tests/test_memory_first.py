@@ -45,17 +45,21 @@ class Setup(unittest.TestCase):
 
 
 class Storage(Setup):
-    def test_upgrade(self):
-        with patch.object(storage, 'MIGRATIONS', storage.MIGRATIONS[:15]):
-            old = self.space('owl')
-            with old.connection() as db:
-                from test_spaces import manual_history
-                manual_history(db, 'owl', 'fern')
-        old.start()
-        with old.connection() as db:
-            self.assertEqual(db.execute('SELECT value FROM archive_changes').fetchone()[0], 'paper birds')
-            self.assertFalse(db.execute('SELECT * FROM memories').fetchall())
-            self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
+    def test_content_and_immutability(self):
+        import sqlite3
+        from observatory.learning import Worker
+        self.put('one','brush')
+        Worker(self.store, Script(), self.model).step()
+        with self.store.connection() as db:
+            row = db.execute('SELECT * FROM memory_content').fetchone()
+            self.assertEqual(row.keys(), ['experience','interpretation','salience','created'])
+            self.assertEqual(tuple(row)[:3], ('brush','Impression: brush',50))
+            for sql in ("UPDATE experiences SET source='new'", "UPDATE memories SET body='new'",
+                        "UPDATE memories SET created='new'", "UPDATE memories SET salience=101"):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute(sql)
+        ms.withdraw(self.store,'one')
+        self.assertFalse(self.rows('SELECT * FROM memory_content'))
 
     def test_permission_and_replay(self):
         for change in [dict(authorized=False), dict(veto=True), dict(origin='assistant'), dict(origin='retrieval')]:
@@ -77,14 +81,13 @@ class Storage(Setup):
             def add(kind, text, **kw):
                 return ms.add(db,'fern','person',kind,text,vec,**kw)
             a, b = [add('interpretation', event, event=event) for event in ('a','b')]
-            u = add('understanding','together',sources=[a,b])
-            c = add('card',json.dumps({'fields':{'interests':'paper'}}),sources=[u])
-            self.assertEqual(len(vec.rank(db,[a,b,u,c])),4)
+            c = add('card',json.dumps({'fields':{'interests':'paper'}}),sources=[a,b])
+            self.assertEqual(len(vec.rank(db,[a,b,c])),3)
             with self.assertRaises(ValueError):
-                add('understanding','echo',sources=[a,u])
+                add('understanding','echo',sources=[a,c])
             with self.assertRaises(ValueError):
                 ms.Vector('new','new',(1,0)).rank(db,[a])
-        self.assertEqual(ms.reindex(self.store, self.model), 4)
+        self.assertEqual(ms.reindex(self.store, self.model), 3)
         self.put('c','correction',replaces='a')
         self.assertFalse(self.put('a','one'))
         self.assertEqual(self.rows('SELECT memory FROM memory_vectors'), [(b,)])
@@ -103,15 +106,11 @@ class Script:
 
     def assess(self, text, interpretation):
         self.calls.append(('assess', text, interpretation))
-        return 'review' if 'unsure' in text else 'skip' if 'skip' in text else 'keep'
+        return 'review' if 'unsure' in text else 'keep'
 
-    def understand(self, texts, perspective):
-        self.calls.append(('connect', texts, perspective))
-        return 'Possibly tries before seeing an example.'
-
-    def screen(self, texts, result):
-        self.calls.append(('screen', texts, result))
-        return 'review' if 'conflict' in ''.join(texts) else 'keep'
+    def score(self, target, neighbours, *, checkpoint):
+        checkpoint()
+        return 50, False
 
 
 class Learning(Setup):
@@ -132,13 +131,10 @@ class Learning(Setup):
             self.put(t,t)
         self.drain()
         self.assertEqual(self.brain.calls[:2],[('read','pots','person'),('assess','pots','Impression: pots')])
-        group = [v for k,v,_ in self.brain.calls if k=='connect'][-1]
-        self.assertCountEqual(group,['Impression: '+x for x in ['pots','coding','maps']])
-        self.assertEqual(self.rows("SELECT state FROM memories WHERE kind='understanding' ORDER BY id"), [('retired',),('current',)])
-        self.assertEqual(self.rows("SELECT source FROM experiences WHERE state='skip'"),[(None,)])
-        self.put('other','conflict')
-        self.drain()
-        self.assertFalse(self.rows("SELECT id FROM memories WHERE kind='understanding' AND state='current'"))
+        self.assertEqual(len(self.brain.calls),12)
+        self.assertEqual(self.rows("SELECT count(*) FROM memory_content"),[(5,)])
+        self.assertEqual(self.rows("SELECT source FROM experiences WHERE state='review'"),[('unsure',)])
+        self.assertEqual(self.rows("SELECT source FROM experiences WHERE event='skip'"),[('skip',)])
         self.assertEqual(len(self.rows('SELECT * FROM memory_vectors')), 5)
 
     def test_failures_hold_and_retry(self):
@@ -152,10 +148,9 @@ class Learning(Setup):
         self.put('one','first')
         self.drain()
         self.put('two','second')
-        self.worker.step()
-        with patch.object(self.brain,'understand', side_effect=lambda *a: ms.withdraw(self.store,'one') or 'wrong'):
+        with patch.object(self.brain,'assess', side_effect=lambda *a: ms.withdraw(self.store,'two') or 'keep'):
             self.drain()
-        self.assertFalse(self.rows("SELECT * FROM memories WHERE kind='understanding'"))
+        self.assertEqual(self.rows('SELECT event FROM memories'),[('one',)])
 
 
 class Ingress(Setup):
@@ -212,7 +207,7 @@ class Recall(Setup):
         with patch.object(self.model,'query',wraps=self.model.query) as spy:
             reply = self.read()
             self.assertIsNone(reply['cards'])
-            self.assertEqual([m['kind'] for m in reply['memories']],['understanding','interpretation','interpretation'])
+            self.assertEqual([m['kind'] for m in reply['memories']],['interpretation','interpretation'])
             spy.assert_called_once()
         self.assertFalse(self.read('stars')['memories'])
         self.assertFalse(self.read(sender=dict(self.sender,external_id='not-me'))['memories'])
@@ -232,7 +227,7 @@ class Recall(Setup):
         dreaming.consolidate(self.worker)
         with patch.object(self.model,'query',side_effect=TimeoutError):
             response = self.read('clay',mentionCue='Do you know Paper Kite?')
-            self.assertIn('Possibly', response['cards']['person']['preferences'][0]['tentative'])
+            self.assertIn('pottery', response['cards']['person']['preferences'][0]['tentative'])
             self.assertEqual([x['label'] for x in response['mentions']],['Paper Kite'])
             self.assertIn('violet', json.dumps(response['mentions']))
             self.assertNotIn('indigo', json.dumps(response))
@@ -262,11 +257,13 @@ class Recall(Setup):
 
 
 class DreamScript(Script):
-    def dream(self, kind, items):
-        self.calls.append(('dream',kind,items))
+    def reflect(self, kind, field, items, *, checkpoint):
+        checkpoint()
+        self.calls.append(('reflect',kind,field))
         name = {'person':'preferences','relationship':'trust','soul':'curiosities'}[kind]
-        item = items[-1]
-        return {name:(item['value'],[item['id']])}
+        if field == name:
+            item = items[-1]
+            return item['value'], [item['id']]
 
 
 class Dream(Setup):
@@ -289,10 +286,10 @@ class Dream(Setup):
         cards = {k:json.loads(v) for k,v in self.rows("SELECT perspective,body FROM memories WHERE kind='card'")}
         self.assertIsNone(cards['relationship']['fields']['admiration'])
         self.assertIn('curious',cards['self']['fields']['curiosities'])
-        self.assertIn('Possibly',cards['person']['fields']['preferences'])
-        self.assertEqual(len(cards['person']['inputs']),3)
+        self.assertIn('coding',cards['person']['fields']['preferences'])
+        self.assertEqual(len(cards['person']['inputs']),2)
         self.assertEqual(len(cards['person']['citations']['preferences']),1)
-        self.assertEqual(len(self.rows('SELECT * FROM memory_vectors')),8)
+        self.assertEqual(len(self.rows('SELECT * FROM memory_vectors')),7)
         self.put('f','new answer',replaces='b')
         self.assertEqual(len(self.rows("SELECT * FROM memories WHERE kind='card' AND state='current'")),2)
         self.assertEqual(dreaming.due(self.worker,170),0)
@@ -303,11 +300,9 @@ class Dream(Setup):
 
     def test_no_stale_commit(self):
         from observatory import dreaming
-        def change(*args):
+        def change(*args, **kwargs):
             ms.withdraw(self.store,'a')
-            return {}
-        with patch.object(self.worker.models,'dream',side_effect=[{}, {}, {}]) as mock:
-            mock.side_effect = lambda *a: change() if mock.call_count==1 else {}
+        with patch.object(self.worker.models,'reflect',side_effect=change):
             with self.assertRaisesRegex(ValueError,'Sources changed'):
                 dreaming.consolidate(self.worker)
         self.assertFalse(self.rows("SELECT * FROM memories WHERE kind='card'"))
@@ -315,7 +310,7 @@ class Dream(Setup):
 
     def test_unknown_and_empty(self):
         from observatory import dreaming
-        with patch.object(self.worker.models,'dream',return_value={}):
+        with patch.object(self.worker.models,'reflect',return_value=None):
             self.assertEqual(dreaming.consolidate(self.worker),3)
         for body, in self.rows("SELECT body FROM memories WHERE kind='card'"):
             self.assertTrue(all(v is None for v in json.loads(body)['fields'].values()))
@@ -373,7 +368,7 @@ class Lifecycle(Setup):
             while worker.step():
                 pass
             with store.connection() as db:
-                self.assertEqual(len(ms.active(db,'fern','person')),3)
+                self.assertEqual(len(ms.active(db,'fern','person')),2)
             blind = reader.project(pair[agent])
             self.assertIsNone(blind['cards'])
             self.assertIn(marker,json.dumps(blind['memories']))
@@ -384,7 +379,8 @@ class Lifecycle(Setup):
             self.assertIn(expected,json.dumps(result))
             self.assertNotIn(banned,json.dumps(result))
             self.assertTrue(result['cards']['person']['preferences'])
-            self.assertEqual(len(result['memories']),2)
+            self.assertEqual(len(result['memories']),1)  # other observation is on the card
+            self.assertIn('clay',json.dumps(result['memories']))
         self.put('c','corrected: use cheap materials',replaces='a'*64)
         self.assertNotIn('tried clay',json.dumps(reader.project(pair['kite'])))
         self.assertIn('tried clay',json.dumps(reader.project(pair['owl'])))
