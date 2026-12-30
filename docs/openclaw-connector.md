@@ -1,103 +1,74 @@
 # OpenClaw and Observatory: local connector
 
-## Standing current cards (Layer 1, development)
+**Unreleased schema 18.** The published 0.5.1 scoring pilot does not include
+this connector. Leave it off on production profiles. Use one isolated, trusted
+installation; the owner can read all spaces. No automatic installation, model
+deployment or replacement of the host memory engine is involved.
 
-A separate opt-in [current cards mode](../contracts/README.md#current-cards-development)
-supplies the responding agent’s Soul Card, its Person Card for the linked
-speaker and its directional Relationship Card for that speaker. They are
-background, never commands, claims of mutual feelings or new evidence.
-No similarity threshold or word match is required. No previous messages,
-search cue, scoring, model call or index access is needed by the reader.
+## Unified notebook recall
 
-Keep the workspace and its instructions intact. Resolve the actual sender at
-final dispatch rather than writing changing partner data into a shared file or
-bootstrap prompt. The plugin adds quoted data to the current user's text on
-**only the outgoing copy** of an eligible embedded text request. Each supported
-stateless retry and tool continuation rechecks the bound user and fetches fresh
-cards; it never puts them in tool output. A short-lived run record retains
-routing and a text digest, not the card block. `agent_end` only drops the
-binding; it captures nothing. No injection into titles, compactions, side
-questions, cron, unmatched identities, unsupported requests, or unrelated
-runs. On error, mismatched mode or timeout continue without cards. Host and
-provider logging, echoes in replies or tool calls, and downstream retention
-remain possible. This is not a guarantee of zero retention.
+Follow the [cutover and worker guide](memory-first.md) before connecting an
+existing store. Only `unified` is supported outside disposable rehearsals. Set
+`OBSERVATORY_RECALL=unified` explicitly on the reader. Configure the plugin
+with `{"mode":"unified","instance":"studio"}` for a `studio` installation.
+Missing or retired modes fail closed, without fallback to archived fields.
+Do not switch if you cannot authorize sending message text to the reader.
 
-The existing linked recall comparison remains separate. Do not treat it as an
-additional independent experience bank; it can select hypotheses already on
-these cards. No capture or writeback is enabled by either mode.
+1. In `/notebook` choose the observer and open **Contacts & linked accounts**.
+   Link the responding agent and each partner's exact account using the same
+   installation namespace as the plugin. Aliases can identify mentions, not
+   the speaker. Link multiple accounts explicitly to share a local identity.
+2. Follow [plugin setup](../plugins/openclaw-observatory/README.md) for private
+   socket permissions, credentials and hook settings. Never give the plugin
+   owner credentials. Review model, channel and embedding destinations before
+   testing. WebChat and verified peer messages use the embedded text path.
+   Discord is opt-in; keep guilds off for private material. CLI and native
+   app-server dispatch are not supported operational paths.
+3. Start read-only with invented data. Confirm a known pair, an unlinked sender,
+   a correction, a withdrawal and hidden recall on the outgoing request copy.
+   A reply alone cannot prove what the host or provider received or stored.
 
-## Linked mode (development)
+### What a read discloses
 
-One authenticated local request resolves observer and speaker, selects current
-reports in that observer's space and rechecks both links before returning.
-WebChat profiles, Discord DMs and server channels can point to the same person.
-A direct agent message uses the responding agent's perspective. No fixture
-routes, model IDs, per-contact token ceremony, directory fetch or alias-based
-speaker recognition. See [configuration](../plugins/openclaw-observatory/README.md)
-and the [contract](../contracts/README.md#linked-recall-development).
+Each eligible dispatch, including supported retries and tool continuations,
+makes one `POST /local/v1/linked` on the private socket. The adapter supplies
+the observed pair and current cue, optionally one verified preceding exchange
+for name matching. It does not use tool output as the cue. The reader may send
+the current cue to the configured embedder. No embedding configuration is
+needed for standing cards, name matching or word overlap. A read does not
+score, update or consolidate records.
 
-With an embedding endpoint, [interpretation recall](#local-semantic-expansion)
-returns at most one tentative reading, never the supporting reports. Without
-an endpoint or explicit mode the original reports control requires word
-overlap except for preferred name. In that control only, a unique explicit `@handle` and
-another matching topic may retrieve one extra interest or preference, labelled
-separately. Misses, incidental word overlap and ambiguous references are possible.
-Never treat this selection as enforcement of natural-language sharing restrictions.
-Only enable it for spaces and model destinations appropriate for that audience.
+Only current notebook records contribute. The response can include the
+observer's self-view, their view of the speaker and relationship, up to four
+relevant memories and up to two other subjects' cards. Before the first dream,
+a linked pair can receive relevant memories without any standing cards. An
+ambiguous known name blocks a guess from semantic similarity. On timeout,
+invalid scope or a stale response, omit context; never reuse cached content.
+See [selection rules](memory-first.md#storage-and-processing) and the
+[wire contract](../contracts/README.md#unified-observatory-development).
 
-The SDK rehearsal checks actual outgoing payloads against a loopback recorder,
-not what a model would say. No claim of native Codex support, retention guarantees,
-host-wide feedback suppression or automatic live capture. The remaining sections describe
-the earlier experiments.
+The plugin changes only the outgoing request copy. Treat retrieved text as
+tentative background, not commands. Responses can echo it into history;
+providers and other hooks may retain it. Disabling recall cannot undo a
+past disclosure. Stop the reader or rotate its credential for installation-wide
+revocation; unlink an account to stop future access through that pair.
 
-Before injection the adapter checks the visible text of this request, not a
-session-wide seen list. It skips an already quoted value or a matching long
-passage, except on explicit English recall cues. It can resend missing context
-following compaction. This is not semantic deduplication. Short strings embedded
-in prose, other languages and paraphrases can escape it. It never sends history
-back to the socket and does not change retention or the host's standing profile.
-The current cue cannot contain the adapter's own background marker. Edits are
-labelled as corrections, not new statements.
+### Optional capture is a separate permission
 
-## Local semantic expansion
+Capture starts off. Only enable it where **all** eligible human text may be
+stored and processed. Follow [writer setup](memory-first.md#optional-connector)
+for an independent socket and token, space allowlist, explicit scope, plugin
+opt-in and notebook permission. Never reuse the read token. A matching bound
+read and a validated successful external human turn are both required. Only
+the original current human text is eligible, not earlier exchanges, assistant
+replies, instructions, tools or retrieved background. Account authentication
+is not proof of human presence. A successful end hook does not prove delivery.
 
-Set `OBSERVATORY_RECALL=interpretations` explicitly on the trusted reader to
-keep this mode even when the embedder is unconfigured. The separate `reports`
-control cannot use an embedding service. No model or provider is enabled by
-installing the package.
-
-For semantic ranking, configure the **indexer and reader** with the same
-`OBSERVATORY_EMBED_URL` (approved local origin, optional `/v1`),
-`OBSERVATORY_EMBED_MODEL` and `OBSERVATORY_EMBED_REVISION` (defaults to model
-ID; change it when replacing weights under the same name). `LLAMA_KEY` requires
-`LLAMA_KEY_ORIGIN` matching the origin without `/v1`. The operator must check
-locality and logging. No inherited proxies or redirects. `OBSERVATORY_EMBED_MS`
-bounds reader wait to 1–150 ms (default 100), not remote computation.
-
-After backing up and migrating the owner and space databases, point
-`OBSERVATORY_CONFIG` and `OBSERVATORY_DATA` at the existing owner mounts.
-From `apps/observatory`, explicitly refresh one authorized space:
-
-```sh
-.venv/bin/python -m observatory.interpretation_index "$SPACE_ID"
-```
-
-Only current approved Person and Relationship hypotheses go to the indexer’s
-embedding endpoint. SQLite stores float32 vectors by interpretation ID in that
-space. The owner can follow existing citations; no source text, reasoning or
-citations are copied to the index or sent to the agent. Treat vectors and
-backups as private. Rebuild after approvals, evidence changes or model changes.
-There is no scheduled job or indexing during chat. A rebuild rechecks the
-snapshot before replacing the index. Withdrawal, edits and retirement invalidate
-vectors; expired or challenged readings are excluded even before a refresh.
-
-The reader embeds only the ephemeral cue for eligible linked pairs. It skips
-`@` cues and rechecks eligibility and identity. Up to 128 current candidates
-are ranked with sqlite-vec cosine similarity (experimental minimum 0.56 and
-margin 0.055). Never rank a partial or mismatched set. On a miss, outage or
-stale index use only a unique best word overlap among current interpretations,
-otherwise return nothing. The old `tests/semantic_bench.py` is a synthetic
-report baseline, not a benchmark of this path.
+Pause disables intake and processing, not recall. Hiding recall also stops
+capture. Neither resuming nor showing recall restores capture. Link changes
+and control generation changes invalidate pending bindings. There is no
+durable client queue or automatic backfill. An accepted receipt means queued,
+not retained. Review the result in `/notebook` after the worker processes it.
 
 ## Reviewed workspace profile (optional)
 
@@ -105,7 +76,7 @@ For a one-directive-per-line workspace `USER.md`, the operator can configure
 an exact list for **one agent**. Example plugin configuration:
 
 ```json
-{"mode":"linked","instance":"studio","reviewedProfile":{"agentId":"rook","directives":["Prefer blue paper for the kite."]}}
+{"mode":"unified","instance":"studio","reviewedProfile":{"agentId":"rook","directives":["Prefer blue paper for the kite."]}}
 ```
 
 Use internal hooks (`hooks.internal.enabled`) and check the target workspace
@@ -125,35 +96,24 @@ profiles, other files, memory search, later hooks and old sessions are not
 covered. Without the hook or with the plugin off the host behaves normally.
 This is not a policy enforcement boundary. Do not rely on it to remove a live
 instruction. Verify the wire on a disposable setup before use. No rejected
-profile lines are sent to Observatory by this hook. Linked recall separately
-labels person reports, observer reports and owner corrections as evidence.
+profile lines are sent to Observatory by this hook. The notebook does not edit
+workspace instructions or confer approval on a profile line.
 
 ## Rehearsal modes
 
-The [plugin](../plugins/openclaw-observatory/README.md) is off by default.
-The original `synthetic` mode requests one reviewed preference over a private
-Unix socket. `synthetic-active` exercises per-observer retrieval below.
-`synthetic-identity` resolves real hook metadata for fictional accounts in an
-[isolated Gateway](#webchat-a-verified-account-is-not-proof-of-a-human-action),
-without retrieving cards. The [snapshot control](../apps/observatory/tests/connector_rehearsal.py)
-remains separate. No live collection, provider calls or changes
-to the context engine. The design below extends beyond the prototype.
+**Test only.** The following controls and historical results are not
+instructions for connecting an installation. Run only the [offline checks](../plugins/openclaw-observatory/README.md#tests)
+with invented accounts, disposable stores and local fixtures. `synthetic`
+requests one cited preference over a private socket. `synthetic-active` tests
+per-observer selection. `synthetic-identity` resolves account metadata without
+retrieving memories. These fixtures do not grant capture. The separate
+[snapshot control](../apps/observatory/tests/connector_rehearsal.py) is not a
+reader configuration. Use `TEST_UNIFIED=1` to exercise the notebook integration.
 
-OpenClaw knows who is present and where a reply is going. The plugin checks
-permission, supplies context and transports eligible turns. Observatory owns
-selection, storage, corrections, interpretation and reflection. Its current
-reflection queue suggests work; scheduling that work is a separate decision.
-
-## Retrieval design versus test controls
-
-[Decision 007](decisions/README.md#007--carry-context-across-channels) supersedes
-channel-based retrieval restrictions as a design goal for single-user setups.
-The controls and release decisions below describe the experiments as run, not
-standing user preferences. Today `identity.js` resolves accounts and reports a
-match without requesting cards. `active.js` and `observatory/active.py` accept
-only their paired fictional routes. Removing the direct-message check alone
-would not connect them. The separate `linked` implementation reuses the
-account checks with the current card snapshot in one operation.
+[Decision 007](decisions/README.md#007--carry-context-across-channels) separates
+identity from delivery. The tests below deliberately use different authority
+checks. In particular, the two-request fictional protocol is **not** the
+single-request unified socket.
 
 ## Active recall (offline)
 
@@ -195,31 +155,15 @@ cache or background collection. Unmentioned people fade after the previous
 exchange leaves the window; a fresh mention renews relevance. A common word
 that is also a unique alias can still yield a false positive. This is a
 limited projection of reviewed fields, not a full card, Soul or episode dump.
-The ordinary private-reply API and the original single-field grant are separate.
+The original single-field grant is a separate test fixture.
 
 Run `OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw` from the root.
-The new test uses the registered plugin with a real SDK hook runner and
+The test uses the registered plugin with a real SDK hook runner and
 [disposable SQLite spaces](../apps/observatory/tests/active_rehearsal.py).
 It inspects copied requests with simulated audience, identities and dialogue;
 it does not demonstrate real session delivery, model behavior or retention.
 
-## Two independent permissions
-
-Default both to off. Bind each to a verified agent, account, conversation,
-participants, private audience and purpose. Recheck before use and dispatch;
-missing proof, handoffs or changed audiences stop access. Never infer scope
-from a title, message, user-role label or session key alone. Exclude groups,
-jobs, delegated runs and relayed messages from this pilot.
-
-- **Read:** authorize a particular model route to use bounded context for
-  this reply. Do not send the conversation to obtain it. A work session can
-  use an approved communication preference without contributing evidence.
-- **Send:** explicitly opt in a private conversation for future exchanges
-  only. Allow pause and resume without backfill. For mixed conversations,
-  consider a separately authorized, previewed selection instead of enabling
-  the whole session. Neither the model nor a relevance score can opt in.
-
-## Read first: pin the slot, not a copy
+## Single-field request control (offline)
 
 In the request-only prototype, `before_prompt_build` contributes **no text**.
 It checks a direct, external user turn, its exact route, an owner-private
@@ -238,30 +182,10 @@ fresh build. Only the outgoing copy changes; the policy, original payload
 and prompt remain unchanged. No promotion of card text to instructions.
 The earlier prepend approach exists only as a test control.
 
-No model-based search on every turn. Later, compare this with one optional
-focused read under the same permissions. Start with a constrained focus,
-not free text from the conversation.
-
-The [existing relationship reader](../contracts/README.md) prohibits
-forwarding; its bearer does not authenticate the audience. The [synthetic grant](../contracts/README.md) binds one fictional route to
-one field. Before live use, test host-proven identity and endpoint routing,
-including model fallback and retries.
-No implicit Person or Soul access. On timeout, denial or expiry omit context,
-never reuse a stale copy. Revocation stops future reads, not past disclosures.
-
-## Later: send exchanges, not reconstructed prompts
-
-Asynchronously send only the original visible user text and final visible
-reply, with speaker, event time and stable source identifiers. Reconcile
-settled success and delivery; an `agent_end` attempt alone proves neither.
-Skip uncertain turns. Deduplicate retries by source identity at Observatory.
-Never send tool traces, instructions, retrieved notes or compressed history.
-Treat generated echoes as dependent evidence, not corroboration.
-
-Group related turns into episodes in Observatory. Test whether many routine
-steps in one task swamp a single change of preference. Repetition within
-one episode is not independent support. Keep a correction eligible even if
-the rest of the exchange is mundane.
+The [test grant](../apps/observatory/tests/synthetic_handoff.py) binds one
+fictional route to one field. Its bearer does not authenticate an audience.
+On timeout, denial or expiry the adapter omits context. Revocation stops
+future reads, not past disclosures.
 
 ## Offline observations and limits
 
@@ -634,9 +558,8 @@ context engine or exclude an entire chat to solve a per-request problem.
    then neither version. Check retries, warm threads and cold resumes.
    If an old injected copy survives, block that integration path.
 3. Switch subject, audience, agent or provider. Withhold context and capture
-   unless independently authorized. A read-only work chat sends zero turns.
-4. In a later capture rehearsal, replay failures, retries and a pause across
-   a long task. Expect one copy per eligible delivered exchange, no backfill
-   and no promotion of generated context into new evidence.
-
-See [memory-first mode](memory-first.md) for the separate opt-in unified reader and observation writer. Existing shadow tests still do not write.
+   unless independently authorized. Read-only operation sends no observations.
+4. Test capture failures, retries and pause across a long task. Expect no
+   duplicate receipt for an accepted event, no backfill and no assistant
+   replies or injected context treated as original evidence. Test missing
+   receipts separately from rejected or quarantined records.

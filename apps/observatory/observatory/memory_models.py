@@ -1,15 +1,17 @@
 """Opt-in, stateless memory inference. The caller authorizes and scopes each input.
 
 Send complete sets or fail; never discard counterexamples to fit a context.
-Generation failures propagate, distinct from a valid abstention. A failed
-assessment always needs review. No reads, writes, retries or provider fallback.
+Generation failures propagate, distinct from a valid abstention. Only valid
+assessments can produce a substantive review decision. No reads, writes, retries or provider fallback.
 """
 import json
 
 from jsonschema import Draft202012Validator
 
-from . import card_models, library, llama, shadow
+from . import llama, memory_inference
+from .fields import FIELDS
 from .policy import _unique
+from .memory_text import valid_source
 
 
 PERSPECTIVES = {
@@ -61,7 +63,7 @@ def _choice(*values):
 
 READING = _object(interpretation=dict(type='string', minLength=1, maxLength=420))
 PATTERN = _object(understanding=dict(type='string', maxLength=800))
-CHECK = _object(fit=_choice(*shadow.FIT), exceptions=_choice('preserved', 'lost', 'unclear'),
+CHECK = _object(fit=_choice(*memory_inference.FIT), exceptions=_choice('preserved', 'lost', 'unclear'),
                 salience=_choice('meaningful', 'incidental', 'unclear'),
                 caution=_choice('clear', 'protected', 'seed', 'unclear'))
 
@@ -79,9 +81,7 @@ def _parse(raw, schema):
 
 
 def _text(value, *, raw=False):
-    if (not isinstance(value, str) or not 1 <= len(value) <= 800 or not value.strip()
-            or 'Observatory ·' in value or (not raw and len(value.encode()) > 800)
-            or any(not c.isprintable() and not (raw and c in '\n\r\t') for c in value)):
+    if not valid_source(value) or (not raw and (len(value.encode()) > 800 or not value.isprintable())):
         raise ValueError('Invalid memory text')
     return value
 
@@ -98,20 +98,28 @@ def _readings(values):
     return [_text(value) for value in values]
 
 
+class Screening(str):
+    """String-compatible outcome with only closed-vocabulary review metadata."""
+    def __new__(cls, action, detail):
+        item = super().__new__(cls, action)
+        item.detail = detail
+        return item
+
+
 class Models:
-    def __init__(self, interpreter: card_models.Role, profile: llama.Profile, *, generate=None):
-        origins = card_models.destinations()
+    def __init__(self, interpreter: memory_inference.Interpreter, profile: llama.Profile, *, generate=None):
+        origins = memory_inference.destinations()
         if not isinstance(profile, llama.Profile) or origins.get('llama') != profile.url:
             raise ValueError('Use one explicit local scoring destination')
-        if profile.mode != 'schema' or profile.mapping or profile.output != shadow.JOINT:
+        if profile.mode != 'schema' or profile.mapping or profile.output != memory_inference.JOINT:
             raise ValueError('Use the joint score schema and a matching prompt')
-        if not isinstance(interpreter, card_models.Role):
+        if not isinstance(interpreter, memory_inference.Interpreter):
             raise ValueError('Choose an explicit interpretation role')
         if generate is None and interpreter.provider not in origins:
             raise ValueError('Interpreter unavailable')
         self.role = interpreter
         self.profile = profile
-        self.generate = card_models.generate if generate is None else generate
+        self.generate = memory_inference.generate if generate is None else generate
 
     def _sol(self, prompt, payload, schema):
         # Also bound custom transports. llama.generate enforces its own tighter budget.
@@ -125,19 +133,18 @@ class Models:
         return _text(result['interpretation'])
 
     def assess(self, text: str, interpretation: str) -> str:
-        try:
-            decision, fit = shadow.joint_score(self.profile, _text(text, raw=True),
-                                               _text(interpretation))
-            # policy.route can return KEEP on a qualifying axis even with seed=true.
-            if fit != 'supported' or decision.protected:
-                return 'review'
+        decision, fit = memory_inference.joint_score(
+            self.profile, _text(text, raw=True), _text(interpretation))
+        # policy.route can return KEEP on a qualifying axis even with seed=true.
+        if decision.rule == 'invalid-output':
+            raise ValueError('Invalid joint assessment')
+        action = 'review'
+        if fit == 'supported' and not decision.protected:
             if decision.action == 'PASS':
-                return 'skip'
-            if decision.action == 'KEEP' and decision.score and not decision.score.seed:
-                return 'keep'
-            return 'review'
-        except Exception:
-            return 'review'
+                action = 'skip'
+            elif decision.action == 'KEEP' and decision.score and not decision.score.seed:
+                action = 'keep'
+        return Screening(action, dict(fit=fit, rule=decision.rule, seed=bool(decision.score and decision.score.seed)))
 
     def understand(self, interpretations: list[str], perspective: str) -> str | None:
         prompt = UNDERSTAND + _perspective(perspective)
@@ -149,23 +156,21 @@ class Models:
         return None if value == '' else _text(value)
 
     def screen(self, interpretations: list[str], understanding: str) -> str:
-        try:
-            readings = _readings(interpretations)
-            if len(readings) < 2:
-                return 'review'
-            payload = dict(interpretations=readings, understanding=_text(understanding))
-            profile = self.profile.model_copy(update={'prompt': SCREEN, 'output': CHECK})
-            result = _parse(llama.generate(profile, json.dumps(payload, ensure_ascii=False)), CHECK)
-            if (result['fit'] != 'supported' or result['exceptions'] != 'preserved'
-                    or result['caution'] != 'clear'):
-                return 'review'
-            return {'meaningful': 'keep', 'incidental': 'skip'}.get(result['salience'], 'review')
-        except Exception:
+        readings = _readings(interpretations)
+        if len(readings) < 2:
             return 'review'
+        payload = dict(interpretations=readings, understanding=_text(understanding))
+        profile = self.profile.model_copy(update={'prompt': SCREEN, 'output': CHECK})
+        result = _parse(llama.generate(profile, json.dumps(payload, ensure_ascii=False)), CHECK)
+        action = 'review'
+        if (result['fit'] == 'supported' and result['exceptions'] == 'preserved'
+                and result['caution'] == 'clear'):
+            action = {'meaningful': 'keep', 'incidental': 'skip'}.get(result['salience'], 'review')
+        return Screening(action, result)
 
     def dream(self, kind: str, items: list[dict]) -> dict[str, tuple[str, list[int]]]:
         """Sol selects support; only the cited memory text can appear on a card."""
-        if not isinstance(kind, str) or kind not in library.FIELDS or not isinstance(items, list):
+        if not isinstance(kind, str) or kind not in FIELDS or not isinstance(items, list):
             raise ValueError('Invalid card input')
         sources = {}
         for item in items:
@@ -176,7 +181,7 @@ class Models:
             sources[item['id']] = _text(item['value'])
         if not sources:
             return {}
-        fields = library.FIELDS[kind]
+        fields = FIELDS[kind]
         direction = _perspective('self' if kind == 'soul' else kind)
         prompt = direction + '\n' + DREAM + ', '.join(fields)
         row = _object(field=_choice(*fields), citations=dict(type='array', minItems=1,
@@ -209,9 +214,11 @@ class Models:
             groups.append(group)
         return groups
 
-    def combine(self, values, perspective):
+    def combine(self, values, perspective, *, checkpoint=None):
         groups = self.batches(values)
         if len(groups) <= 1:
+            if checkpoint:
+                checkpoint()
             return self.understand(values, perspective)
         draft = ''
         for group in groups:
@@ -219,20 +226,27 @@ class Models:
                 ' This is one part of a large set. Revise the provisional draft using this part. '
                 'The draft summarizes earlier parts and is NOT independent evidence. Keep exceptions. '
                 'Abstain if you cannot safely combine them.')
+            if checkpoint:
+                checkpoint()
             draft = self._sol(prompt, dict(draft=draft, interpretations=group), PATTERN)['understanding']
             if not draft:
                 return None
             _text(draft)
         return draft
 
-    def verify_all(self, values, result):
+    def verify_all(self, values, result, *, checkpoint=None):
         groups = self.batches(values)
         outcomes = []
         for index, group in enumerate(groups):
             # A single-item tail needs a companion for the two-source check.
             if len(group) == 1 and len(groups) > 1:
                 group = [groups[index-1][-1], *group]
+            if checkpoint:
+                checkpoint()
             outcomes.append(self.screen(group, result))
-        if 'review' in outcomes:
-            return 'review'
-        return 'keep' if outcomes and set(outcomes) == {'keep'} else 'skip'
+        if not outcomes or not set(outcomes) <= {'keep', 'skip', 'review'}:
+            raise ValueError('Invalid screening result')
+        action = 'review' if 'review' in outcomes else 'keep' if set(outcomes) == {'keep'} else 'skip'
+        # Distinct flags across every batch, not the most favorable one.
+        details = [o.detail for o in outcomes if isinstance(o, Screening)]
+        return Screening(action, {k: ', '.join(sorted({d[k] for d in details})) for k in details[0]} if details else {})

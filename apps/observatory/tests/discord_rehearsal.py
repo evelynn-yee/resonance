@@ -13,7 +13,7 @@ import uvicorn
 from channel_rehearsal import prepare
 from embedded_rehearsal import Recorder
 from observatory import identities, identity_reader, spaces, storage
-from linked_fixture import UNIFIED, CARDS, LINKED, MODE, ProbeReader, insert, serve
+from linked_fixture import UNIFIED, MODE, ProbeReader, serve
 
 
 class Stub(Recorder):
@@ -52,9 +52,10 @@ def exercise(home, server):
     for account, subject in ((observer, "local-rook"), (profile, "local-kit"), (kit, "local-kit")):
         identities.link(root, sid, identities.Link(subject=subject, account=account))
     shared = identities.resolve(root, identities.Conversation(observer=observer, sender=profile)).public()
-    if LINKED:
-        insert(root, sid, 'local-kit')
-    grant = ProbeReader(root) if LINKED else Probe(root, "openclaw", "studio", human_sources={("discord", "studio")})
+    if UNIFIED:
+        from test_unified_recall import seed_unified
+        seed_unified(spaces.lookup(root, sid), 'local-kit')
+    grant = ProbeReader(root) if UNIFIED else Probe(root, "openclaw", "studio", human_sources={("discord", "studio")})
     grant.results = []
     sock = str(home / "reader.sock")
     uds = uvicorn.Server(uvicorn.Config(serve(grant), uds=sock, access_log=False,
@@ -70,7 +71,7 @@ def exercise(home, server):
                    OPENCLAW_CONFIG_PATH=str(cfg), OPENCLAW_ROOT=os.environ["OPENCLAW_ROOT"],
                    OPENCLAW_LOG_DIR=str(home / "logs"), OBSERVATORY_REHEARSAL_TOKEN=grant.token,
                    OBSERVATORY_REHEARSAL_SOCKET=sock)
-        if LINKED:
+        if UNIFIED:
             env.update(OBSERVATORY_LINK_TOKEN=grant.token, OBSERVATORY_LINK_SOCKET=sock)
         res = subprocess.run(["node", "observatory/tests/channel-host.js", "discord"], env=env, cwd=home,
                              capture_output=True, text=True, timeout=70)
@@ -81,27 +82,19 @@ def exercise(home, server):
                 assert 'Paper bird?' in request.pop('cue')
                 request.pop('mentionCue',None)
                 assert bool(result['memories']) == (sender == kit)
-            if CARDS:
-                assert request == dict(observer=observer, sender=sender)
                 assert bool(result['cards']) == (sender == kit)
-                continue
-            if LINKED:
-                assert 'Paper bird?' in request.pop('cue')
-                assert bool(result['facts']) == (sender == kit)
-                assert request == dict(observer=observer, sender=sender)
-                continue
+            else:
+                assert result["match"] == (shared if sender == kit else None)
             assert request == dict(observer=observer, sender=sender)
-            assert result["match"] == (shared if sender == kit else None)
-        if LINKED:
+        if UNIFIED:
             for i, call in enumerate(server.calls):
-                if UNIFIED:
-                    assert ('amber paper cranes' in json.dumps(call)) == (i < 2)
-                for word in (['amber candor', 'amber terrariums', 'amber mutual candor is possible'] if CARDS else ['paper lapwing']):
-                    assert (word in json.dumps(call)) == (i < 2), i
-            print('Linked Discord DM + guild: one request per human; no card for stranger or bot')
-        for marker in (grant.token, 'never-leak' if LINKED else "Observatory ·", "local-rook", "local-kit", "profile-A"):
+                wire = json.dumps(call)
+                for word in ['amber paper cranes', 'amber candor', 'amber terrariums', 'amber mutual candor is possible']:
+                    assert (word in wire) == (i < 2), i
+            print('Unified Discord DM + guild: one request per human; no context for stranger or bot')
+        for marker in (grant.token, 'never-leak' if UNIFIED else "Observatory ·", "local-rook", "local-kit", "profile-A"):
             assert marker not in json.dumps(server.calls, ensure_ascii=False)
-        if not LINKED: print("Discord SDK: DM and guild match WebChat contact; same-name stranger unlinked; bot skipped; no cards")
+        if not UNIFIED: print("Discord SDK: DM and guild match WebChat contact; same-name stranger unlinked; bot skipped; no cards")
     finally:
         grant.token = None
         uds.should_exit = True

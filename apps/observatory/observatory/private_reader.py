@@ -1,4 +1,4 @@
-"""Bounded POST-only transport for the disposable readers, never mounted by the web app."""
+"""Bounded POST-only transport for private sockets, never mounted by the web app."""
 import json
 
 from fastapi import FastAPI, Request

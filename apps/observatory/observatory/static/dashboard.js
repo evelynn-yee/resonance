@@ -38,8 +38,8 @@ document.querySelector('#check').onclick = () => submit('checks', 'POST');
 
 const run = document.querySelector('#examples');
 const results = document.querySelector('#results');
-async function api(path, options) {
-  const res = await fetch('/api/v1/' + path, options);
+async function api(path, method = 'GET') {
+  const res = await fetch('/api/v1/' + path, {method, headers:{'X-Observatory':'1'}});
   if (!res.ok) throw Error('Request failed');
   return res.json();
 }
@@ -47,7 +47,7 @@ run.onclick = async () => {
   run.disabled = true;
   results.textContent = 'Checking the queue…';
   try {
-    const {jobs} = await api('examples', {method: 'POST', headers: {'X-Observatory':'1'}});
+    const {jobs} = await api('examples', 'POST');
     for (let n = 0; n < 20; n++) {
       const {sandbox:q} = await api('status');
       document.querySelector('#totals').textContent =

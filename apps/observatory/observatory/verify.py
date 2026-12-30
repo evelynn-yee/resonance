@@ -2,7 +2,7 @@
 import os
 import sqlite3
 from pathlib import Path
-from . import llama, spaces
+from . import llama, memory_store, spaces
 from .fixtures import REVISION
 from .storage import Store, MIGRATIONS
 
@@ -30,8 +30,16 @@ def verify(store, *, root=True):
             raise RuntimeError("SQLite integrity check failed")
         if db.execute('PRAGMA foreign_key_check').fetchall():
             raise RuntimeError("Broken foreign keys")
-        revisions=db.execute('SELECT revision FROM activations UNION SELECT active FROM runtime '
-                             'UNION SELECT revision FROM jobs UNION SELECT revision FROM readings').fetchall()
+        try:
+            memory_store.verify_vectors(db)
+        except ValueError as exc:
+            raise RuntimeError('Invalid memory index; reindex the affected space') from exc
+        revisions = set(db.execute('SELECT revision FROM activations UNION SELECT active FROM runtime '
+                                   'UNION SELECT revision FROM jobs'))
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_readings'").fetchone():
+            revisions.update(db.execute('SELECT DISTINCT revision FROM archive_readings'))
+            if db.execute('SELECT 1 FROM identities WHERE reader IS NOT NULL OR expires IS NOT NULL').fetchone():
+                raise RuntimeError('Revoked reader present in archive')
     for (revision,) in revisions:
         if revision is not None and revision!=REVISION:
             llama.load(store,revision)
@@ -44,5 +52,5 @@ if __name__=='__main__':
     try:
         verify(Store(Path(os.getenv('OBSERVATORY_CONFIG','/config')),Path(os.getenv('OBSERVATORY_DATA','/data'))))
     except (ValueError,RuntimeError,OSError,sqlite3.Error):
-        raise SystemExit("Verification failed: check schema, mounts, database and profile files.")
-    print("SQLite, settings and referenced revisions OK")
+        raise SystemExit("Verification failed: check schema, mounts, database, memory indexes and profile files.")
+    print("SQLite, memory indexes, settings and referenced revisions OK")

@@ -2,7 +2,7 @@
 !requirements.txt
 !observatory/
 !observatory/*.py
-!observatory/index.html
+!observatory/*.html
 !observatory/static/
 !observatory/static/*.js
 !observatory/static/*.css

@@ -1,12 +1,11 @@
 services:
   observatory:
     build: .
+    # Local source build; the unchanged tag does not identify the schema.
     image: observatory:0.5.1
     environment:
       OBSERVATORY_PASSWORD: ${OBSERVATORY_PASSWORD:-${ASTERKEEP_PASSWORD:-}}
       OBSERVATORY_INGEST: ${OBSERVATORY_INGEST-${ASTERKEEP_INGEST:-}}
-      ENABLE_OPENAI: ${OBSERVATORY_ENABLE_OPENAI:-no}
-      OPENAI_API_KEY: ${OBSERVATORY_OPENAI_API_KEY:-}
       LLAMA_ORIGIN: ${LLAMA_ORIGIN:-}
       LLAMA_KEY_ORIGIN: ${LLAMA_ORIGIN:-}
       LLAMA_KEY: ${LLAMA_KEY:-}

@@ -7,7 +7,9 @@ from pathlib import Path
 
 import uvicorn
 
-from observatory import active, identities, library, spaces, storage
+from observatory import identities, spaces, storage
+import synthetic_active as active
+from synthetic_memory import Notebook
 
 
 def stage(folder):
@@ -24,7 +26,7 @@ def stage(folder):
             for subject in (peer, "kit", "fern"):
                 aliases = ["Finch", "Blue"] if subject == "kit" else ["Blue"] if subject == "fern" else []
                 spaces.identify(db, spaces.Identity(subject=local(subject), label=subject.title(), aliases=aliases, previous=0))
-            keys = {(c["subject"], c["kind"]): c["id"] for c in library.snapshot(db)["cards"]}
+        notebook = Notebook(store)
         for name in (agent, peer, "kit"):
             account = identities.Account(harness="invented", instance="paper-stage",
                                          kind="human" if name == "kit" else "agent", external_id=name)
@@ -34,14 +36,11 @@ def stage(folder):
                                 ("relationship", "boundaries"), ("person", "aliases")):
                 if field == "aliases" and subject != "kit":
                     continue
-                key = keys[local(subject), kind]
                 text = f"{agent}-{subject}-{field}"
                 if field == "aliases":
                     text = "Wren, Star Bird" if agent == "rook" else "Kite"
-                item = spaces.Memory(synthetic=True, experienced=spaces.now()[:10], field=field, text=text)
-                rid = spaces.remember(store, key, item)["id"]
-                with store.connection() as db:
-                    library.edit(db, key, library.Edit(field=field, value=text, proposal=rid, previous=0))
+                notebook.submit(text, local(subject), perspective=kind, field=field)
+        notebook.consolidate()
     return active.ActiveGrant(root)
 
 

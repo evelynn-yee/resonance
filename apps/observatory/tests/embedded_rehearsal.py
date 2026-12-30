@@ -10,8 +10,7 @@ from pathlib import Path
 
 import uvicorn
 
-from observatory import handoff
-from test_handoff import Stage
+import synthetic_handoff as handoff
 
 
 class Recorder(BaseHTTPRequestHandler):
@@ -100,7 +99,7 @@ def run(home, server, stage):
     send("unattested")
     send("approved", FIRST)
     send("handoff")
-    stage.correct(rid, NEXT)
+    rid = stage.add(NEXT, replaces=rid)
     send("corrected", NEXT)
     stage.withdraw(rid)
     send("withdrawn")
@@ -112,7 +111,7 @@ def run(home, server, stage):
 def main():
     home = Path.home()
     assert home.parent == Path(os.environ["PROBE_ROOT"]) and not any(home.iterdir())
-    stage = Stage(home / "cards")
+    stage = handoff.Stage(home / "cards")
     app = handoff.reader(stage.grant)
     uds = uvicorn.Server(uvicorn.Config(app, uds=str(home / "reader.sock"), access_log=False,
                                         log_level="error", lifespan="off"))

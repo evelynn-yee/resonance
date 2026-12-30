@@ -3,9 +3,11 @@ import hashlib
 import json
 import secrets
 
-from . import identities, library, spaces
-from .handoff import SCOPE, millis
-from .private_reader import private_reader
+from observatory import identities, spaces
+from observatory.handoff import millis
+from observatory.private_reader import private_reader
+from synthetic_handoff import SCOPE
+from synthetic_memory import reviewed
 
 
 # Independent of the plugin. A single disposable process owns both invented spaces.
@@ -14,23 +16,6 @@ ROUTES = [dict(SCOPE, agentId=agent, senderId=peer, chatId=peer, channelId=peer,
                purpose="synthetic_active_v2")
           for i, (agent, peer) in enumerate((("rook", "kit"), ("rook", "owl"),
                                              ("owl", "rook"), ("owl", "kit")), 1)]
-
-
-def reviewed(snapshot, agent):
-    """Only current, reviewed, stated facts. Never guess between conflicting readings."""
-    approved = {r["id"] for r in snapshot["runs"] if r["state"] in ("accepted", "revised")
-                and r["basis"] == "stated"}
-    values = {}
-    for card in snapshot["cards"]:
-        if card["observer"] != agent or card["kind"] not in ("person", "relationship"):
-            continue
-        for field, view in card["timeline"].items():
-            if view["disputed"] or len(view["current"]) != 1:
-                continue
-            group = view["current"][0]
-            if not group["tentative"] and group["facts"] and all(f["reading"] in approved for f in group["facts"]):
-                values[card["subject"], card["kind"], field] = group["value"]
-    return values
 
 
 def directory(people, values):
@@ -90,11 +75,15 @@ class ActiveGrant:
         agent, peer = match.observer, match.subject
         with spaces.lookup(self.root, match.space).connection() as db:
             db.execute("BEGIN")
-            if (spaces.agent_id(db) != agent or
+            if (not db.execute("SELECT recall FROM notebook").fetchone()[0] or
+                    spaces.agent_id(db) != agent or
                     db.execute("SELECT id FROM steward").fetchone()[0] != match.space):
                 return None
             people = spaces.identities(db)
-            values = reviewed(library.snapshot(db), agent)
+            values = {(p["subject"], view, field): value
+                      for p in people if p["subject"] != agent
+                      for view in ("person", "relationship")
+                      for field, value in reviewed(db, p["subject"], view).items()}
         subjects = {p["subject"] for p in people} - {agent}
         if peer not in subjects or match != identities.resolve(self.root, pair):
             return None

@@ -126,7 +126,19 @@ export function identityHooks(instance, post, report, options) {
 
 export function boundHooks(instance, handler, { now = () => performance.now(), discord = "off" } = {}) {
   const pending = new Map();
+  // Rebuilt prompts must not turn a rejected attempt into a fresh grant.
+  // Bound the invalidation cache; on overflow suspend all grants for one TTL.
+  const denied = new Map();
+  let suspendUntil = -1;
+  function deny(run) {
+    if (!handler.observe || !run) return;
+    const start = now();
+    for (const [key, until] of denied) if (until <= start) denied.delete(key);
+    if (denied.size >= 256) suspendUntil = start + 300000;
+    else denied.set(run, start + 300000);
+  }
   function check(_event, ctx) {
+    const previous = pending.get(ctx?.runId);
     pending.delete(ctx?.runId);
     try {
       const binding = route(ctx, discord);
@@ -139,12 +151,19 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       const origin = p == null ? undefined : { kind: p.kind, sourceTool: p.sourceTool,
         sourceSessionKey: p.sourceSessionKey, sourceChannel: p.sourceChannel, jobId: p.jobId };
       if (origin && origin.kind !== "external_user" && !peer(origin, ctx.agentId)) return;
-      pending.set(ctx.runId, { binding, origin, until: start + 5000 });
+      // A repeated build of this run is not a new chance to bind a message.
+      if (previous?.lock && previous.until > start) {
+        if (previous.used || !equal(binding, previous.binding) || !equal(origin, previous.origin)) return;
+        pending.set(ctx.runId, previous);
+      } else pending.set(ctx.runId, { binding, origin, until: start + 5000 });
     } catch { /* Missing host evidence is not an identity. */ }
+    finally {
+      if (!pending.has(ctx?.runId) || previous?.used || (previous?.lock && previous !== pending.get(ctx?.runId))) deny(ctx?.runId);
+    }
   }
   async function attach(event, ctx) {
     const item = pending.get(ctx?.runId);
-    if (!item || item.used) return;
+    if (!item || item.used) { deny(ctx?.runId); return; }
     item.used = true;
     const { binding, origin, until } = item;
     const valid = () => pending.get(binding.runId) === item && now() < until && equal(route(ctx, discord), binding);
@@ -167,28 +186,39 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       let result;
       try { result = await handler.lookup(pair, input); } catch { /* A read failure is not a change of sender. */ }
       if (!valid() || !equal(inspected, inspect())) return;
-      let projection;
+      let finished;
       if (equal(result?.scope, pair) && Number.isSafeInteger(result.expiresAt) &&
           result.expiresAt > Date.now() && result.expiresAt <= Date.now() + 1000) {
-        projection = handler.finish(result, event, input);
+        finished = handler.finish(result, event, input);
       }
-      if (lock && (projection || handler.keepTurn)) {
-        // Re-read on continuations. Unified may also observe a validated turn
-        // after a read miss. Keep only routing and digests, never the text.
+      if (lock) {
+        // Even a card miss can be followed by a fresh read. Only the FIRST
+        // dispatch can grant capture; a failed or unbound retry revokes it.
+        if (!item.lock) item.captureBinding = finished?.captureBinding;
+        else if (item.captureBinding !== finished?.captureBinding) {
+          if (item.captureBinding && finished?.captureBinding) finished = undefined; // Changed link or notebook.
+          item.captureBinding = undefined;
+        }
         item.lock = lock;
         item.until = now() + 300000;
         item.used = false;
       }
-      return projection;
+      return finished?.projection;
     } catch { /* No fallback, no exceptions into model dispatch. */ }
-    finally { if (item.used && pending.get(binding.runId) === item) pending.delete(binding.runId); }
+    finally {
+      if (item.used && pending.get(binding.runId) === item) {
+        deny(binding.runId);
+        pending.delete(binding.runId);
+      }
+    }
   }
   async function end(event, ctx) {
+    const blocked = denied.delete(ctx?.runId) || now() < suspendUntil;
     const item = pending.get(ctx?.runId);
     if (!item) return;
     pending.delete(ctx.runId);
     try {
-      if (!handler.observe || item.used || !item.lock?.observation || event?.success !== true || event.error != null ||
+      if (blocked || !handler.observe || item.used || !item.captureBinding || !item.lock?.observation || event?.success !== true || event.error != null ||
           event.aborted === true || (ctx.completedTurn && ctx.completedTurn.sessionId !== item.binding.sessionId) ||
           now() >= item.until || !equal(route(ctx, discord), item.binding) || !Array.isArray(event.messages)) return;
       if (ctx.memoryAudience) ctx.assertMemoryAudienceCurrent();
@@ -206,7 +236,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       }
       const pair = conversation(instance, { requestKind: "turn", messages: [source] }, ctx, item.origin, discord);
       if (!equal(pair, item.lock.pair)) return;
-      await handler.observe(source, ctx, item.lock, item.origin);
+      await handler.observe(source, ctx, item.lock, item.origin, item.captureBinding);
     } catch { /* No retry, logging of user material or effect on delivery. */ }
   }
   return handler.lock ? { check, attach, end } : { check, attach };

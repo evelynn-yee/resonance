@@ -9,9 +9,8 @@ export function socketReader(socketPath, token) {
     !Object.keys(reply.cards).some(k => k !== "person"));
 }
 
-export function linkedSocket(socketPath, token, mode) {
-  const limit = mode === "unified" ? unifiedLimit : mode === "cards" ? 73728 : 8192;
-  return socketPost(socketPath, token, "/local/v1/linked", limit, 300, () => true);
+export function unifiedSocket(socketPath, token) {
+  return socketPost(socketPath, token, "/local/v1/linked", unifiedLimit, 300, () => true);
 }
 
 export function captureSocket(socketPath, token) {

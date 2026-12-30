@@ -8,7 +8,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from embedded_rehearsal import Recorder, configure
-from observatory.handoff import SCOPE
+from synthetic_handoff import SCOPE
 
 BUILD = "before_prompt_build"
 REQUEST = "before_model_request"

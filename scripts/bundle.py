@@ -13,7 +13,10 @@ COMMON = {
     ".dockerignore", "requirements.txt"}
 SERVICE = {".env.example", ".gitignore", "PLAN.md", "compose.network.yaml"}
 EXTRA = {
-    "observatory": SERVICE | {"examples.jsonl", "observatory/index.html"},
+    "observatory": SERVICE | {
+        "examples.jsonl", "observatory/index.html", "observatory/notebook.html",
+        "observatory/fields.py", "observatory/memory_inference.py",
+    },
     "distillery": SERVICE,
     "forge": {"env.example", "Dockerfile.training", "training.txt",
               "deploy/forge-worker.service", "deploy/forge-tray.desktop"},
@@ -22,10 +25,11 @@ EXTRA = {
 
 def files(app):
     required = COMMON | EXTRA[app] | {app + "/__init__.py"}
-    pattern = re.compile(
-        rf"{app}/\w+\.py|{app}/static/[\w.-]+\.(?:js|css|html)|tests/\w+\.(?:py|cjs|sh)",
-        re.ASCII,
-    )
+    allowed = [rf"{app}/\w+\.py", rf"{app}/static/[\w.-]+\.(?:js|css|html)",
+               r"tests/\w+\.(?:py|cjs|sh)"]
+    if app == "observatory":
+        allowed.append(r"observatory/\w[\w.-]*\.html")
+    pattern = re.compile("|".join(allowed), re.ASCII)
     records = subprocess.check_output(
         ["git", "ls-files", "--stage", "-z", "--", "."], cwd=ROOT / "apps" / app
     )

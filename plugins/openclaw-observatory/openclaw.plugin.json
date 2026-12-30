@@ -1,14 +1,14 @@
 {
   "id": "observatory",
   "name": "Observatory",
-  "description": "Optional local linked recall and offline connector rehearsals.",
+  "description": "Optional local notebook recall and offline connector rehearsals.",
   "categories": ["memory"],
   "activation": { "onStartup": true },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "mode": { "type": "string", "enum": ["off", "linked", "cards", "unified", "synthetic", "synthetic-active", "synthetic-identity"], "default": "off" },
+      "mode": { "type": "string", "enum": ["off", "unified", "synthetic", "synthetic-active", "synthetic-identity"], "default": "off" },
       "capture": { "type": "boolean", "default": false },
       "discord": { "type": "string", "enum": ["off", "direct", "direct-and-guild"] },
       "reviewedProfile": {

@@ -233,3 +233,68 @@ MEMORY_SCHEMA = (
        singleton INTEGER PRIMARY KEY CHECK(singleton=1), last_success REAL NOT NULL)''',
     'INSERT INTO reflection_clock VALUES(1,0)',
 )
+
+# Permission to collect is distinct from worker availability and reader access.
+NOTEBOOK_SCHEMA = (
+    '''CREATE TABLE notebook (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+        capture INTEGER NOT NULL DEFAULT 0 CHECK(capture IN (0,1)),
+        recall INTEGER NOT NULL DEFAULT 1 CHECK(recall IN (0,1)),
+        generation INTEGER NOT NULL DEFAULT 0,
+        dream_request TEXT)''',
+    'INSERT INTO notebook(singleton) VALUES(1)',
+    '''CREATE TABLE dream_runs (
+        id INTEGER PRIMARY KEY, finished TEXT NOT NULL, trigger TEXT NOT NULL,
+        revised INTEGER, failure TEXT, CHECK((revised IS NULL)!=(failure IS NULL)))''',
+    '''CREATE TABLE dream_cards (
+        run INTEGER NOT NULL REFERENCES dream_runs, memory INTEGER UNIQUE NOT NULL REFERENCES memories,
+        PRIMARY KEY(run,memory))''',
+    'ALTER TABLE experiences ADD COLUMN screening TEXT',
+    'ALTER TABLE synthesis_jobs ADD COLUMN proposal INTEGER REFERENCES memories(id)',
+    'ALTER TABLE synthesis_jobs ADD COLUMN screening TEXT',
+    'ALTER TABLE synthesis_jobs ADD COLUMN closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1))',
+    # Schema 16 synthesized each new focus before processing the next receipt.
+    # Attach only unique supported holds, never manufacture an assessment.
+    """UPDATE synthesis_jobs SET proposal=(
+        SELECT min(u.id) FROM memories u JOIN supports s ON s.derived=u.id
+        WHERE s.source=memory AND u.kind='understanding' AND u.state='review'
+        AND s.source=(SELECT max(source) FROM supports WHERE derived=u.id)
+        HAVING count(*)=1) WHERE state='review' AND reason IS NULL""",
+    '''CREATE TRIGGER close_obsolete_review AFTER UPDATE OF state ON memories
+       WHEN NEW.kind='understanding' AND NEW.state='retired'
+       BEGIN UPDATE synthesis_jobs SET closed=1 WHERE state='review' AND proposal=NEW.id; END''',
+    'CREATE INDEX memory_events ON memories(state,kind,id)',
+)
+
+# Schema 18: the old evidence graph is an offline archive. SQLite rewrites
+# the foreign keys during renames. Remove automatic invalidation triggers
+# first so the archive cannot keep running the retired vector pipeline.
+ARCHIVED = ('library', 'readings', 'changes', 'understandings', 'reconsiderations',
+            'rejected_inputs', 'interpretation_vectors', 'card_sources')
+RETIRE_MANUAL = (
+    *(f'DROP TRIGGER {name}' for name in (
+        'experience_date', 'local_card', 'local_source', 'local_change',
+        'drop_reviewed_vector', 'drop_changed_vectors', 'drop_source_vectors')),
+    *(f'ALTER TABLE {name} RENAME TO archive_{name}' for name in ARCHIVED),
+    'CREATE TABLE archive_settings AS SELECT card_models FROM runtime WHERE card_models IS NOT NULL',
+    'ALTER TABLE runtime DROP COLUMN card_models',
+    # SQLite cannot drop the UNIQUE reader column in place. Avoid rebuilding
+    # identities underneath live evidence FKs. Revoke and seal both columns.
+    'UPDATE identities SET reader=NULL, expires=NULL WHERE reader IS NOT NULL OR expires IS NOT NULL',
+    *(f'''CREATE TRIGGER revoked_reader_{action} BEFORE {action} ON identities
+          WHEN NEW.reader IS NOT NULL OR NEW.expires IS NOT NULL
+          BEGIN SELECT RAISE(ABORT,'Retired reader'); END''' for action in ('INSERT', 'UPDATE')),
+    # Also prevent cascading changes to archived evidence from a sandbox job.
+    *(f'''CREATE TRIGGER frozen_{name}_{action} BEFORE {action} ON archive_{name}
+          BEGIN SELECT RAISE(ABORT,'Read-only archive'); END'''
+      for name in (*ARCHIVED, 'settings') for action in ('INSERT', 'UPDATE', 'DELETE')),
+)
+
+# New stores need neither the old editor schema nor its archive. Share the
+# registry definitions and all notebook DDL with the upgrade path.
+DIRECTORY_SCHEMA = (
+    *SPACE_SCHEMA[:2],
+    '''CREATE TABLE identities (
+        subject TEXT PRIMARY KEY, label TEXT NOT NULL, aliases TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1)''',
+)

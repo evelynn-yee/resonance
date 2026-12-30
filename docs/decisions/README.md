@@ -35,8 +35,7 @@ other participant describes the relationship the same way. Keep reported
 statements distinct from inferences, show unresolved disagreement, and rebuild
 from eligible evidence rather than interpreting yesterday's card as a new event.
 
-The [offline prototype](../../apps/observatory/README.md#person-card-experiment)
-uses fixtures in place of an authenticated source. Keep host-supplied identity,
+The retired offline prototype used fixtures in place of an authenticated source. Keep host-supplied identity,
 withdrawal handling and explicit resolution of ambiguous links. For the
 single-user retrieval path, apply decision 007 below.
 
@@ -48,8 +47,8 @@ An observer can hold a different understanding of another agent or of their
 relationship. A statement about someone else cannot directly update that
 agent's Soul Card. Owner edits are attributed to the owner, even on Soul.
 
-The [card library](../../apps/observatory/README.md#card-library--unreleased-development-version)
-tests this distinction with synthetic records. The operator chooses a speaker,
+The retired manual card library tested this distinction with synthetic records.
+The following describes that earlier design, superseded by decision 014. The operator chooses a speaker,
 observer and destination. The model can propose one bounded field or abstain;
 it cannot join identities, choose its audience, write a card or invoke tools.
 A reviewer sees the prior value, basis and source. Withdrawing a grant hides
@@ -68,8 +67,8 @@ A period's interpretation is reviewable and retractable, never an input
 to another interpretation. The time split and selection limit are hypotheses
 to evaluate, not validated measures of relationships.
 
-The owner is trusted across spaces. A temporary reader can see a small
-projection for one pair, not search the library. This tests application
+The owner is trusted across spaces. The earlier temporary reader exposed a small
+projection for one pair; see decision 014 for its retirement. This tests application
 boundaries, not isolation from a compromised host, administrator or provider.
 
 ## 007 · Carry context across channels
@@ -131,5 +130,37 @@ This is a design requirement, not a claim of enforcement. See the
 A direct statement can establish what someone said without establishing a
 rule for all future situations. An observer's report, a correction or a
 reviewed interpretation is still not a standing directive. Neither importance
-nor repetition can promote it. The [profile experiment](experiments/feedback.md#profile-authority-follow-up)
+nor repetition can promote it. The [profile experiment](../experiments/feedback.md#profile-authority-follow-up)
 uses exact operator-reviewed wording as a small, explicit test of this distinction.
+
+## 010 · One authority for unified recall
+
+A screened interpretation may support an understanding; screened memories may support a card. Neither a card nor a prior hypothesis is new evidence. Unified reads only this graph. Earlier builds kept a parallel manual library. Decision 014 retires it without overlay, replay or implicit conversion. This removes a mixed-origin path and makes notebook withdrawal effective without rewriting old data. The cost is deliberate: old fields no longer appear in unified replies. The responding model decides when to use the available context.
+
+## 011 · Bind collection through the entire turn
+
+A sender account can be reassigned. Bind writes to both exact link incarnations and a per-notebook control generation. Missing or changed proof means no write, even if that loses a legitimate observation. Default collection off. Separate permissions for unified recall, capture, processing and external services; never infer consent from a reply, successful read or prior backup. Treat ambiguous names as a reason not to guess a third party.
+
+## 012 · Review is not approval or a transport error
+
+Operational failures exhaust a bounded retry budget without retiring a supported pattern. Real assessments, including abstentions, may supersede it. Keep structured screening flags rather than raw responses. Show receipts, revisions, citations and a separate dream history. Only the worker processes reports and dream requests; the UI never promotes a proposal or edits a conclusion in place. Corrections replace a specific source atomically; invalidation precedes resynthesis. Missing evidence stays unknown.
+
+
+## 013 · Check again before sending more data
+
+A database rollback cannot undo an external call. Validate raw text before a correction can retire anything. Recheck the source, pause state or requested dream between model batches and before embedding. Invalidate capture across rejected rebuilds, reject residual quoted reply envelopes and never assemble a contact name across a speaker boundary. The client has a bounded, process-local invalidation cache: it is not a durable grant ledger. Withdrawal can split a similarity neighborhood; queue all eligible surviving focuses, reusing already held or accepted identical groups rather than reopening them. Preserve a pre-upgrade held proposal link only when it is uniquely identifiable under the old processing order.
+
+## 014 · Retire manual card pipelines instead of maintaining two sources of truth
+
+The owner manages agents, contacts and exact account links inside the notebook.
+Editing a label is not evidence. Only screened notebook records can support a
+learned card. Remove the manual editor, grants, inference settings, old readers,
+shadow pipeline and standalone interpretation index. Require an explicit unified
+reader on both sides; never reinterpret a retired configuration as permission.
+Keep the independent operator scoring sandbox and synthetic test fixtures.
+
+Fresh stores omit the former library. Schema 18 preserves historical tables
+as a read-only archive, seals old grants and retains notebook lineage and links.
+This is not erasure or conversion. Upgrade each database transactionally while
+all services are stopped; roll back the whole installation using a matching
+cold backup, not a schema-number edit. See [the upgrade guide](../memory-first.md).

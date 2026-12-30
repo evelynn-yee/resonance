@@ -1,6 +1,7 @@
 """Offline checks: no Docker daemon or Gitea credentials."""
 from io import BytesIO
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -42,6 +43,82 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn(images[0][2], z.read(f"{app}/compose.registry.yaml").decode())
                 for _, dockerfile, _ in images:
                     self.assertIn(f"{app}/{dockerfile}", z.namelist())
+
+    def test_observatory_consumer_files(self):
+        # Inspect the same Git index as the release, independently of bundle.files.
+        # Check known route/fixture inputs even if accidentally deleted from Git.
+        required = {
+            "observatory/index.html", "observatory/notebook.html", "examples.jsonl",
+            "observatory/fields.py", "observatory/memory_inference.py",
+        }
+        tracked = subprocess.check_output([
+            "git", "ls-files", "-z", "--", ":(glob)observatory/*.html",
+            ":(glob)observatory/static/*", ":(glob)tests/*.json",
+        ], cwd=r.ROOT / "apps/observatory", text=True)
+        required.update(tracked.rstrip("\0").split("\0"))
+        with self.observatory_zip() as archive:
+            exclusions = archive.read('observatory/.dockerignore').decode().splitlines()
+            for rule in ('!observatory/', '!observatory/*.html', '!observatory/*.py',
+                         '!observatory/static/', '!observatory/static/*.css', '!observatory/static/*.js'):
+                self.assertIn(rule, exclusions)
+            for retired in ('cards.html', 'card_api.py', 'library.py', 'interpretation_index.py',
+                            'shadow.py', 'current_cards.py', 'static/cards.css', 'static/cards.js'):
+                self.assertNotIn('observatory/observatory/' + retired, archive.namelist())
+            missing = {"observatory/" + name for name in required} - set(archive.namelist())
+            self.assertFalse(missing, sorted(missing))
+            for name in required:
+                if name.endswith(".json"):
+                    with self.subTest(fixture=name):
+                        json.loads(archive.read("observatory/" + name))
+
+    def observatory_zip(self):
+        tag = r.current_tag("observatory")
+        version = tag.split("/v")[1]
+        image = r.plan(tag, HOST, "lab")[0][2]
+        assets = r.bundle("observatory", version, image)
+        return ZipFile(BytesIO(assets[f"observatory-{version}.zip"]))
+
+    def test_extracted_observatory_notebook(self):
+        python = os.environ.get("OBSERVATORY_PYTHON")
+        if not python:
+            python = r.ROOT / "apps/observatory/.venv/bin/python"
+            if not python.is_file():
+                self.skipTest("Observatory venv not available for extracted app smoke test")
+        with tempfile.TemporaryDirectory() as tmp, self.observatory_zip() as archive:
+            archive.extractall(tmp)
+            # Use only the app's dependencies and the unpacked sources, never
+            # the checkout, operational settings, external endpoints or ports.
+            subprocess.run([python, "-I", "-B", "-"], text=True, input="""
+import os
+from pathlib import Path
+import re
+import sys
+from fastapi.testclient import TestClient
+
+sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "tests")]
+from observatory.main import app
+from observatory import memory_worker, linked, memory_models, fields
+
+paths = ["/", "/notebook"]
+auth = ("owner", os.environ["OBSERVATORY_PASSWORD"])
+with TestClient(app, follow_redirects=False) as client:
+    for path in ("/cards", "/spaces", "/static/cards.js", "/api/v1/cards"):
+        assert client.get(path, auth=auth).status_code == 404, path
+    headers = {"X-Observatory": "1"}
+    sid = client.post("/api/v1/spaces", json={"agent":"test"}, auth=auth, headers=headers).json()["id"]
+    assert client.get(f"/api/v1/spaces/{sid}/notebook", auth=auth, headers=headers).json()["observer"] == "test"
+    for path in paths:
+        assert client.get(path).status_code == 401, path
+        page = client.get(path, auth=auth)
+        assert page.status_code == 200, (path, page.status_code)
+        assert page.headers["content-type"].startswith("text/html") and page.content, path
+        for asset in re.findall(r'(?:src|href)="(/static/[^"]+)"', page.text):
+            assert client.get(asset, auth=auth).status_code == 200, (path, asset)
+""", cwd=Path(tmp) / "observatory", check=True, timeout=30, env={
+                "OBSERVATORY_PASSWORD": "synthetic-release-test",
+                "OBSERVATORY_CONFIG": str(Path(tmp) / "config"),
+                "OBSERVATORY_DATA": str(Path(tmp) / "data"),
+            })
 
     def test_bad_tags(self):
         for tag in ("forge/v1.2.3-rc1", "../foo", "observatory/v999.0.0", "latest"):

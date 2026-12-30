@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Memory notebook · Observatory</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+<link rel="stylesheet" href="/static/notebook.css">
+<script defer src="/static/notebook.js"></script>
+</head>
+<body>
+<header><div class="wrap bar"><a class="brand" href="/">✦ Observatory</a><a href="/">Dashboard ↗</a></div></header>
+<main class="wrap">
+<div class="heading"><div><p class="eyebrow">Owner · Unified memory</p><h1>Memory notebook</h1></div>
+<div class="nb-row"><label>Observer <select id="space" disabled></select></label>
+<button id="newSpace" disabled>+ New space</button><button class="secondary" id="refresh" disabled>Refresh</button></div></div>
+<p id="notice" role="status">Opening notebook…</p>
+<section id="book" hidden>
+<div id="stats" class="stats"></div>
+<section class="desk"><div id="status" class="nb-row"></div>
+<small id="clock"></small>
+<details id="directory"><summary>Contacts &amp; linked accounts</summary>
+<p>Space ID: <code id="spaceId"></code>. Names and aliases help you find people here. Only exact account links identify a speaker to a connector.</p>
+<div class="nb-row spread"><label>Find by name, ID or alias<input id="search" type="search" autocomplete="off"></label><button id="addContact">+ Add contact</button></div>
+<div id="people"></div>
+</details>
+<details id="controls"><summary>Collection, recall &amp; dreaming</summary>
+<p>These permissions apply to this space only. They do not start services. Capture needs a separate writer, plugin and validated read. Allow it only if every eligible message is cleared for all configured processors.</p>
+<div id="switches" class="nb-row"></div>
+<p>Pause stops intake and worker processing, clears capture permission and cancels a queued dream. Recall stays separate. Requests already sent to a provider cannot be recalled. Stop external services separately.</p>
+</details></section>
+<div class="nb-row spread"><nav id="views" class="nb-row" aria-label="Records"></nav><button id="new">+ New report</button></div>
+<div id="filters" class="nb-row"><label>Subject <select id="subject"></select></label><label>Perspective <select id="perspective">
+<option value="">All</option><option value="person">Person</option><option value="self">Soul</option><option value="relationship">Relationship</option></select></label>
+<label id="currentLabel"><input type="checkbox" id="current" checked> Current only</label></div>
+<div id="trail" class="nb-row"></div>
+<div id="records"></div>
+<div id="pages" class="nb-row"></div>
+</section>
+<footer>Private owner view · Records, contacts and permissions belong to the selected observer.</footer>
+</main>
+<dialog id="spaceDialog" aria-labelledby="spaceTitle">
+<form id="spaceForm" autocomplete="off">
+<h2 id="spaceTitle">New agent space</h2>
+<label>Stable agent ID<input id="agent" required maxlength="80" pattern="[a-zA-Z0-9._:\-]+" autocapitalize="none" spellcheck="false" placeholder="rook" aria-describedby="agentHelp"></label>
+<small id="agentHelp">Use a permanent, case-sensitive ID: letters A–Z, digits, dots, underscores, colons or hyphens. Each observer gets a separate notebook. Capture starts off.</small>
+<p role="alert"></p>
+<div class="nb-row"><button type="button" class="secondary cancel">Cancel</button><button>Create space</button></div>
+</form></dialog>
+<dialog id="identityDialog" aria-labelledby="identityTitle">
+<form id="identityForm" autocomplete="off">
+<h2 id="identityTitle">Add contact</h2>
+<label>Stable local ID<input id="localId" required maxlength="80" pattern="[a-zA-Z0-9._:\-]+" autocapitalize="none" spellcheck="false" aria-describedby="identityHelp"></label>
+<small id="identityHelp">Permanent and case-sensitive. Use letters A–Z, digits, dots, underscores, colons or hyphens. Editing a name does not move records or change account links.</small>
+<label>Display name<input id="display" required maxlength="64"></label>
+<label>Aliases · one per line<textarea id="aliases" rows="3" maxlength="779" aria-describedby="aliasHelp"></textarea></label>
+<small id="aliasHelp">Up to 12 distinct aliases, each up to 64 characters.</small>
+<p role="alert"></p>
+<div class="nb-row"><button type="button" class="secondary cancel">Cancel</button><button>Save identity</button></div>
+</form></dialog>
+<dialog id="linksDialog" aria-labelledby="linksTitle">
+<form id="linksForm" autocomplete="off">
+<div class="nb-row spread"><h2 id="linksTitle">Linked accounts</h2><button type="button" class="secondary cancel">Close</button></div>
+<small id="linksHelp"></small>
+<div id="linksList"></div>
+<div role="status" id="linksStatus"></div>
+<p role="alert"></p>
+<div class="grid">
+<label>Harness<input id="linkHarness" required maxlength="48" pattern="[a-z][a-z0-9._\-]{0,47}" autocapitalize="none" spellcheck="false" placeholder="paper"></label>
+<label>Instance<input id="linkInstance" required maxlength="80" pattern="[a-zA-Z0-9._:\-]+" autocapitalize="none" spellcheck="false" placeholder="studio"></label>
+</div>
+<label>Account type<select id="linkKind"><option value="human">Human</option><option value="agent">Agent</option></select></label>
+<label>External account ID<input id="linkAccount" required maxlength="200" autocapitalize="none" spellcheck="false" aria-describedby="accountHelp"></label>
+<small id="accountHelp">Use the exact stable ID, never a password, token, display name or session ID. Linking can enable recall and, where allowed, collection of human messages.</small>
+<button id="linkSave">Link account</button>
+</form></dialog>
+<dialog id="editor" aria-labelledby="heading">
+<form id="report" autocomplete="off">
+<h2 id="heading">New report</h2>
+<label>Perspective<select id="direction"><option value="person">Person · partner’s report</option><option value="self">Soul · observer’s own report</option><option value="relationship">Relationship · observer toward partner</option></select></label>
+<label>Subject<select id="target" required></select></label>
+<label>Origin<select id="scope"><option value="synthetic">Synthetic</option><option value="personal">Personal</option></select></label>
+<label>Original wording<textarea required maxlength="800" rows="5" id="words"></textarea></label>
+<small id="warning"></small>
+<label><input type="checkbox" required id="consent"> I confirm the speaker and authorize storage and processing by the configured models. This is original evidence, not a generated reply or recalled text.</label>
+<p role="alert" id="issue"></p>
+<div class="nb-row"><button type="button" class="secondary" id="cancel">Cancel</button><button id="submit">Queue report</button></div>
+</form></dialog>
+</body></html>
