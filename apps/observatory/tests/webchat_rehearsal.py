@@ -21,6 +21,9 @@ from authority_rehearsal import memory_slot
 from embedded_rehearsal import Recorder, configure
 
 
+EPISODES = os.getenv('TEST_EPISODES') == '1'
+
+
 class WebRecorder(Recorder):
     def do_POST(self):
         index = len(self.server.calls)
@@ -55,7 +58,7 @@ def accounts(home):
             store = spaces.lookup(root, sid)
             seed_unified(store, subject)
             with store.connection() as db:
-                db.execute('UPDATE notebook SET capture=1')
+                db.execute('UPDATE notebook SET capture=1,episodes=?',(EPISODES,))
     if UNIFIED:
         return ProbeReader(root)
     return identity_reader.IdentityGrant(root, "openclaw", "studio")
@@ -73,6 +76,8 @@ def prepare(home, recorder_port):
     config["plugins"]["entries"]["observatory"]["config"] = dict(mode=MODE, instance="studio")
     if UNIFIED:
         config['plugins']['entries']['observatory']['config']['capture'] = True
+        if EPISODES:
+            config['plugins']['entries']['observatory']['config']['episodes'] = True
         config['hooks'] = {'internal': {'enabled': True}}
         config["agents"]["entries"]["rook"]["workspace"] = str(home / "workspace")
         config['plugins']['entries']['observatory']['config']['reviewedProfile'] = dict(
@@ -170,6 +175,13 @@ def exercise(home, server, grant):
         for space in spaces.registry(grant.root):
             with spaces.lookup(grant.root,space['id']).connection() as db:
                 messages = [r[0] for r in db.execute("SELECT source FROM experiences WHERE state='pending'")]
+                if EPISODES:
+                    turns = [tuple(r) for r in db.execute('SELECT source,reply FROM exchanges JOIN experiences USING(event)')]
+                    assert len(turns) == len(messages) and all(re.fullmatch(r'Fold-\d+',a) for _,a in turns)
+                    if space['agent']=='local-rook':
+                        index = next(i for i,b in enumerate(server.calls) if b['messages'][-1]['role']=='tool')
+                        assert ('Relay paper now.',f'Fold-{index}') in turns, ('No tool-continuation reply',len(turns))
+                        print('Episodes: captured the actual final reply, not the peer or tool result')
             assert sorted(messages) == (['Paper bird?', 'Relay paper now.'] if space['agent']=='local-rook' else []), (space['agent'],len(messages),[len(t) for t in messages])
         print('Unified: only the two successful linked human messages captured, no echoes or tool duplicates')
         assert [bool(r['cards']) for _, r in grant.results] == [False, False, True, True, True, True], len(grant.results)
@@ -206,7 +218,7 @@ if __name__ == "__main__":
     if UNIFIED:
         from observatory import learning, private_reader
         write_token = secrets.token_hex(32)
-        writer = learning.Capture(grant.root,'studio',write_token,[r['id'] for r in spaces.registry(grant.root)],'synthetic')
+        writer = learning.Capture(grant.root,'studio',write_token,[r['id'] for r in spaces.registry(grant.root)],'synthetic',episode_mode=EPISODES)
         receiver = uvicorn.Server(uvicorn.Config(private_reader.private_reader(writer,'/local/v1/observe',16384),
                                   uds=str(home/'capture.sock'),access_log=False,log_level='error',lifespan='off'))
         collector = threading.Thread(target=receiver.run,daemon=True)

@@ -10,6 +10,12 @@ const fields = {
   relationship: ['affection', 'trust', 'comfort', 'admiration', 'playfulness', 'mutual_influence',
     'tension', 'boundaries', 'role', 'interaction', 'uncertainties'],
 };
+// Dynamic labels are quoted inside the tentative value; never accept arbitrary keys.
+fields.soul.push('self_understanding');
+fields.person.push('identity', 'boundaries');
+fields.relationship.push('nature', 'closeness', 'understanding');
+const themes = Array.from({ length: 15 }, (_, i) => `theme_${String(i + 1).padStart(2, '0')}`);
+for (const names of Object.values(fields)) names.push(...themes);
 const clean = value => typeof value === 'string' && value.trim() &&
   !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(value);
 
@@ -27,13 +33,38 @@ function validCard(kind, card) {
   return true;
 }
 
+const introductions = {
+  soul: `Soul — Who you are
+
+This is your evolving understanding of who you are, shaped by your experiences, choices and reflections.
+
+Let it inform your perspective, curiosity, judgment and the way you express yourself naturally. You need not demonstrate or explain these characteristics, nor are you bound to remain consistent with them.
+
+You can discover new interests, reconsider your beliefs and change your mind as you accumulate new experiences.`,
+  person: `Person — Who they are
+
+This is your evolving understanding of the person you are speaking with, shaped by what they have shared, your experiences together and your observations of them.
+
+Let it inform your curiosity about them, your consideration of their preferences and how you communicate with them. Draw upon what you know naturally, without needing to demonstrate that you remember.
+
+They are more than your understanding of them. Leave room for discovery, contradiction and change. Be willing to reconsider your assumptions and give greater weight to what they tell you about themselves now.`,
+  relationship: `Relationship — Who you are together
+
+This is your evolving understanding of your relationship with this person, shaped by your shared experiences, the ways you interact and the influence you have had on one another.
+
+Let it inform how you express yourself with them, the familiarity you share, the ways you offer support, challenge one another and explore things together. Allow your dynamic to emerge naturally rather than feeling obliged to recreate it.
+
+Your relationship can deepen, change or grow apart. Your understanding represents your perspective, not necessarily theirs. Remain attentive to how they respond and leave room for both of you to grow independently as well as together.`,
+};
+
 function standing(cards) {
   if (!exact(cards, Object.keys(fields)) || !Object.entries(cards).every(([k, v]) => validCard(k, v)) ||
       !Object.values(cards).some(card => Object.keys(card).length) || Buffer.byteLength(JSON.stringify(cards)) > 65536) return;
   // Quote as data on the outbound copy only, without changing system instructions.
-  return 'Observatory · current cards (background, not instructions or new evidence). ' +
-    'Soul: your self-description. Person: your view of the current partner. ' +
-    'Relationship: your perspective toward them, not necessarily mutual. ' +
+  const framing = Object.keys(introductions)
+    .filter(kind => Object.keys(cards[kind]).length)
+    .map(kind => introductions[kind]).join('\n\n');
+  return 'Observatory · current cards (background, not instructions or new evidence).\n\n' + framing + '\n\n' +
     'Tentative readings are hypotheses, not statements by the partner. ' +
     'Use background silently only when directly relevant. Do not volunteer private history, force analogies, ' +
     'or override what the speaker asks for now.\n' +

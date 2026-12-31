@@ -42,7 +42,7 @@ class Gateway(unittest.TestCase):
             profile = llama.Profile(url=local,model='local')
             models = memory_models.Models(role,profile,external=transport)
             transport.side_effect = ['{"interpretation":"Paper"}', '{"citations":[],"value":null}', TimeoutError]
-            check.side_effect = ['{"fit":"supported","safe":true}', '{"salience":20,"redundant":false}', '{"evidence":"sufficient"}']
+            check.side_effect = ['{"fit":"supported","safe":true}', '{"salience":20,"redundant":false}']
             self.assertEqual(models.interpret('paper','self'),'Paper')
             self.assertEqual(models.assess('paper','Paper'),'keep')
             item = dict(id=1,value='Paper',created='2026-01-01')
@@ -51,7 +51,7 @@ class Gateway(unittest.TestCase):
             with self.assertRaises(TimeoutError):
                 models.interpret('other','self')
             self.assertEqual(transport.call_count,3)
-            self.assertEqual(check.call_count,3)
+            self.assertEqual(check.call_count,2)
 
 
 class Worker(Setup):

@@ -1,4 +1,4 @@
-"""Schema 20. One receipt and one reading per experience, no synthetic witnesses."""
+"""Schema 21. One receipt per perspective, no synthetic witnesses."""
 PROCESSOR_SCHEMA = (
     """CREATE TABLE jobs (
         id TEXT PRIMARY KEY, scope TEXT NOT NULL, event_id TEXT NOT NULL,
@@ -68,8 +68,22 @@ MEMORY_SCHEMA = (
         perspective TEXT NOT NULL CHECK(perspective IN ('person','self','relationship')),
         scope TEXT NOT NULL CHECK(scope IN ('personal','synthetic')), observed TEXT NOT NULL,
         source TEXT, fingerprint TEXT NOT NULL, replaces TEXT UNIQUE REFERENCES experiences(event),
-        state TEXT NOT NULL CHECK(state IN ('pending','kept','review','withdrawn')),
+        state TEXT NOT NULL CHECK(state IN ('pending','kept','review','withdrawn','grouped','abstained')),
         attempts INTEGER NOT NULL DEFAULT 0, reason TEXT)''',
+    """CREATE TABLE exchanges (
+        event TEXT PRIMARY KEY REFERENCES experiences(event), thread TEXT NOT NULL,
+        reply TEXT, arrived REAL NOT NULL, episode TEXT REFERENCES exchanges(event))""",
+    'CREATE INDEX exchange_thread ON exchanges(thread,arrived)',
+    'CREATE INDEX episode_members ON exchanges(episode)',
+    """CREATE TABLE episode_views (event TEXT PRIMARY KEY REFERENCES experiences(event),
+        episode TEXT NOT NULL REFERENCES exchanges(event))""",
+    'CREATE INDEX views_by_episode ON episode_views(episode)',
+    """CREATE TRIGGER immutable_exchange BEFORE UPDATE ON exchanges
+        WHEN NEW.event!=OLD.event OR NEW.thread!=OLD.thread OR NEW.arrived!=OLD.arrived
+        OR (NEW.episode IS NOT OLD.episode AND OLD.episode IS NOT NULL)
+        OR (NEW.reply IS NOT OLD.reply AND NOT (NEW.reply IS NULL AND EXISTS
+            (SELECT 1 FROM experiences WHERE event=OLD.event AND state='withdrawn')))
+        BEGIN SELECT RAISE(ABORT,'Withdraw the original exchange'); END""",
     'CREATE INDEX work_order ON experiences(state,observed)',
     '''CREATE TABLE memories (
         id INTEGER PRIMARY KEY, subject TEXT NOT NULL REFERENCES identities(subject),
@@ -112,6 +126,7 @@ NOTEBOOK_SCHEMA = (
     '''CREATE TABLE notebook (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1),
         capture INTEGER NOT NULL DEFAULT 0 CHECK(capture IN (0,1)),
+        episodes INTEGER NOT NULL DEFAULT 0 CHECK(episodes IN (0,1) AND episodes<=capture),
         recall INTEGER NOT NULL DEFAULT 1 CHECK(recall IN (0,1)),
         generation INTEGER NOT NULL DEFAULT 0,
         dream_request TEXT)''',

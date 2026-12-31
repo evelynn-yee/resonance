@@ -57,6 +57,16 @@ test("off by default; only a preflight and request hook; no capture", () => {
   assert.deepEqual(register({ mode: "synthetic" }).map(h => h.hookName), ["before_prompt_build", "before_model_request"]);
 });
 
+test("episodes require an explicit unified capture configuration", () => {
+  const base = { mode: "unified", instance: "studio", episodes: true };
+  for (const config of [base, { ...base, capture: false }, { ...base, capture: true, episodes: "true" },
+    { ...base, mode: "synthetic-identity", capture: true }, { mode: "synthetic", episodes: true }]) {
+    assert.equal(plugin.configSchema.safeParse(config).success, false);
+    assert.deepEqual(register(config), []);
+  }
+  assert.equal(plugin.configSchema.safeParse({ ...base, capture: true }).success, true);
+});
+
 test("retired modes fail schema validation and register no hooks, even with reader credentials", t => {
   process.env.OBSERVATORY_LINK_SOCKET = socket;
   process.env.OBSERVATORY_LINK_TOKEN = "a".repeat(64);
@@ -191,11 +201,11 @@ test("unified registration: two private sockets, exact 64 KiB boundary, explicit
   const event = request("Where next?");
   event.messages[0].__openclaw = { senderId: "kit", senderIdentity: { type: "profile", id: "kit" },
     requesterOrigin: { sessionKey: ctx.sessionKey, chatType: "direct", messageProvider: "webchat", operatorProfileId: "kit" } };
-  async function run(config) {
+  async function run(config, tail = []) {
     const [check, attach, end] = register({ mode: "unified", instance: "studio", ...config });
     check.handler({}, ctx);
     const result = await attach.handler(event, ctx);
-    await end.handler({ success: true, messages: event.messages }, ctx);
+    await end.handler({ success: true, messages: [...event.messages, ...tail] }, ctx);
     return result;
   }
   assert.match((await run({})).payload.messages.at(-1).content, /Map paper/);
@@ -229,10 +239,19 @@ test("unified registration: two private sockets, exact 64 KiB boundary, explicit
   assert.ok(await run({ capture: true }));
   assert.ok(await run({ capture: true, readTimeoutMs: 2000 }));
   assert.deepEqual(deadlines.mock.calls.map(c => c.arguments[0]), [1500, 300, 2000, 300]);
+  const episodes = { capture: true, episodes: true };
+  assert.ok(await run(episodes)); // A missing reply cannot become a human-only observation.
+  assert.equal(calls.at(-1).write, false);
+  assert.ok(await run(episodes, [{ role: "assistant", content: "Fold the map.", stopReason: "stop" }]));
+  const last = calls.at(-1);
+  assert.equal(last.path, "/local/v1/observe");
+  assert.equal(last.auth, "Bearer " + env.OBSERVATORY_CAPTURE_TOKEN);
+  assert.match(last.data.thread, /^[a-f0-9]{64}$/);
+  assert.deepEqual(last.data, { ...calls[3].data, thread: last.data.thread, reply: "Fold the map." });
   lifetime = 3000; // A longer wait never grants a longer lifetime.
   assert.equal(await run({ capture: true, readTimeoutMs: 2000 }), undefined);
   stall = true;
   assert.equal(await run({ capture: true, readTimeoutMs: 50 }), undefined);
   assert.equal(deadlines.mock.calls.at(-1).arguments[0], 50);
-  assert.equal(calls.filter(c => c.write).length, 3);
+  assert.equal(calls.filter(c => c.write).length, 4);
 });

@@ -28,7 +28,7 @@ def gateway(role, prompt, payload, schema):
     return output['text']
 
 
-def models(profile, interpreter, reflector=None, *, use_gateway=False, fit_with_interpreter=False, policy=None):
+def models(profile, interpreter, reflector=None, *, use_gateway=False, fit_with_interpreter=False, policy=None, hybrid=None):
     def parse(spec):
         provider, _, name = spec.partition('/')
         return memory_inference.Interpreter(provider=provider, model=name)
@@ -41,9 +41,15 @@ def models(profile, interpreter, reflector=None, *, use_gateway=False, fit_with_
     elif use_gateway:
         raise ValueError('--gateway requires an explicitly selected openai role')
     options = dict(reflector=dream, external=external, fit_with_interpreter=fit_with_interpreter)
+    if hybrid is None:
+        hybrid = policy is None  # Explicit incremental policy still selects classic.
+    if type(hybrid) is not bool or (hybrid and policy is not None):
+        raise ValueError('Hybrid dreaming requires a full rebuild')
     if policy is not None:
         return incremental.Models(intake, profile, policy=policy, **options)
-    return memory_models.Models(intake, profile, **options)
+    engine = memory_models.Models(intake, profile, **options)
+    engine.hybrid = hybrid
+    return engine
 
 
 def main():
@@ -59,6 +65,11 @@ def main():
     p.add_argument('--gateway', action='store_true')
     p.add_argument('--dream-seconds',type=int)
     p.add_argument('--similarity',type=float,default=.56)
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--hybrid', dest='hybrid', action='store_true', default=None,
+                      help='full dream with journal, foundations and dynamic themes (default)')
+    mode.add_argument('--classic', dest='hybrid', action='store_false', default=None,
+                      help='use the previous field-based dream without a journal')
     p.add_argument('--incremental', action='store_true', help='reuse exact first-pass batches in this worker only')
     p.add_argument('--dream-revision', help='operator revision of the model and transport (not a secret)')
     p.add_argument('--full-every', type=int, help='rebuild after N cycles including the full one (2–30)')
@@ -66,6 +77,10 @@ def main():
     args = p.parse_args()
     policy = None
     controls = (args.dream_revision, args.full_every, args.reflection_limit)
+    if args.hybrid is not None and args.action not in ('run','dream'):
+        p.error('Dream modes require run or dream')
+    if args.hybrid and args.incremental:
+        p.error('--hybrid cannot be combined with --incremental')
     if args.incremental:
         if args.action != 'run' or not 1 <= (args.dream_seconds or 0) <= 31536000:
             p.error('Incremental dreaming requires run and --dream-seconds')
@@ -109,7 +124,7 @@ def main():
     profile = llama.Profile(**settings)
     try:
         brain = models(profile, args.interpreter, args.reflector, use_gateway=args.gateway,
-                       fit_with_interpreter=args.fit_with_interpreter, policy=policy)
+                       fit_with_interpreter=args.fit_with_interpreter, policy=policy, hybrid=args.hybrid)
     except ValueError as exc:
         p.error(str(exc))
     worker = learning.Worker(store,brain,model,similarity=args.similarity,dream_interval=args.dream_seconds)
@@ -119,7 +134,7 @@ def main():
             signal.signal(sig,lambda *_: stop.set())
         worker.run(stop)
     elif args.action == 'drain':
-        while worker.step():
+        while worker.step(flush=True):
             pass
     else:
         from .dreaming import consolidate

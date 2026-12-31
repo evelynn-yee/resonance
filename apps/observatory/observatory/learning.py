@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic import Field, ValidationError
 
-from . import identities, incremental, memory_store as ms, spaces
+from . import episodes, identities, incremental, memory_store as ms, spaces
 from .linked import WRAPPED, controls
 from .private_reader import private_reader
 from .storage import Store
@@ -18,8 +18,16 @@ class Observation(identities.Conversation):
     text: str = Field(min_length=1, max_length=800)
 
 
+class Exchange(Observation):
+    thread: str = Field(pattern='^[0-9a-f]{64}$')
+    reply: str = Field(min_length=1, max_length=2000)
+
+
 class Capture:
-    def __init__(self, root, instance, token, allowed, scope):
+    def __init__(self, root, instance, token, allowed, scope, *, episode_mode=False):
+        if type(episode_mode) is not bool:
+            raise ValueError("Choose episode capture explicitly")
+        self.episode_mode = episode_mode
         if (not token.isascii() or len(token) != 64 or not allowed or not instance
                 or scope not in ('synthetic','personal')):
             raise ValueError('Configure capture separately')
@@ -30,8 +38,10 @@ class Capture:
 
     def project(self, query):
         try:
-            item = Observation.model_validate(query)
+            item = (Exchange if self.episode_mode else Observation).model_validate(query)
         except ValidationError:
+            return None
+        if self.episode_mode and WRAPPED.search(item.reply):
             return None
         a, b = item.observer, item.sender
         if (a.harness != 'openclaw' or a.instance != self.instance or b.instance != self.instance
@@ -51,6 +61,8 @@ class Capture:
             if not capture or not secrets.compare_digest(item.binding, match.capture_binding(generation)):
                 return None
             try:
+                if self.episode_mode:
+                    return dict(accepted=episodes.capture(space,item,match.subject,self.scope,generation))
                 accepted = ms.enqueue(space, event=item.event, subject=match.subject, text=item.text,
                                       origin='user', authorized=True, scope=self.scope,
                                       capture_generation=generation)
@@ -66,8 +78,11 @@ def factory():
         raise ValueError('Use a distinct write credential')
     root = Store(Path(env['OBSERVATORY_CONFIG']), Path(env['OBSERVATORY_DATA']))
     spaces.require_current(root)
+    mode = env.get('OBSERVATORY_CAPTURE_MODE','human')
+    if mode not in ('human','episodes'):
+        raise ValueError('Unknown capture mode')
     grant = Capture(root, env['OBSERVATORY_INSTANCE'], key, env['OBSERVATORY_CAPTURE_SPACES'].split(','),
-                    env['OBSERVATORY_CAPTURE_SCOPE'])
+                    env['OBSERVATORY_CAPTURE_SCOPE'], episode_mode=mode=='episodes')
     return private_reader(grant, '/local/v1/observe', 16384)
 
 
@@ -115,7 +130,7 @@ class Worker:
             ms.add(db, subject, view, 'interpretation', reading, vector, event=row['event'],
                    state='current' if vector else 'review')
 
-    def step(self):
+    def step(self, *, flush=False):
         with self.store.connection() as db:
             db.execute('BEGIN')
             if ms.paused(db):
@@ -124,11 +139,22 @@ class Worker:
                 return False
             if isinstance(self.models, incremental.Models):
                 self.models.prune(db)
-            row = db.execute("SELECT * FROM experiences WHERE state='pending' ORDER BY rowid LIMIT 1").fetchone()
-            if not row:
+            waiting = set()
+            for row in db.execute("""SELECT e.*,x.thread FROM experiences e LEFT JOIN exchanges x USING(event)
+                                  WHERE e.state='pending' ORDER BY e.rowid"""):
+                if row['thread'] in waiting:
+                    continue
+                turns = episodes.window(db,row,flush)
+                if turns != []:
+                    break
+                waiting.add(row['thread'])
+            else:
                 return False
         try:
-            self._read(row)
+            if turns is None:
+                self._read(row)
+            else:
+                episodes.process(self,row,turns)
         except Interrupted:
             return True
         except Exception as exc:

@@ -208,11 +208,11 @@ class ModelsTest(unittest.TestCase):
                 self.assertIsNone(self.models.reflect(kind, field, items))
                 _, prompt, data, schema = self.generate.call_args.args
                 self.assertIn(phrase, prompt)
-                self.assertIn(mm.PATTERN if field == 'observed_patterns' else mm.REFLECT, prompt)
+                self.assertIn(mm.INSIGHT if field in mm.REFLECTIVE.get(kind, ()) else mm.REFLECT, prompt)
                 self.assertEqual(data, dict(kind=kind, field=field, items=reflection_input(items)))
                 self.assertEqual(schema['properties']['citations']['items']['enum'], [4, 8])
 
-    def test_each_field_has_its_own_screen_before_paragraph_and_citations(self):
+    def test_only_factual_fields_require_prior_evidence_screen(self):
         self.assertLessEqual(set(EVIDENCE), {field for fields in FIELDS.values() for field in fields})
         for kind, fields in FIELDS.items():
             for field in fields:
@@ -221,11 +221,14 @@ class ModelsTest(unittest.TestCase):
                                 gate_answer(schema) if 'evidence' in schema['properties'] else note(None))
                     models = mm.Models(self.role, self.profile, generate=send)
                     self.assertIsNone(models.reflect(kind, field, [item(1)]))
-                    gate, writer = send.call_args_list
-                    self.assertIn(mm.QUESTIONS[field], gate.args[1])
-                    self.assertIn(mm.ACTION_TEST if field == 'observed_patterns'
-                                  else EVIDENCE.get(field, mm.STRICT_TEST), gate.args[1])
-                    self.assertEqual(gate.args[2], writer.args[2])
+                    if field in mm.REFLECTIVE.get(kind, ()):
+                        writer, = send.call_args_list
+                        self.assertIn(mm.INSIGHT, writer.args[1])
+                    else:
+                        gate, writer = send.call_args_list
+                        self.assertIn(mm.QUESTIONS[field], gate.args[1])
+                        self.assertIn(EVIDENCE.get(field, mm.STRICT_TEST), gate.args[1])
+                        self.assertEqual(gate.args[2], writer.args[2])
                     self.assertIn(mm.QUESTIONS[field], writer.args[1])
                     self.assertEqual(list(writer.args[3]['properties']), ['value', 'citations'])
                     self.assertEqual(writer.args[3]['required'], ['value', 'citations'])
@@ -249,8 +252,8 @@ class ModelsTest(unittest.TestCase):
     def test_uncited_exception_cannot_rescue_a_failed_source_audit(self):
         readings = [item(1, 'I drew the first route.'), item(2, 'I drew the second route.'),
                     item(3, 'I walked the last one instead.')]
-        send = Mock(side_effect=['{"evidence":true}',
-                                 note('I drew routes but walked one instead.', 1, 2),
+        send = Mock(side_effect=[note('I drew routes but walked one instead.', 1, 2),
+                                 '{"events":"multiple"}',
                                  '{"verdict":"unsupported"}'])
         models = mm.Models(self.role, self.profile, generate=send)
         self.assertIsNone(models.reflect('soul', 'observed_patterns', readings))
@@ -258,32 +261,64 @@ class ModelsTest(unittest.TestCase):
         self.assertEqual(send.call_args.args[2]['items'], reflection_input(readings[:2]))
 
     def test_evidence_and_claim_checks_abstain_without_rewriting(self):
-        self.gates.side_effect = ['{"evidence":"insufficient"}', '{"evidence":"sufficient"}',
-                                  '{"verdict":"unsupported"}', '{"evidence":true}', '{}']
-        self.assertIsNone(self.models.reflect('soul','values',[item(3)]))
+        self.gates.side_effect = ['{"evidence":"insufficient"}', '{"verdict":"unsupported"}',
+                                  '{"evidence":true}', '{}']
+        self.assertIsNone(self.models.reflect('person','values',[item(3)]))
         self.generate.assert_not_called()
         self.generate.return_value = note('I aspire to compete.',3)
         self.assertIsNone(self.models.reflect('soul','aspirations',[item(3)]))
         self.generate.return_value = note('They entered 45 races.',3)
         self.assertIsNone(self.models.reflect('person','observations',[item(3)]))
+        self.generate.return_value = note('I compete.',3)
         with self.assertRaises(ValueError):
             self.models.reflect('soul','identity',[item(3)])
         self.generate.return_value = '{"fit":"supported","safe":true}'
         self.assertEqual(self.models.assess('I chose an equation.', 'I chose 3/4 of 20.'),'review')
 
-    def test_choice_is_not_sentiment_and_checker_cannot_quote_proposal(self):
-        readings = [item(1,'I chose numbers.'),item(2,'I chose a story.')]
-        for quote in [None, 'I dislike numbers.']:
-            self.generate.side_effect = [note('I dislike numbers.', 2), json.dumps({'quote':quote})]
-            self.assertIsNone(self.models.reflect('soul','dislikes',readings))
-            payload = self.generate.call_args.args[2]
-            self.assertNotIn('answer',payload)
-        readings.append(item(3,'I enjoyed that story.'))
-        self.generate.side_effect = [note('I enjoyed that story.',3),'{"quote":"enjoyed that story"}']
-        self.assertEqual(self.models.reflect('soul','likes',readings),('I enjoyed that story.',[3]))
+    def test_present_reflection_needs_citations_not_a_past_quotation(self):
+        for kind,field in [('soul','likes'),('soul','dislikes'),('relationship','admiration')]:
+            text = 'Looking back, I appreciate the attention to detail.'
+            send = Mock(side_effect=[note(text, 2), '{"verdict":"reflection"}'])
+            models = mm.Models(self.role,self.profile,generate=send)
+            readings = [item(2,'They pointed out a duplicate and I corrected it.')]
+            self.assertEqual(models.reflect(kind,field,readings), ('Reflection: '+text,[2]))
+            draft, audit = send.call_args_list
+            self.assertIn(mm.INSIGHT,draft.args[1])
+            self.assertIn(mm.VERIFY_INSIGHT,audit.args[1])
+            self.assertEqual(audit.args[2]['items'],reflection_input(readings))
+            self.assertNotIn('Reflection:',audit.args[2]['answer'])
+
+    def test_label_respects_card_limit_without_clipping(self):
+        size = 400 - len(mm.REFLECTION_LABEL)
+        for length in (size, size + 1):
+            self.generate.return_value = note('x' * length,1)
+            self.gates.side_effect = ['{"verdict":"reflection"}']
+            if length == size:
+                text, refs = self.models.reflect('soul','likes',[item(1)])
+                self.assertEqual(len(text),400)
+                self.assertEqual(refs,[1])
+            else:
+                with self.assertRaisesRegex(ValueError,'too long'):
+                    self.models.reflect('soul','likes',[item(1)])
+
+    def test_unsupported_past_and_direct_testimony(self):
+        self.gates.side_effect = ['{"verdict":"unsupported"}', '{"verdict":"supported"}']
+        self.generate.return_value = note('I enjoyed that story.',3)
+        self.assertIsNone(self.models.reflect('soul','likes',[item(3,'I chose a story.')]))
+        self.assertEqual(self.models.reflect('soul','likes',[item(3,'I enjoyed that story.')]),
+                         ('I enjoyed that story.',[3]))
+
+    def test_reflection_verdict_cannot_override_facts_or_permissions(self):
+        for kind,field in [('person','values'),('relationship','boundaries'),('soul','designed_role')]:
+            gate = '{"evidence":true}' if field in EVIDENCE else '{"evidence":"sufficient"}'
+            send = Mock(side_effect=[gate, note('I may edit it.',1), '{"verdict":"reflection"}'])
+            models = mm.Models(self.role,self.profile,generate=send)
+            with self.assertRaisesRegex(ValueError,'response shape'):
+                models.reflect(kind,field,[item(1,'No more edits.')])
+            self.assertIn(mm.VERIFY_FIELD,send.call_args.args[1])
 
     def test_uncited_source_can_veto_but_never_substantiate(self):
-        decisions = iter(['{"evidence":true}',note('I always use clay.',1),
+        decisions = iter([note('I always use clay.',1),'{"events":"single"}',
                           '{"verdict":"supported"}','{"verdict":"unsupported"}'])
         send = Mock(side_effect=lambda *args:next(decisions))
         models = mm.Models(self.role,self.profile,generate=send)
@@ -292,16 +327,24 @@ class ModelsTest(unittest.TestCase):
         self.assertEqual(send.call_args_list[2].args[2]['items'],reflection_input([first]))
         self.assertEqual(send.call_args_list[3].args[2]['items'],reflection_input([other]))
 
-    def test_recurring_action_requires_distinct_events_not_just_distinct_receipts(self):
+    def test_count_informs_review_without_vetoing_a_single_episode(self):
         readings = [item(1,'I wore a hat.'), item(2,'That same time I wore a hat.')]
-        for events in ('single','multiple'):
-            send = Mock(side_effect=['{"evidence":true}', note('I wore hats repeatedly.', 1, 2),
-                                    '{"verdict":"supported"}', json.dumps({'events':events})])
-            models = mm.Models(self.role, self.profile, generate=send)
-            result = models.reflect('soul', 'observed_patterns', readings)
-            self.assertEqual(result is None, events == 'single')
-            self.assertEqual(send.call_args.args[2], dict(items=reflection_input(readings)))
-            self.assertIn(mm.OCCASIONS, send.call_args.args[1])
+        for events, verdict, claim in [('single','unsupported','I wore hats repeatedly.'),
+                                       ('single','reflection','I wonder if I lean toward hats.'),
+                                       ('multiple','supported','I wore hats repeatedly.')]:
+            if events == 'multiple':
+                readings[1] = item(2,'I wore a hat on a separate trip.')
+            send = Mock(side_effect=[note(claim,1,2), json.dumps(dict(events=events)),
+                                     json.dumps(dict(verdict=verdict))])
+            models = mm.Models(self.role,self.profile,generate=send)
+            result = models.reflect('soul','observed_patterns',readings)
+            expected = ('Reflection: ' if verdict=='reflection' else '') + claim
+            self.assertEqual(result, None if verdict=='unsupported' else (expected,[1,2]))
+            draft, count, review = send.call_args_list
+            self.assertIn(mm.PATTERN,draft.args[1])
+            self.assertIn(mm.OCCASIONS,count.args[1])
+            self.assertEqual(count.args[2],dict(items=reflection_input(readings)))
+            self.assertEqual(review.args[2]['events'],events)
 
     def test_invalid_field_is_not_an_abstention(self):
         items = [item(1), item(2)]

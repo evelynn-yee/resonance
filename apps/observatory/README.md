@@ -1,6 +1,6 @@
 # Observatory · Unraid handoff
 
-**Unreleased source, schema 20.** Published **0.5.1** is the synthetic scoring
+**Unreleased source, schema 21.** Published **0.5.1** is the synthetic scoring
 pilot, not this notebook build. Version strings and the local Compose image tag
 have not been bumped. Record the exact build; do not use a registry override
 or a floating image for this upgrade. For the published pilot, follow the
@@ -22,7 +22,7 @@ its active scorer and the notebook worker sends text to its configured models.
 Check saved prompts and destinations first. The included prompt is a generic
 demo; no private scoring policy, credentials or model weights are included.
 
-## Schema 20 · fresh stores only
+## Schema 21 · fresh stores only
 
 This is a new baseline, not a migration. Preserve previous configuration and
 data directories as a stopped pair with their matching build. Use **new empty
@@ -40,6 +40,17 @@ protects an interpretation from compaction. Restore disables compaction and
 releases all archive links. Archived readings still inform future dreams.
 
 ## Memory notebook
+
+Full dreams now use [hybrid dreaming](../../docs/memory-first.md#hybrid-dreaming)
+by default. Check processing permissions for journal candidates before restarting.
+For the earlier taxonomy use `--classic` on `run` or `dream` in a classic space.
+Incremental workers still use the classic path. No automatic worker launch.
+
+[Episode capture](../../docs/memory-first.md#conversation-episodes) is experimental
+and off by default. It requires **Allow episodes** rather than **Allow capture**,
+plus explicit plugin and writer configuration. Use invented material only for
+now. The first [evaluation](../../docs/experiments/episodes.md) found missed
+boundaries and unreliable transfer across topics.
 
 Choose **+ New space** for a stable observer ID. In **Contacts & linked
 accounts**, add local contacts, then link the observer's agent account and
@@ -202,7 +213,7 @@ those copies. Confirm the paths and exact image before running:
     docker compose run --rm --no-deps observatory python -m observatory.verify
 
 The verifier does not migrate. Use the pre-upgrade verifier for old backups,
-not this branch's verifier. Schema 20 checks the registry and spaces, SQLite
+not this branch's verifier. Schema 21 checks the registry and spaces, SQLite
 integrity, foreign keys, memory indexes and referenced profiles. Stop on any
 error. Before starting a restored service, check destinations, permissions and
 links (a backup can restore revoked access). Check the instance name, diagnostic

@@ -1,6 +1,6 @@
 # Observatory · Unreleased changes since 0.5.1
 
-**Breaking development baseline, schema 20.** Use new empty paths, not an
+**Breaking development baseline, schema 21.** Use new empty paths, not an
 upgrade. Preserve old mounts with the old build. No release or tag change.
 
 One original interpretation per receipt. Contextual scores and field-by-field

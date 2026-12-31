@@ -1,13 +1,13 @@
 # OpenClaw and Observatory: local connector
 
-**Unreleased schema 20.** The published 0.5.1 scoring pilot does not include
+**Unreleased schema 21.** The published 0.5.1 scoring pilot does not include
 this connector. Leave it off on production profiles. Use one isolated, trusted
 installation; the owner can read all spaces. No automatic installation, model
 deployment or replacement of the host memory engine is involved.
 
 ## Unified notebook recall
 
-Use fresh configuration and data directories for schema 20; older stores
+Use fresh configuration and data directories for schema 21; older stores
 are not migrated. Follow the [worker guide](memory-first.md) before connecting
 a reader. Only `unified` is supported outside disposable rehearsals. Set
 `OBSERVATORY_RECALL=unified` explicitly on the reader. Configure the plugin
@@ -47,6 +47,17 @@ notebook. Cards travel separately so a reflection cannot appear again as an
 independent observation. The plugin rejects the entire read, including any
 capture binding, if a memory has a kind other than `interpretation`.
 
+Only populated standing cards receive introductions, in this order:
+
+- **Soul — Who you are:** evolving self-understanding, without requiring consistency with past reflections.
+- **Person — Who they are:** a revisable understanding of the speaker that gives their present account greater weight.
+- **Relationship — Who you are together:** the observer's perspective on a changing dynamic, not a claim of reciprocity.
+
+These introductions are fixed outbound text, not stored fields or changes to
+system instructions. Optional mentions never trigger them. The combined Soul
+wording follows the [framing comparison](experiments/soul-framing.md); it was
+not itself one of the measured variants.
+
 Before the first dream, a linked pair can receive interpretations without any
 standing cards. Ordinary search sees one representative interpretation per
 compacted group. A word match on that reading can surface up to two other
@@ -77,9 +88,12 @@ Capture starts off. Only enable it where **all** eligible human text may be
 stored and processed. Follow [writer setup](memory-first.md#optional-connector)
 for an independent socket and token, space allowlist, explicit scope, plugin
 opt-in and notebook permission. Never reuse the read token. A matching bound
-read and a validated successful external human turn are both required. Only
-the original current human text is eligible, not earlier exchanges, assistant
-replies, instructions, tools or retrieved background. Account authentication
+read and a validated successful external human turn are both required. In default human
+mode only the original current human text is eligible. [Conversation
+episodes](memory-first.md#conversation-episodes) additionally require permission
+for the final plain assistant reply and a scoped thread digest on both ends
+and in the notebook. Neither mode submits prior exchanges, instructions, tool
+results or retrieved background as separate sources. Account authentication
 is not proof of human presence. A successful end hook does not prove delivery.
 
 Pause disables intake and processing, not recall. Hiding recall also stops
@@ -581,3 +595,11 @@ context engine or exclude an entire chat to solve a per-request problem.
    duplicate receipt for an accepted event, no backfill and no assistant
    replies or injected context treated as original evidence. Test missing
    receipts separately from rejected or quarantined records.
+
+### Hybrid cards
+
+Use the matching connector for [hybrid dreaming](memory-first.md#hybrid-dreaming).
+Only the extra foundation keys and `theme_01`–`theme_15` are added to the
+allowlist. A generated label lives inside the same quoted tentative text as
+its representative. Never accept arbitrary model-generated field names or
+journal metadata. Older connectors can reject such a reply and its binding.

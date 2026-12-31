@@ -277,3 +277,103 @@ reflection and explicit cold checks, require a per-dream call ceiling, and
 block automatic retries on failure. Do not combine this with an untested
 change to how the writer reads evidence. See [worker policy](../memory-first.md#incremental-dreaming)
 and the [initial comparison](../experiments/incremental-dreaming.md).
+
+## 023 · Capture an exchange, interpret an episode (schema 21)
+
+Default to human-only capture. Require independent owner, plugin and writer
+consent to retain a final assistant reply. One session can contain many tasks;
+use a bounded window and allow related turns to reconnect around a detour,
+without multiplying witnesses through overlapping membership. Interpret
+Person, observable self behaviour and interaction independently. A method is
+not an emotion. The original restrictions on prose and fields were superseded by 024.
+Keep shared lineage even across abstentions: losing a single source retires
+all views of the episode. See [protocol](../../contracts/README.md#capture),
+[operator controls](../memory-first.md#conversation-episodes) and
+[synthetic evidence](../experiments/episodes.md).
+
+## 024 · Separate evidence checks from fixed categories
+
+A controlled action menu discarded meaningful context before the dream writer
+could evaluate it. Use free prose for each perspective and consider all its
+fields. Preserve the observer's expressed feelings without treating suggestions,
+reenactments or repetition as independent support. Run the standard field tests,
+cited and omitted evidence reviews and distinct-occasion check, not a second
+episode-only templating system. Keep consent, scope, withdrawal dependencies and
+owner-only projection unchanged. There is no runtime option to disable evidence
+review for the comparison. See [operator notes](../memory-first.md#conversation-episodes).
+
+## 025 · Allow a new interpretation without inventing past testimony
+
+Amend 024: first-person interpretation can develop at dream time. Keep factual
+intake and distinguish a direct account from a new, labeled reflection on the
+same sources. Remove sentiment-specific intake instructions, the quote test and
+the prior evidence screen for interpretive fields. Review the draft for field
+fit, proportionality, alternatives, attribution and counterevidence. Distinct
+occasions inform that judgment rather than vetoing every single-event draft.
+Keep factual review for Person, limits and past records; do not infer someone
+else's experience. A reflection cannot bootstrap its own evidence by returning
+as an extra reading. See [what a dream can add](../memory-first.md#what-a-dream-can-add).
+
+## 026 · Write before naming; never infer permission from a missing correction
+
+[The revised trial](../experiments/episode-reflection.md) filled Admiration in
+12 of 13 snapshots. To test how much came from asking, give each first-person
+perspective one open pass, not one prompt per possible trait. No taxonomy
+enters the writer or reduction. File each finished passage at most once, with
+an explicit unfiled option. Attach original citations and apply the source
+and exception reviews from 025. Keep factual prompts separate. The old
+single-field method remains for controlled tests, not as a fallback after
+abstention. Fewer nonempty fields alone cannot establish quality.
+
+That trial also lost an editing limit in one view. Distinguish task boundaries
+from attempts to manipulate retention. Withhold unresolved episode views in
+linked recall, not just their held text. Use extractive, vetoable selection for
+recognized changed limits, not generated exceptions. See [operator limits and
+recovery](../memory-first.md#corrections-and-held-episode-readings).
+
+## 027 · Preserve verified discoveries before naming themes
+
+[Open discovery](../experiments/open-discovery.md) lost grounded connections
+when a taxonomy could not accommodate them. Add an opt-in alternative to 026:
+
+1. Draft without a field list, quota, previous card or journal. Person is
+   third-person and factual; Soul and Relationship may interpret in first person.
+2. Check passages against their cited readings, then check uncited originals
+   for exceptions. Preserve grounded passages even when they are not traits.
+3. Carry the private journal in the same immutable owner revision and withdrawal
+   graph. Do not embed it, search it, project it or treat it as evidence. This
+   avoids an independent retention path. It copies history across revisions;
+   losing one dependency retires the whole revision. Reconsider independent
+   journal storage before high-volume use. Failed publication preserves the
+   previous revision, not a partial journal.
+4. Ask five stable questions per perspective in a separate call. Null is valid.
+   Verify populated answers separately. Descriptive closeness, not a social
+   score; no invented reciprocity. Use screened wording for recognized changes
+   in permission. Keep grant-like notes out of theme selection.
+5. The interpreter groups old and new eligible entries with dynamic titles.
+   The reflector chooses up to 15 distinct representatives without a minimum.
+   Prefer significant changes, independent recurrence and useful differences,
+   not repeated wording, seniority or slot occupancy. Validate the title plus
+   verbatim entry against original readings. Retain questions as questions.
+   No fabricated composite; category labels and positions can change. Batch
+   grouping and rolling selection trade global ranking for bounded requests.
+6. Use fixed transport slots with quoted text. No arbitrary model-generated
+   keys. Keep full rebuilds separate from the classic incremental budget until
+   hybrid preflight and invalidation have independent parity checks.
+
+See [operation and trade-offs](../memory-first.md#hybrid-dreaming).
+
+
+## 028 · Default to hybrid for full dreams
+
+Amend 027. Keep the journal by default: an observation should not need to
+fit a fixed taxonomy immediately to survive a dream. This is a development
+default, not permission to deploy or a claim of higher accuracy. Use the same
+mode for manual, owner-requested and scheduled full dreams. Existing explicit
+`--hybrid` commands still work. Offer `--classic` for the historical comparison.
+Keep an explicit incremental policy on classic rather than silently dropping
+its cost guard, and reject conflicting flags. Refuse to publish a classic
+replacement for an active journal. A switch from classic to hybrid reuses the
+original interpretations, not the previous card, and preserves old revisions.
+Review model exposure before changing worker versions: the interpreter sees
+eligible journal candidates. See [operator guidance](../memory-first.md#hybrid-dreaming).

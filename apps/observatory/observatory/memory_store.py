@@ -42,7 +42,21 @@ def paused(db):
     return bool(db.execute('SELECT paused FROM runtime WHERE id=1').fetchone()[0])
 
 
+def episode_root(db, event):
+    return db.execute("""SELECT coalesce((SELECT episode FROM exchanges WHERE event=?),
+                      (SELECT episode FROM episode_views WHERE event=?))""",(event,event)).fetchone()[0]
+
+
 def _withdraw(db, event):
+    root = episode_root(db,event)
+    events = [event] if not root else [r[0] for r in db.execute("""SELECT event FROM exchanges WHERE episode=?
+          UNION ALL SELECT event FROM episode_views WHERE episode=?""", (root,root))]
+    for key in events:
+        _retire_event(db,key)
+        db.execute('UPDATE exchanges SET reply=NULL WHERE event=?',(key,))
+
+
+def _retire_event(db, event):
     if not db.execute("UPDATE experiences SET state='withdrawn',source=NULL WHERE event=? AND state!='withdrawn'",
                       (event,)).rowcount:
         raise ValueError('Not a current event')
@@ -81,7 +95,7 @@ def enqueue(store, *, event, subject, text, perspective='person', scope, authori
     if (authorized is not True or veto is not False or scope not in ('personal','synthetic')
             or perspective not in ('person','self','relationship')
             or origin != ('user' if perspective == 'person' else 'self')
-            or not isinstance(event, str) or not re.fullmatch(r'[\w.:-]{1,128}', event)
+            or not isinstance(event, str) or event.startswith("episode:") or not re.fullmatch(r'[\w.:-]{1,128}', event)
             or not valid_source(text)
             or (replaces is not None and (not isinstance(replaces, str) or not replaces))):
         return False
@@ -89,7 +103,7 @@ def enqueue(store, *, event, subject, text, perspective='person', scope, authori
     with store.connection() as db:
         db.execute('BEGIN IMMEDIATE')
         if capture_generation is not None and (type(capture_generation) is not int or not db.execute(
-                'SELECT 1 FROM notebook WHERE singleton=1 AND recall=1 AND capture=1 AND generation=?',
+                'SELECT 1 FROM notebook WHERE singleton=1 AND recall=1 AND capture=1 AND episodes=0 AND generation=?',
                 (capture_generation,)).fetchone()):
             return False
         if (steward(db) == subject) != (perspective == 'self') or not db.execute(

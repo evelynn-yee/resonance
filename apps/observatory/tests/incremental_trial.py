@@ -16,6 +16,7 @@ def compare(n):
     profile = llama.Profile(url=os.environ['LLAMA_ORIGIN'], model='score')
     full_replies, warm_replies = Replies(), Replies()
     full = mm.Models(role, profile, reflector=role, generate=full_replies)
+    full.hybrid = False  # Compare like-for-like with the classic incremental engine.
     trial = Trial(role, profile, reflector=role, generate=warm_replies)
     items = {i:dict(id=i, value=f'I walked on outing {i}.', created='2026-01-01')
              for i in range(1, n+1)}

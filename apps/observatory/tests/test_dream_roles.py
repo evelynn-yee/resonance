@@ -22,8 +22,8 @@ class DreamRoutes(unittest.TestCase):
             '{"interpretation":"I walked in park 1."}',
             '{"citations":[1,2],"value":"Two walks."}',
             json.dumps(dict(citations=[len(self.items)], value='Another walk.')),
-            '{"evidence":true}', '{"value":"I walked in parks.","citations":[1,2]}',
-            '{"verdict":"supported"}', '{"verdict":"supported"}', '{"events":"multiple"}']
+            '{"value":"I walked in parks.","citations":[1,2]}', '{"events":"multiple"}',
+            '{"verdict":"supported"}', '{"verdict":"supported"}']
         self.local.side_effect = ['{"fit":"supported","safe":true}',
                                   '{"salience":25,"redundant":false}']
         reading = brain.interpret('Original report: walk in park 1.', 'self')
@@ -34,7 +34,7 @@ class DreamRoutes(unittest.TestCase):
         intake, *dream = self.gateway.call_args_list
         self.assertEqual(intake.args[0].model, 'medium')
         self.assertEqual(intake.args[2], {'memory': 'Original report: walk in park 1.'})
-        self.assertEqual(len(dream), 7)
+        self.assertEqual(len(dream), 6)
         for entry in dream:
             self.assertEqual(entry.args[0].model, 'large')
             self.assertNotIn('Original report: walk in park 1.', str(entry.args))
@@ -55,7 +55,7 @@ class DreamRoutes(unittest.TestCase):
 
     def test_local_dream_is_explicit_even_when_intake_is_external(self):
         brain = cli.models(self.profile, 'openai/medium', 'llama/large', use_gateway=True)
-        self.local.side_effect = ['{"evidence":false}']
+        self.local.side_effect = ['{"value":null,"citations":[]}']
         self.assertIsNone(brain.reflect('soul', 'likes', self.items[:1]))
         self.assertEqual(self.local.call_args.args[0].model, 'large')
         self.gateway.assert_not_called()
