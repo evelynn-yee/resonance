@@ -27,7 +27,8 @@ cannot prove registry access or Gitea token permissions.
 synthetic scoring pilot. The unchanged source version and Compose tag are not
 proof of compatibility. Do not republish 0.5.1 or use floating updates for
 the cutover. Review the [schema 21 procedure](memory-first.md#cutover-and-rollback):
-preserve old mounts, verify refusal of old schemas and start with fresh paths.
+preserve old mounts, verify startup refusal of old schemas and start with fresh
+paths or a [verified offline upgrade](notebook-maintenance.md).
 Rehearse rollback with both old mounts and the matching old build. Never
 convert old histories or carry over grants by hand during release tests.
 

@@ -1,5 +1,51 @@
 # Roadmap
 
+## Observatory notebook: pre-pilot track
+
+**Checkpoint:** schema 21 on the episodes branch. Implemented isolated observer
+spaces, linked accounts, hybrid lexical/semantic recall, optional attributed
+conversation episodes, original evidence review, reversible compaction, owner
+journal, default hybrid dreams, stable fields and dynamic themes, and conditional
+Soul, Person and Relationship introductions. WebChat and Discord were rehearsed
+with disposable accounts. The scoring pilot is not this notebook. No live rollout.
+
+### M14 · memory coexistence — passed on disposable fixtures
+
+- [x] Preserve the host's memory slot, workspace notes, Active Memory and
+  Lossless Claw. Bind WebChat's original independently of prepended context;
+  verify dispatch, destination, replay and clean episode capture. Reject
+  ambiguous changes rather than stripping a tag.
+- [x] Check linked, unlinked, conflicting and non-human routes, separate
+  sessions, retries, tool continuation, disabled recall, permissions, expiry,
+  corrected evidence and withdrawal. Check active recall skip/trigger paths,
+  real index search with deterministic vectors and Lossless compaction.
+- [x] Rehearse a disposable embedded Gateway with all three memory components,
+  verify the outgoing copy and actual SQLite receipts. [Protocol and limits](docs/m14-coexistence.md).
+  These are synthetic integrations, not tests on a production account.
+
+### M15 · operational readiness — local checks passed, host gate open
+
+- [x] [Correction and assignment safeguards](docs/correction-safety.md),
+  [journal paraphrase filtering and surviving-entry recovery](docs/journal-continuity.md).
+  These can abstain or miss a paraphrase; they do not grant authority.
+- [x] [Hybrid reuse and call ceilings](docs/experiments/hybrid-incremental.md),
+  bounded recovery from concurrent commits, failure and cancellation tests.
+- [x] [Offline migration, backup and cold rollback](docs/notebook-maintenance.md)
+  on synthetic paired mounts, including the actual schema 20 predecessor.
+- [x] [Private stack](docs/pilot-deployment.md), local process shutdown and
+  rollback, Compose rendering, connector, browser and cross-project regressions.
+- [ ] **Before M16**: run `scripts/pilot-build` and `scripts/pilot-containers`
+  on an approved disposable Docker host. Confirm local pool permissions,
+  pinned image, private networks and sockets, recreation and switch-back on
+  the intended host. Retain the matching build and rehearse cold restoration
+  there. No live test until this passes. Host access and a reviewed base image
+  are operator prerequisites, not things to infer from local test results.
+
+**Later, separate go/no-go:** M16 isolated read-only test with invented data,
+then separately approved shadow learning (requires a write-without-projection
+mode) and only then a supervised feedback loop. M17 is distinct developing agents.
+Do not turn off existing memory, enable collection, or start a pilot by default.
+
 ## Local experiments and reproducible examples
 
 - Observatory: local scoring sandbox and a separate [memory notebook](docs/memory-first.md).
@@ -11,15 +57,13 @@
 - Forge: controller/worker CPU rehearsal, bundle import and separate GGUF recovery.
 - The upstream change feed is simulated. There is no automatic pipeline.
 
-## Before a first Resonance release
+## Published scoring and training pilots vs the notebook
 
-1. Review the public scope, citations, license and contribution terms.
-2. Rehearse cold restores on copies and test all four image builds. Verify Unraid
-   storage, network isolation, worker pairing and the actual ROCm hardware.
-3. Connect a private Gitea test repository. Exercise rejected tags, registry
-   permissions, image pulls and rollback. Decide how to package desktop files.
-4. Test a purpose-scoped Observatory connector, including revocation, expiry
-   and correction propagation, using invented fixtures for public checks.
+The standalone pilots are Observatory 0.5.1, Distillery 0.7.1 and Forge 0.2.1.
+Their packaging, release automation and registry checks do not ship the new
+notebook. Revalidate licenses, bundles, image builds, registry permissions,
+restores and host isolation at release time. Real worker pairing and ROCm
+hardware trials remain separate from the Observatory pilot.
 
 ## Research milestones
 
@@ -35,19 +79,18 @@ for that purpose? Compare the result with a short self-description alone.
 Allow for several influences, independent reflection and unknown origins.
 No new card fields, routine context or extra retention for this experiment.
 
-## Card memory before live use
+## Remaining evaluation and maintenance
 
-- [Single-user recall](docs/decisions/README.md#007--carry-context-across-channels):
-  use the linked observer and speaker in one partner lookup across WebChat,
-  Discord DMs and guilds. Compare against no recall and the fixture selector.
-  Preserve explicit exclusions without treating a channel change as amnesia.
-- Evaluate reviewer-assisted matching for paraphrases, contextual exceptions
-  and contradictory claims. Define erasure for records, derivatives and backups.
-- Check turn identity, destination changes and stale links. Test corrections
-  on the next turn, including after a channel change. Never treat retrieved
-  descriptions as new evidence.
-- Evaluate the 14-day split, eight-report selection, missed contradictions,
-  and how accurately interpretations preserve mixed feelings over time.
-- Evaluate on held-out synthetic cases: route, proposed value, false writes,
-  missed human reviews, latency and cost. Validate both provider orders,
-  budget caps, timeout recovery and cold restores before a limited pilot.
+- Compare linked cross-channel recall with no recall and the fixture selector.
+  Test unseen paraphrases, previous consent, conflicting accounts, time-limited
+  exceptions and mixed feelings in longer histories. Measure false writes,
+  missed holds, latency, timeout recovery and cost across approved model routes.
+- Re-evaluate [the actual episode rules](docs/memory-first.md#conversation-episodes)
+  rather than treating earlier study-deck reporting windows as current defaults.
+  Repeat the frozen synthetic histories with independent review before making
+  claims about real model judgment, autonomous choices or personality changes.
+- Before any personal capture, review recipients, model routes, budget and
+  retention/erasure of raw records, derivatives and backups. Hiding recall
+  cannot erase past disclosures. A separate shadow mode remains future work.
+- Improve journal navigation, revision comparison, framing comparisons and
+  long-run performance measurements. Do not make new traits a quota.

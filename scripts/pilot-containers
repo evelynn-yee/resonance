@@ -1,0 +1,5 @@
+#!/bin/sh
+# Explicit operator task, never run by scripts/test or scripts/pilot-smoke.
+set -eu
+cd "$(dirname "$0")/../apps/observatory"
+exec "${OBSERVATORY_PYTHON:-.venv/bin/python}" -I -B deploy/container_rehearsal.py "$@"

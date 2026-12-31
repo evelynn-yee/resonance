@@ -17,7 +17,7 @@ const stamp = /^\[[A-Za-z]{3} \d{4}-\d\d-\d\d \d\d:\d\d [^\]\r\n]{1,40}\] /u;
 const envelope = /^Conversation info: ⟦openclaw:ctx⟧\r?\n```json\r?\n(\{[^\r\n]{0,4096}\})\r?\n```\r?\n\r?\n/u;
 const peerHeader = /^\[Inter-session message\] sourceSession=\S{1,160}(?: sourceChannel=\S{1,80})? sourceTool=sessions_send(?: sourceRelation=parent)? isUser=false\r?\nThis content was routed by OpenClaw from another session or internal tool\.[^\r\n]{1,320}\r?\n/u;
 const wrapped = /Observatory ·|⟦openclaw:|\[\[OPENCLAW_INTERNAL_CONTEXT_|<active_memory_plugin>|^\s*(?:OpenClaw runtime context:|(?:Replied message|Forwarded message|Forwarded message context|Thread starter|Chat history since last reply|Reply chain|Thread context|Thread history|Reply context)\s*(?:\([^\r\n)]*\))?\s*:|Conversation info(?: \(untrusted metadata\))?:|Sender \(untrusted metadata\):|\[Inter-session message\]|\[Spawning-parent assignment\]|\[Current message - only)/imu;
-function cleanText(raw, role = 'user', peer = false) {
+function transportText(raw, role = 'user', peer = false) {
   if (!raw?.isWellFormed()) return;
   let value = raw;
   if (role === 'user') {
@@ -30,7 +30,11 @@ function cleanText(raw, role = 'user', peer = false) {
       value = value.slice(header[0].length);
     }
   }
-  if (value.trim() && !wrapped.test(value) && !stamp.test(value)) return value;
+  return value;
+}
+function cleanText(raw, role = 'user', peer = false) {
+  const value = transportText(raw, role, peer);
+  if (value?.trim() && !wrapped.test(value) && !stamp.test(value)) return value;
 }
 
 // The pinned embedded host inserts one user-role runtime carrier just before
@@ -89,10 +93,57 @@ function turnFrame(event, continued) {
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 
+// Embedded WebChat supplies prompt before any plugin prepends context. The
+// generic harness can additionally supply the current transcript text and ID.
+// Never recover an original by searching for an Active Memory delimiter.
+function original(event, ctx) {
+  if (ctx.channel !== 'webchat' || ctx.inputProvenance?.kind === 'inter_session') return;
+  const body = cleanText(event?.prompt);
+  if (!body || (event.currentUserMessage !== undefined && event.currentUserMessage !== body)) return;
+  const id = event.currentUserMessageId;
+  if (id !== undefined && (typeof id !== 'string' || !id.trim() || !id.isWellFormed())) return;
+  return { length: body.length, digest: digest(body), id: id && digest(id),
+    provider: ctx.modelProviderId, model: ctx.modelId };
+}
+
+function boundary({ prompt, provider, model }) {
+  if (typeof prompt === 'string' && prompt.isWellFormed() && provider && model) {
+    return { digest: digest(prompt), provider, model };
+  }
+}
+
+// Only a complete, separately attested prepend is supported. A tool result,
+// suffix, guessed wrapper or unmatched replay cannot select the cue.
+function webchatInput(input, source, proof, receipt) {
+  const projected = transportText(input.value);
+  if (!proof || !projected || (proof.id && (typeof source.idempotencyKey !== 'string' ||
+      digest(source.idempotencyKey) !== proof.id))) return;
+  if (digest(projected) === proof.digest) return projected;
+  const id = source.idempotencyKey;
+  if (!receipt || receipt.digest !== digest(input.value) || receipt.provider !== input.provider ||
+      receipt.model !== input.model || (proof.provider != null && proof.provider !== input.provider) ||
+      (proof.model != null && proof.model !== input.model) ||
+      typeof id !== 'string' || !id.trim() || !id.isWellFormed() || id.length > 512 ||
+      !plainUser(source) || projected.length <= proof.length + 2 ||
+      projected.slice(-proof.length - 2, -proof.length) !== '\n\n') return;
+  const body = projected.slice(-proof.length);
+  if (digest(body) !== proof.digest || projected.indexOf(body) !== projected.length - proof.length) return;
+  input.enriched = { id: digest(id), projection: digest(projected) };
+  return body;
+}
+
+function matchesReplay(source, replay, lock) {
+  const body = text(source.content);
+  return plainUser(source) && typeof source.idempotencyKey === 'string' &&
+    digest(source.idempotencyKey) === lock.enriched.id && body?.isWellFormed() && digest(body) === lock.cleanDigest &&
+    exact(replay, ['version', 'text']) && replay.version === 1 && typeof replay.text === 'string' &&
+    replay.text.isWellFormed() && digest(replay.text) === lock.enriched.projection;
+}
+
 function turnLock({pair, messageId, input}) {
   const { provider, model, key, value } = input;
   return { pair, messageId, provider, model, key, digest: digest(value), mention: digest(input.mentionCue ?? ''),
-    observation: input.observation, cleanDigest: input.cleanDigest };
+    enriched: input.enriched, observation: input.observation, cleanDigest: input.cleanDigest };
 }
 
 function currentInput(event, ctx) {
@@ -137,11 +188,11 @@ function externalHuman(source, ctx, origin, pair) {
     (identity?.senderKind === 'human' || (channel !== 'discord' && identity?.senderKind == null));
 }
 
-function observation(source, ctx, origin, pair) {
+function observation(source, ctx, origin, pair, originalText) {
   if (!externalHuman(source, ctx, origin, pair)) return;
   const { channel, sessionKey, sessionId, runId } = ctx;
   const meta = source.__openclaw;
-  const value = cleanText(text(source.content));
+  const value = originalText ?? cleanText(text(source.content));
   if (!value || value.length > 1600 || [...value].length > 800) return;
   const transport = meta?.transport;
   // WebChat may carry only the sending clients; there is no native
@@ -287,16 +338,21 @@ export function unifiedHooks(instance, post, options = {}) {
     (options.episodes === undefined || typeof options.episodes === 'boolean');
   const sent = new Set(), sending = new Set(), unconfirmed = new Map();
   return boundHooks(instance, {
-    frame: turnFrame, lock: turnLock,
-    current(event, ctx, origin, pair, previous) {
+    frame: turnFrame, lock: turnLock, original, boundary, matchesReplay,
+    current(event, ctx, origin, pair, { previous, proof, receipt }) {
       const peer = pair.sender.kind === 'agent';
       const input = currentInput(event, ctx);
       if (input) {
-        input.cue = cleanText(input.value, 'user', peer)?.trim();
+        const source = event.messages.at(-1);
+        const body = ctx.channel === 'webchat' && !peer ? webchatInput(input, source, proof, receipt) :
+          cleanText(input.value, 'user', peer);
+        if (input.enriched && (!externalHuman(source, ctx, origin, pair) ||
+            !plainUser(event.payload[input.key][input.index]))) return;
+        input.cue = body?.trim();
         if (!input.cue) return;
-        input.mentionCue = priorExchange(event, input, ctx, origin, pair, options.discord);
+        if (!input.enriched) input.mentionCue = priorExchange(event, input, ctx, origin, pair, options.discord);
         if (capture) {
-          const record = observation(event.messages.at(-1), ctx, origin, pair);
+          const record = observation(source, ctx, origin, pair, body);
           if (record) {
             input.observation = record.event;
             input.cleanDigest = digest(record.text);

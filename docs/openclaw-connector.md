@@ -7,8 +7,8 @@ deployment or replacement of the host memory engine is involved.
 
 ## Unified notebook recall
 
-Use fresh configuration and data directories for schema 21; older stores
-are not migrated. Follow the [worker guide](memory-first.md) before connecting
+Use fresh directories or a [verified offline schema 20 copy](notebook-maintenance.md).
+No migration runs at startup. Follow the [worker guide](memory-first.md) before connecting
 a reader. Only `unified` is supported outside disposable rehearsals. Set
 `OBSERVATORY_RECALL=unified` explicitly on the reader. Configure the plugin
 with `{"mode":"unified","instance":"studio"}` for a `studio` installation.
@@ -28,6 +28,17 @@ Do not switch if you cannot authorize sending message text to the reader.
 3. Start read-only with invented data. Confirm a known pair, an unlinked sender,
    a correction, a withdrawal and hidden recall on the outgoing request copy.
    A reply alone cannot prove what the host or provider received or stored.
+
+### Other memory plugins
+
+The [M14 coexistence rehearsal](m14-coexistence.md) covers Active Memory,
+Lossless Claw and workspace search together on the pinned SDK. Active Memory
+can prepend even a skip notice. For WebChat the connector binds the original
+prompt before that phase. An enriched request also needs a matching host
+`llm_input`, an unambiguous original, an external human profile and a stable
+message key. It preserves the host context on the outgoing copy, sends only
+the original cue and skips the prior-exchange cue. Missing proof means no
+lookup, not removal of a guessed tag. This is not a live dispatch guarantee.
 
 ### What a read discloses
 

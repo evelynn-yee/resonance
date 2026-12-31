@@ -145,6 +145,9 @@ review on interpretations, never intake; hybrid grouping uses the interpreter.
 Without `--reflector` the interpreter still writes dream notes and the local model checks them. Salience and redundancy
 stay local. No automatic transport fallback. See [role configuration](../docs/memory-first.md#choosing-model-roles).
 
+CLI `dream` and `run` default to at most 512 new reflection generations per
+dream. The optional `--reflection-limit` (1–100000) overrides this. Only a
+`SourceRace` permits bounded automatic retry in `run` with remaining calls.
 Optional `run --incremental` is process-local. It requires a schedule,
 `--dream-revision`, `--full-every` and `--reflection-limit`. The existing
 owner dream request forces fresh reflection, including after an incremental
@@ -326,10 +329,10 @@ Forge; no public evaluation-result feed or automatic deployment exists.
 ### Hybrid notebook extension (unreleased)
 
 `dream` and non-incremental `run` default to hybrid (`--hybrid` remains valid).
-`--classic` selects the earlier field taxonomy. `--incremental` implies classic.
-Explicit hybrid conflicts with either flag. Classic cannot replace an active
+`--classic` selects the earlier field taxonomy. Bare `--incremental` selects classic;
+`--hybrid --incremental` opts into journal-aware reuse. Classic cannot replace an active
 journal. Changing the default does not change capture, schedules or providers.
-The interpreter also sees eligible journal entries for grouping; the reflector
+The interpreter also sees eligible journal entries for strict paraphrase checks and grouping; the reflector
 selects representatives. No new endpoint. Owner card bodies additionally have
 `journal:[{value,citations,verdict}]` (supported or reflection) and `themes`
 (mapping slot to one-based entry number in that revision). Both are owner-only,
@@ -340,3 +343,22 @@ Titles are part of the value, not keys. Unknowns, citations, journal and theme
 indices never cross the linked boundary. Use a matching connector. A hybrid
 perspective's populated JSON map is bounded at 20,000 bytes in addition to the
 individual text limits; oversize output fails rather than clipping a rule.
+
+### Cold notebook maintenance (offline)
+
+[Maintenance](../docs/notebook-maintenance.md) accepts stopped, matched schema
+20 or 21 trees, not live WALs. `backup` produces the `observatory-cold-v1`
+manifest plus both mounts. `validate` checks a disposable copy. `restore`
+keeps the schema; `upgrade` supports only 20 → 21. Both require an unused
+output path and reset capture plus control generations across spaces. No
+normal startup migration or new network endpoint. Journal recovery and
+paraphrase selection do not change the serialized card or citation format.
+
+### Embedded WebChat with enriched context
+
+The [coexistence protocol](../docs/m14-coexistence.md) does not change the
+socket payloads. A nonempty host prepend requires original prompt binding,
+matching boundary receipt, a verified human profile and plain source, and an
+unambiguous exact suffix. Capture additionally requires the matching host
+projection replay. No memory provider, label or visible delimiter can replace
+account checks. Exclude prior-turn mention context for enriched dispatches.

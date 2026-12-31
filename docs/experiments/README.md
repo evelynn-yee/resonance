@@ -1,5 +1,7 @@
 # Research journal
 
+- [Hybrid worker](hybrid-incremental.md) — scripted cold, warm and forced full cycles; contention and recovery.
+
 - [Describing Soul](soul-framing.md) — six framings, open answers versus explicit job choices and the mixed-history switch.
 
 - [Identity presentation](identity-presentation.md) — four ways to present the same cards, 324 responses and blinded first-move scoring.

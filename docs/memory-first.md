@@ -7,8 +7,9 @@ not reconstruct missing details from it, or count it as another witness.
 
 ## Cutover and rollback
 
-Start with empty, separate configuration and data paths. There is **no upgrade
-path** or legacy reader. Do not point this build at an existing installation,
+Start with empty, separate configuration and data paths. The only alternative
+is an [offline upgrade of a verified schema 20 snapshot](notebook-maintenance.md)
+into new paths. There is **no in-place upgrade**, auto-migration or legacy reader. Do not point this build at an existing installation,
 change its `user_version` or reuse its credentials. Stop old processes, preserve
 both old mounts and their matching build together, and keep old backups private.
 Old and newer schema numbers and populated unversioned databases are refused.
@@ -19,7 +20,8 @@ before opting in. The separate scoring dashboard is not a notebook feed.
 
 ## Deployment boundary
 
-Use a private, owner-controlled host. Compose starts the web service only.
+Use a private, owner-controlled host. The default Compose file starts the web service only.
+For a separately isolated, opt-in stack see the [private pilot runbook](pilot-deployment.md).
 In `/notebook`, choose **+ New space**, then **Contacts & linked accounts**.
 Create contacts and link the agent and speaker accounts exactly. Record the
 space ID as `SPACE`. A label or alias cannot select a speaker. An account
@@ -39,7 +41,7 @@ on TCP. Use different credentials for owner, intake, reader and writer.
 an existing worker, check authorization for the journal grouping and ranking
 steps, the matching connector and the cost of full rebuilds. To keep the
 previous field-based behavior on a classic notebook, add `--classic` to
-`dream` or `run`. An explicit `--incremental` policy still selects classic.
+`dream` or `run`. Bare `--incremental` still selects classic; use `--hybrid --incremental` for journal-aware reuse.
 No provider, reporting permission or schedule is enabled by this default.
 
 Authorize every destination before submitting reports. For `run`, `drain`,
@@ -71,7 +73,7 @@ permission for each role **before** starting the worker.
   profile, or on the intake model if `--fit-with-interpreter` is set. That
   switch adds a raw-source call and is not an independent-model review. It
   does not reopen held receipts or override safety and number checks. In hybrid
-  dreams the interpreter also receives eligible journal prose for grouping.
+  dreams the interpreter also receives eligible journal prose for paraphrase checks and grouping.
 - `--reflector` receives scoped interpretations and source IDs, not raw
   report rows, prior card fields or recording timestamps. Hybrid selection
   also sees journal candidates and the new foundation. An interpretation
@@ -107,7 +109,16 @@ until a budget and scheduling policy have been tested. See the offline
 
 ### Incremental dreaming
 
-Classic only, off by default. One worker, one notebook. For a scheduled
+All CLI `dream` and `run` commands cap reflection generations at 512 by default.
+Set `--reflection-limit N` even without caching to choose a different ceiling.
+This is per logical dream in the running worker, **not** per day or in dollars.
+No paid route or schedule is enabled by this policy. At 5,000 synthetic
+readings one first build took 644 calls and would have stopped at the default;
+see the [cold/warm rehearsal](experiments/hybrid-incremental.md).
+
+Reuse is off by default. One worker, one notebook. Use explicit `--hybrid`
+with the four cache flags for the journal, or omit `--hybrid` to preserve
+the original classic incremental behavior. For a scheduled
 `run` only, add all four flags below to the usual explicit model arguments.
 Choose the cadence and budget deliberately. The revision is a non-secret
 operator label for the actual model build, generation settings and transport;
@@ -116,7 +127,7 @@ restart and change it on a backend revision, even behind a stable model name.
 ```sh
 python -m observatory.memory_worker "$SPACE" run --profile "$PROFILE" \
   --interpreter "llama/$LOCAL_MODEL" --dream-seconds 86400 \
-  --incremental --dream-revision "$ROUTE_REVISION" \
+  --hybrid --incremental --dream-revision "$ROUTE_REVISION" \
   --full-every "$CYCLES" --reflection-limit "$CALLS"
 ```
 
@@ -127,7 +138,7 @@ python -m observatory.memory_worker "$SPACE" run --profile "$PROFILE" \
   relevance scoring has its own refresh cadence, independent of reflection.
 - At most 4,096 first-pass batches from one committed generation are retained
   in process memory. Excess entries are recomputed. Reuse requires the same
-  space, subject, perspective, open pass or factual field, route revision, model, generation settings,
+  space, subject, perspective, open pass, foundation or factual field, route revision, model, generation settings,
   question, schema and ordered source IDs and values. A change to an uncited
   member still invalidates that group. Removing an early item can shift every
   later group. There is no guarantee of savings for small or reordered decks.
@@ -141,15 +152,17 @@ python -m observatory.memory_worker "$SPACE" run --profile "$PROFILE" \
   embedding and retrieval. Preflight rejects a first pass known to exceed the
   cap before scoring. Later calls depend on the answers; the cap can still
   interrupt a dream after some calls have been spent. Budget for a full cycle.
-- Failure, including cancellation or a source race, discards reuse and blocks
-  automatic dreams in that worker. No partial revision or clock advancement.
-  Check the failed run and remedy its cause. Request a full dream in the
-  notebook to resume, or restart the worker with corrected settings. A restart
-  is cold and can immediately trigger a full dream if due. Remove all four flags
-  and use `--classic` to retain the comparison mode without caching. Dropping
-  them without `--classic` selects hybrid. Intake continues unless separately paused.
-  At INFO level, successful incremental dreams log only full/reuse and call
-  counters, never text. No database migration or new connector permission.
+- A `SourceRace` during `run` discards the entire plan. After intake drains,
+  the same request can retry from scratch up to twice, at least 10 and 20
+  seconds later. The original reflection cap includes all three attempts.
+  Manual one-shot commands never retry. A successful attempt alone advances
+  the clock. Superseding the request replaces, rather than resumes, the work.
+- On a terminal failure the running worker blocks automatic dreams. Inspect
+  the failed run, correct the problem and request a fresh owner dream. Intake
+  continues unless paused. Restarting loses both cache and retry state, and
+  can immediately start a full due cycle with a new budget; do not configure
+  restart loops. INFO logging reports counts, not passages. No new permission
+  to capture, change a model route or schedule repeated work is implied.
 
 ### Worker lifecycle
 
@@ -246,7 +259,7 @@ Accepted episode and manual readings share the same review rules, scoped by
 observer, subject and perspective. The default [hybrid dream](#hybrid-dreaming)
 checks open passages before naming themes. It reviews original evidence but
 has no separate occasion-counting pass. The following describes the **classic**
-36-field comparison path, also used by incremental workers. Unknown is valid.
+36-field comparison path, also used by bare `--incremental`. Unknown is valid.
 
 - One open pass per evidenced Soul or Relationship deck, **before** showing
   any category choices. Neither drafts nor intermediate notes receive field
@@ -276,6 +289,9 @@ Only interpretations enter the next dream, never earlier card prose. The model
 can still misclassify a draft, overread an assignment, or miss a correction.
 Inspect sources. A reported or generated reaction is not proof of a felt state.
 ### Corrections and held episode readings
+
+See [correction and attribution safeguards](correction-safety.md) for timing,
+requested vs chosen details, sibling-view vetoes and false positives.
 
 A task restriction is not an instruction to manipulate memory. The intake
 reviewer still checks the entire exchange for unsafe content. In linked recall,
@@ -390,8 +406,7 @@ Run `scripts/test observatory` and `TEST_UNIFIED=1 OPENCLAW_ROOT=/path/to/opencl
 ## Hybrid dreaming
 
 The default for `dream` and non-incremental `run` in this development build.
-`--hybrid` remains an explicit spelling and cannot be combined with `--classic`
-or `--incremental`. On a compatible schema-21 classic notebook the first
+`--hybrid` and `--classic` are mutually exclusive. Both can use `--incremental`. On a compatible schema-21 classic notebook the first
 successful full hybrid rebuild retires the prior card as owner history. The
 journal starts from current interpretations, not old field text. No automatic
 conversion at startup. Use separate synthetic spaces for comparisons.
@@ -408,7 +423,7 @@ Each foundation field may stay unknown. Open discovery precedes these directed
 questions. The **Private reflection journal** under Cards contains cited,
 verified passages, including those not displayed on a card. Privacy here means
 owner-only inspection: configured processing models still receive relevant
-material. The interpreter gets eligible journal entries for grouping. The
+material. The interpreter gets eligible journal entries for paraphrase checks and grouping. The
 reflector gets the candidates and new foundation values for selection. With
 an explicit reflector it also reviews source fit for dream outputs. Authorize
 both routes accordingly. No journal entries are independent evidence. Historic
@@ -420,5 +435,8 @@ The card has at most 15 ranked theme slots. Selection may abstain. A title is
 not a permanent trait identifier. Owners can follow the entry's original
 citations. All considered readings remain dependencies, even if not cited.
 Retiring a revision withdraws its active journal too; older owner revisions
-are not erased. Review the [implementation decisions](decisions/README.md)
+are not erased. The next hybrid dream can recover entries from the latest
+retired revision only after checking surviving citations and fresh omissions.
+[Journal continuity](journal-continuity.md) describes the conditions and the
+non-destructive deduplication step. Review the [implementation decisions](decisions/README.md)
 before adopting. No content on a card grants authority to perform an action.

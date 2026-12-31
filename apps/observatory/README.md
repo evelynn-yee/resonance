@@ -13,7 +13,7 @@ It does not train models or send data to Distillery. Choose a workflow:
   scoring profile and review Inbox jobs. This sandbox does not feed the notebook.
 - **Memory notebook** (`/notebook`): manage observer spaces, contacts and
   linked accounts, queue original reports and inspect the resulting memories.
-  Processing needs a separate worker. Compose starts neither that worker nor
+  Processing needs a separate worker. Default Compose starts neither that worker nor
   an OpenClaw reader or writer. Collection is off by default.
 
 Use invented examples for trials. Keep authorized personal data outside the
@@ -22,9 +22,11 @@ its active scorer and the notebook worker sends text to its configured models.
 Check saved prompts and destinations first. The included prompt is a generic
 demo; no private scoring policy, credentials or model weights are included.
 
-## Schema 21 · fresh stores only
+## Schema 21 · new mounts
 
-This is a new baseline, not a migration. Preserve previous configuration and
+Startup never migrates a database. For a stopped schema 20 installation only,
+see the [offline upgrade and cold restore guide](../../docs/notebook-maintenance.md).
+For an isolated four-service rehearsal see the [pilot guide](../../docs/pilot-deployment.md). Preserve previous configuration and
 data directories as a stopped pair with their matching build. Use **new empty
 paths** for both mounts. Never erase old data or edit a schema number to make
 it load. Recreate and check links explicitly. FTS5 is required.
@@ -44,7 +46,7 @@ releases all archive links. Archived readings still inform future dreams.
 Full dreams now use [hybrid dreaming](../../docs/memory-first.md#hybrid-dreaming)
 by default. Check processing permissions for journal candidates before restarting.
 For the earlier taxonomy use `--classic` on `run` or `dream` in a classic space.
-Incremental workers still use the classic path. No automatic worker launch.
+Bare `--incremental` stays classic; use `--hybrid --incremental` for journal-aware reuse. No automatic worker launch.
 
 [Episode capture](../../docs/memory-first.md#conversation-episodes) is experimental
 and off by default. It requires **Allow episodes** rather than **Allow capture**,

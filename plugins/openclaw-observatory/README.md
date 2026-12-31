@@ -54,7 +54,11 @@ separate 300 ms capture deadline. No retries or cached fallback on timeout.
 The adapter strips a recognized WebChat or Discord timestamp and conversation header, or the
 routing prefix of a verified peer message. It skips ambiguous or residual
 host wrappers before taking the last 2,000 UTF-16 units for lookup. Header
-contents never establish identity or permission.
+contents never establish identity or permission. WebChat also requires the
+original pre-enrichment prompt. For a host prepend, require the full matching
+`llm_input` notification and a stable, plain external human source. Preserve
+the prepend on the outgoing copy; never send it or a prior-exchange cue with
+that read. See [M14 evidence and limitations](../../docs/m14-coexistence.md).
 
 The adapter may also send `mentionCue`: one immediately preceding human and
 assistant exchange, separated by a newline, at most 2,000 UTF-16 units total.
@@ -134,8 +138,10 @@ affect the reply.
 Require an `external_user` source, a verified WebChat profile or an explicitly
 human Discord sender. Discord is separately opt-in as above. Missing or unknown
 Discord provenance, agents, bots, changed or unsuccessful turns are skipped.
-WebChat may save a version-1 replay envelope at turn end: require exact equality
-with the saved plain text and the digest of the human text verified at dispatch.
+WebChat may save a version-1 replay envelope at turn end. For a plain turn
+require exact equality with the saved plain text. For an enriched turn require
+the same host message key and the exact pre-Observatory projection verified
+at dispatch. In both cases the saved human body must match the original digest.
 Other projections are rejected. Account identity does **not** prove a human was at the keyboard;
 `agent_end` success does not prove delivery. Do not enable capture for shared
 or automated accounts. The adapter cannot detect all human-pasted echoes.
@@ -240,6 +246,9 @@ or model is required. Positive audience and request metadata are simulated.
 The unified scenario checks standing, memory and mention markers on the outgoing
 request and a tool follow-up, then checks the transcript, Lossless replay,
 summary and restart for leaks. A deliberately visible echo is a separate control.
+Add `TEST_COEXISTENCE=1` to that second command for the [combined offline
+rehearsal](../../docs/m14-coexistence.md), including the installed Active
+Memory and memory-core indexer with deterministic local test vectors.
 
 The third command also needs the bundled Codex 0.178.0 executable, a
 loopback socket and `timeout`. It runs a separate test-only hook, a disposable

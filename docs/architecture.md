@@ -56,7 +56,7 @@ authorized [exchange](memory-first.md#conversation-episodes) including the final
 plain assistant reply, only after a validated turn. Reading does not grant write access. Neither socket nor the
 worker starts with Compose. Synthetic modes are offline test controls only.
 
-[Schema 21](memory-first.md#cutover-and-rollback) starts with fresh mounts.
+[Schema 21](memory-first.md#cutover-and-rollback) starts with fresh mounts or an [offline copy of schema 20](notebook-maintenance.md).
 Ingest once, retain the original reading, score in context, reflect on every
 field and compact last. Both scores and card text may change. The evidence
 does not. Archive links target real observations, not generated summaries.
@@ -88,4 +88,5 @@ and the foundation questions read current interpretations only. Organization
 and ranking reconsider journal candidates, then separately verify each chosen
 title and original passage against the interpretations. Only populated fields
 feed vectors and standing recall; the journal shares atomic publication and
-withdrawal with its card. See [decision 027](decisions/README.md).
+withdrawal with its card. Selected entries with surviving sources may be
+reviewed again, never restored as evidence. See [decisions 027–030](decisions/README.md).

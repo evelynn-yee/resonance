@@ -28,7 +28,7 @@ def gateway(role, prompt, payload, schema):
     return output['text']
 
 
-def models(profile, interpreter, reflector=None, *, use_gateway=False, fit_with_interpreter=False, policy=None, hybrid=None):
+def models(profile, interpreter, reflector=None, *, use_gateway=False, fit_with_interpreter=False, policy=None, hybrid=None, reflection_limit=None):
     def parse(spec):
         provider, _, name = spec.partition('/')
         return memory_inference.Interpreter(provider=provider, model=name)
@@ -43,10 +43,13 @@ def models(profile, interpreter, reflector=None, *, use_gateway=False, fit_with_
     options = dict(reflector=dream, external=external, fit_with_interpreter=fit_with_interpreter)
     if hybrid is None:
         hybrid = policy is None  # Explicit incremental policy still selects classic.
-    if type(hybrid) is not bool or (hybrid and policy is not None):
-        raise ValueError('Hybrid dreaming requires a full rebuild')
+    if type(hybrid) is not bool or (reflection_limit is not None and policy is not None):
+        raise ValueError('Choose one reflection budget')
+    if reflection_limit is not None:
+        return incremental.Models(intake, profile, policy=incremental.Policy('full', 2, reflection_limit),
+                                  hybrid=hybrid, reuse=False, **options)
     if policy is not None:
-        return incremental.Models(intake, profile, policy=policy, **options)
+        return incremental.Models(intake, profile, policy=policy, hybrid=hybrid, **options)
     engine = memory_models.Models(intake, profile, **options)
     engine.hybrid = hybrid
     return engine
@@ -67,20 +70,19 @@ def main():
     p.add_argument('--similarity',type=float,default=.56)
     mode = p.add_mutually_exclusive_group()
     mode.add_argument('--hybrid', dest='hybrid', action='store_true', default=None,
-                      help='full dream with journal, foundations and dynamic themes (default)')
+                      help='journal, foundations and themes (default unless --incremental alone)')
     mode.add_argument('--classic', dest='hybrid', action='store_false', default=None,
                       help='use the previous field-based dream without a journal')
     p.add_argument('--incremental', action='store_true', help='reuse exact first-pass batches in this worker only')
     p.add_argument('--dream-revision', help='operator revision of the model and transport (not a secret)')
     p.add_argument('--full-every', type=int, help='rebuild after N cycles including the full one (2–30)')
-    p.add_argument('--reflection-limit', type=int, help='max reflection generations per dream, not dollars')
+    p.add_argument('--reflection-limit', type=int, help='max reflection generations per dream incl. contention retries, not dollars (default 512; explicit for incremental)')
     args = p.parse_args()
     policy = None
     controls = (args.dream_revision, args.full_every, args.reflection_limit)
     if args.hybrid is not None and args.action not in ('run','dream'):
         p.error('Dream modes require run or dream')
-    if args.hybrid and args.incremental:
-        p.error('--hybrid cannot be combined with --incremental')
+    reflection_limit = None
     if args.incremental:
         if args.action != 'run' or not 1 <= (args.dream_seconds or 0) <= 31536000:
             p.error('Incremental dreaming requires run and --dream-seconds')
@@ -88,8 +90,14 @@ def main():
             policy = incremental.Policy(*controls)
         except ValueError as exc:
             p.error(str(exc))
-    elif any(value is not None for value in controls):
+    elif args.dream_revision is not None or args.full_every is not None:
         p.error('Dream cache settings require --incremental')
+    elif args.action in ('run', 'dream'):
+        reflection_limit = 512 if args.reflection_limit is None else args.reflection_limit
+        if not 1 <= reflection_limit <= 100_000:
+            p.error('Expected reflection limit 1–100000')
+    elif args.reflection_limit is not None:
+        p.error('Reflection budgets require run or dream')
     root = Store(Path(os.environ['OBSERVATORY_CONFIG']), Path(os.environ['OBSERVATORY_DATA']))
     spaces.require_current(root)
     store = spaces.lookup(root, args.space)
@@ -124,7 +132,8 @@ def main():
     profile = llama.Profile(**settings)
     try:
         brain = models(profile, args.interpreter, args.reflector, use_gateway=args.gateway,
-                       fit_with_interpreter=args.fit_with_interpreter, policy=policy, hybrid=args.hybrid)
+                       fit_with_interpreter=args.fit_with_interpreter, policy=policy, hybrid=args.hybrid,
+                       reflection_limit=reflection_limit)
     except ValueError as exc:
         p.error(str(exc))
     worker = learning.Worker(store,brain,model,similarity=args.similarity,dream_interval=args.dream_seconds)

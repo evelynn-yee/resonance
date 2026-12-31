@@ -54,5 +54,6 @@ export default definePluginEntry({
     api.on("before_prompt_build", hooks.check, { timeoutMs: 500 });
     api.on("before_model_request", hooks.attach, { timeoutMs: requestTimeoutMs });
     if (hooks.end) api.on("agent_end", hooks.end);
+    if (hooks.boundary) api.on("llm_input", hooks.boundary);
   },
 });

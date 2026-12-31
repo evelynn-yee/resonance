@@ -377,3 +377,71 @@ replacement for an active journal. A switch from classic to hybrid reuses the
 original interpretations, not the previous card, and preserves old revisions.
 Review model exposure before changing worker versions: the interpreter sees
 eligible journal candidates. See [operator guidance](../memory-first.md#hybrid-dreaming).
+
+## 029 · Bound full dreams and opt in to hybrid batch reuse
+
+Amends 028. Keep bare `--incremental` classic so existing commands do not
+silently send journal candidates to another role. `--hybrid --incremental`
+opts in. Share the actual draft and foundation planning code with preflight;
+never price hybrid with classic field counts. Cache only first-level request
+matches, not merges, audits, corrections, new foundations or theme selection.
+Default CLI `run` and `dream` have a 512-generation circuit breaker unless
+explicitly changed. This is an operational bound, not a spend prediction or
+a provider billing control. A large deck may legitimately need a higher cap.
+
+Only a checked database-version race gets a fresh automatic attempt, at most
+twice after backoff and draining arrivals. Roll back first. Retain only the
+request identity, elapsed schedule and spent calls, not any partial results.
+A budget failure, provider exception or cancellation must not be disguised
+as a source race. See [worker controls](../memory-first.md#incremental-dreaming)
+and the [rehearsal](../experiments/hybrid-incremental.md).
+
+## 030 · Preserve reviewed candidates, not invalidated cards
+
+Retire a dependent revision immediately, including for uncited inputs. Only
+consider intact entries from the latest retired journal when their referenced
+origins survive. Require fresh evidence and omission checks before retaining
+one in a new revision. Never import the old slots, titles, ranking or verdict
+as evidence. For redundancy, choose a representative only among narrowly
+eligible paraphrases during organization; leave the owner's originals and
+one-based indices intact. This trades a little extra review for reversibility.
+See [journal continuity](../journal-continuity.md).
+
+## 031 · Upgrade an offline snapshot, never a live mount
+
+The only supported conversion is the pinned 20 → 21 catalog. Reject older,
+mixed and modified stores. Validate the registry and every space on a private
+staging copy before publishing to an unused path. Keep the previous build,
+config and data together. Restore and upgrade disable collection and rotate
+control generations, not consent or credentials. No helper should connect a
+restored notebook to inference or a reader automatically. The [maintenance
+runbook](../notebook-maintenance.md) distinguishes restoring a matching build
+from migrating, supports rollback by switching pairs and lists offline limits.
+
+## 032 · Host enrichment is neither evidence nor a sender credential
+
+Bind WebChat text at preflight. Corroborate the full enriched prompt on the
+same run and model at the boundary, match the exact original at dispatch and
+require exact final replay before recording. Never trust user-written tags.
+The optional memory audience is not an account identifier. Keep the current
+memory and context-engine slots installed. [SDK and Gateway checks](../m14-coexistence.md)
+cover distinct cases; neither implies all model outputs will avoid echoes.
+
+## 033 · Preserve chronology and distinguish assignments from choices
+
+An omitted withdrawal or changed timeframe can invert meaning. Prefer a held
+reading to a newly inferred grant. A sibling perspective can veto a risky
+claim, never supply someone else's evidence. A requested form alone is not
+initiative. Apply these [supplemental checks](../correction-safety.md) after
+independent evidence review in both dream modes, including named themes.
+Conservative English vetoes are imperfect. Measure false holds too.
+
+## 034 · Separate operator, read, write and processing services
+
+Keep the scoring image's normal entry point. For the isolated notebook use
+a separate pinned [Compose project](../pilot-deployment.md) with role-specific
+credentials and no published ports. Only a deliberately enabled worker has a
+model network. SQLite needs writable sidecars even on a read-only API.
+Health probes should not generate experiences or invoke models. Use two
+independent disposable mount pairs for cutover, then verify the exact image
+and filesystem on the deployment host. Rendering is not deployment proof.

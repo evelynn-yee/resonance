@@ -144,9 +144,12 @@ class Hybrid(Setup):
         self.assertEqual(len(json.loads(rows[1][1])['journal']),2)
         verify.verify(self.root)
 
-    def test_hybrid_cannot_use_legacy_preflight(self):
-        with self.assertRaises(ValueError):memory_worker.models(self.profile,'llama/test',hybrid=True,
-                                                                 policy=incremental.Policy('test',2,20))
+    def test_hybrid_selects_its_own_preflight_and_rejects_conflicting_limits(self):
+        policy = incremental.Policy('test', 2, 20)
+        engine = memory_worker.models(self.profile, 'llama/test', hybrid=True, policy=policy)
+        self.assertTrue(engine.hybrid and engine.reuse)
+        with self.assertRaises(ValueError):
+            memory_worker.models(self.profile, 'llama/test', hybrid=True, policy=policy, reflection_limit=6)
         self.assertTrue(memory_worker.models(self.profile,'llama/test',hybrid=True).hybrid)
 
     def test_publication_failure_owner_only_projection_and_withdrawal(self):

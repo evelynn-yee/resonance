@@ -5,8 +5,7 @@ import sqlite3
 import time
 import unicodedata
 
-from .memory_text import GRANT
-from . import memory_store as ms, search, spaces
+from . import corrections, memory_store as ms, search, spaces
 from .fields import PROJECTED, HYBRID_PROJECTED
 from .linked import words
 
@@ -81,13 +80,25 @@ def card(db, subject, kind):
                         AND subject=? AND perspective=?""", (subject, view)).fetchone()
     if not row or _stale(db,subject,view,row[1]):
         return {}
-    body = json.loads(row[0])
+    return _projected(db, subject, kind, json.loads(row[0]))
+
+
+def _projected(db, subject, kind, body):
     allowed = HYBRID_PROJECTED if 'journal' in body else PROJECTED
-    return {field: [{'tentative': text}] for field, text in body['fields'].items()
-            if text and field in allowed[kind]
-            # Self is shared across partners. Suppress grant-like prose, not
-            # unrelated first-person discoveries for the entire observer.
-            and not (view == 'self' and GRANT.search(text))}
+    result = {}
+    block = True if kind == 'soul' else None
+    for field, text in body['fields'].items():
+        if not text or field not in allowed[kind]:
+            continue
+        if corrections.risky(text):
+            # Soul is shared across partners. For partner cards a held or
+            # conflicting sibling can veto a grant but cannot supply a rule.
+            if block is None:
+                block = corrections.unresolved(db, subject)
+            if block:
+                continue
+        result[field] = [{'tentative': text}]
+    return result
 
 
 def snapshot(db, match):
@@ -107,9 +118,9 @@ def described(db, vector, match):
                 _stale(db,row['subject'],row['perspective'],row['id'])):
             continue
         body = json.loads(row['body'])
-        allowed = HYBRID_PROJECTED if 'journal' in body else PROJECTED
+        visible = _projected(db, row['subject'], row['perspective'], body)
         populated = {k for k, v in body['fields'].items() if v}
-        if populated and populated.issubset(allowed[row['perspective']]):
+        if populated and populated == visible.keys():
             candidates[row['id']] = row['subject']
     try:
         ranks = search.rerank(db, vector, candidates)
@@ -178,7 +189,7 @@ def memories(db, match, cards, cue, terms, vector, deadline):
         if row['kind'] != 'interpretation':
             return
         text = fold(row['body'])
-        if GRANT.search(text) or any(text in value for value in present):
+        if corrections.risky(text) or any(text in value for value in present):
             return
         prefix = {'person':'About the speaker: ', 'relationship':'Your side of this relationship: ',
                   'self':'About yourself: '}[row['view']]
