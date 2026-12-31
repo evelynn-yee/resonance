@@ -34,6 +34,8 @@ with disposable accounts. The scoring pilot is not this notebook. No live rollou
   on synthetic paired mounts, including the actual schema 20 predecessor.
 - [x] [Private stack](docs/pilot-deployment.md), local process shutdown and
   rollback, Compose rendering, connector, browser and cross-project regressions.
+- [ ] Verify the [manual Gitea Docker rehearsal](docs/pilot-deployment.md#manual-gitea-rehearsal-disposable-docker-in-docker-only)
+  on an isolated runner, including synthetic cold restore and teardown.
 - [ ] **Before M16**: run `scripts/pilot-build` and `scripts/pilot-containers`
   on an approved disposable Docker host. Confirm local pool permissions,
   pinned image, private networks and sockets, recreation and switch-back on

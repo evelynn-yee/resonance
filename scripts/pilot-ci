@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Only for the isolated release runner. No host Docker socket, secrets or uploads.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+revision=${1:-}
+[[ $# == 1 && $revision =~ ^[a-f0-9]{64}$ && $revision == "$(git rev-parse HEAD)" ]]
+[[ ${GITEA_ACTIONS:-} == true && -z ${DOCKER_CONTEXT:-} ]]
+base=python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+image="resonance-observatory-pilot:$revision"
+probe=(apps/observatory/.venv/bin/python -I -B apps/observatory/deploy/runner_rehearsal.py "$revision")
+"${probe[@]}" --preflight
+scripts/pilot-smoke
+existing=$(docker image ls -q --no-trunc --filter "reference=$image")
+[[ -z $existing ]]
+# Keep the build output visible; the builder's final line is the checked image ID.
+log=$(mktemp)
+trap 'rm -f -- "$log"' EXIT
+printf 'Rehearsing %s with %s\n' "$revision" "$base"
+scripts/pilot-build "$base" | tee "$log"
+id=$(tail -n 1 "$log")
+[[ $id =~ ^sha256:[0-9a-f]{64}$ ]]
+[[ $(docker image inspect --format '{{.Id}}' "$image") == "$id" ]]
+"${probe[@]}" "$id"
+[[ $(docker image inspect --format '{{.Id}}' "$image") == "$id" ]]
+docker image rm "$image"
+printf 'Rehearsal completed for %s, image %s. No publication.\n' "$revision" "$id"

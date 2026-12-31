@@ -3,7 +3,6 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import secrets
 import shutil
 import stat
 import subprocess
@@ -12,12 +11,11 @@ import tempfile
 import time
 import unittest
 
-import httpx
+from pilot_fixture import PilotIO, REVISION, save
 
 
 APP = Path(__file__).resolve().parents[1]
 PILOT = APP/'compose.pilot.yaml'
-REVISION = 'a'*64
 # Run the entry point with temporary mount equivalents. Deny TCP and DNS even
 # if a regression attempts inference. Do not inherit the operator's environment.
 CHILD = '''
@@ -36,13 +34,8 @@ pilot.main(sys.argv[2:], app=root, run=root/sys.argv[-1], config=root/'config', 
 '''
 
 
-def save(path, value):
-    path.write_text(value+'\n')
-    path.chmod(0o600)
-
-
 @unittest.skipUnless(PILOT.is_file(), 'private pilot is not part of the scoring release ZIP')
-class Pilot(unittest.TestCase):
+class Pilot(PilotIO, unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='pilot-')))
         self.prepare()
@@ -54,18 +47,6 @@ class Pilot(unittest.TestCase):
                         PILOT_REFLECTION_LIMIT='8',
                         OBSERVATORY_EMBED_URL='invalid-inherited-url', ENABLE_OPENAI='yes',
                         OPENAI_API_KEY='not-a-real-key', LLAMA_ORIGIN='https://invalid.example')
-
-    def install(self, name):
-        root = self.tmp/name
-        root.mkdir()
-        save(root/'REVISION', REVISION)
-        for folder in ('config', 'data'):
-            (root/folder).mkdir(mode=0o700)
-        for role in ('web', 'reader', 'writer', 'worker'):
-            (root/role/'private').mkdir(mode=0o700, parents=True)
-            save(root/role/'credential', secrets.token_hex(32))
-        save(root/'worker/profile.json', json.dumps(dict(url='http://pilot-model:8080', model='fixture')))
-        return root
 
     def path(self, role):
         return self.root/role/'private/pilot.sock'
@@ -109,18 +90,8 @@ class Pilot(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr.read())
             self.assertFalse(self.path(role).exists())
 
-    def request(self, role, path, body=None, *, status=200, key=None):
-        transport = httpx.HTTPTransport(uds=str(self.path(role)))
-        with httpx.Client(transport=transport, base_url='http://localhost', trust_env=False) as client:
-            token = self.token(key or role)
-            if role == 'web':
-                client.auth = ('owner', token)
-                client.headers['X-Observatory'] = '1'
-            else:
-                client.headers['Authorization'] = 'Bearer '+token
-            r = client.get(path) if body is None else client.post(path, json=body)
-            self.assertEqual(r.status_code, status, path)
-            return r.json() if status == 200 else None
+    def writer_socket_exists(self):
+        return self.path('writer').exists()
 
     def test_read_capture_disable_and_switch_back(self):
         spaces = '/api/v1/spaces'
@@ -144,7 +115,7 @@ class Pilot(unittest.TestCase):
                 return self.request('reader', '/local/v1/linked', dict(pair, cue='Paper birds?'), **kwargs)
 
             with self.service('reader'):
-                self.assertFalse(self.path('writer').exists())
+                self.assertFalse(self.writer_socket_exists())
                 self.assertNotIn('binding', read())
                 read(status=403, key='writer')
                 with self.service('writer'):

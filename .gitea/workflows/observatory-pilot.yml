@@ -1,0 +1,44 @@
+name: Observatory · disposable Docker rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Reviewed full SHA-256 commit of this branch (no tags or PR refs)
+        type: string
+        required: true
+jobs:
+  pilot:
+    if: ${{ gitea.event_name == 'workflow_dispatch' && (gitea.ref == 'refs/heads/ci/observatory-pilot' || gitea.ref == 'refs/heads/main') && gitea.event.inputs.revision == gitea.sha }}
+    permissions:
+      contents: read
+    runs-on: release
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+          ref: ${{ gitea.ref }}
+          fetch-depth: 0
+      - name: Verify reviewed checkout and manual event
+        env:
+          EXPECTED: ${{ gitea.event.inputs.revision }}
+          EVENT_SHA: ${{ gitea.sha }}
+        run: |
+          set -eu
+          test "$EXPECTED" = "$EVENT_SHA"
+          test "$(git rev-parse --show-object-format)" = sha256
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+      - name: Install Docker clients and check disposable runner
+        run: |
+          set -eu
+          sh scripts/release-tools
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker-compose
+          docker compose version
+          scripts/bootstrap observatory
+      - name: Rehearse only · no registry login, publication or deployment
+        env:
+          EXPECTED: ${{ gitea.sha }}
+        run: scripts/pilot-ci "$EXPECTED"

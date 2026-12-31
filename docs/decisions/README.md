@@ -445,3 +445,14 @@ model network. SQLite needs writable sidecars even on a read-only API.
 Health probes should not generate experiences or invoke models. Use two
 independent disposable mount pairs for cutover, then verify the exact image
 and filesystem on the deployment host. Rendering is not deployment proof.
+
+## 035 · Rehearse on a disposable daemon, not in the SSH workstation
+
+The development image has Docker clients, not a daemon. Do not grant it
+access to the host engine. A manual [Gitea test](../pilot-deployment.md)
+can use an isolated runner, but the build job and Docker daemon may not
+share paths. Keep the real Compose bind mounts and make synthetic fixtures
+and socket requests on the daemon side instead. Pin checkout and image,
+keep the worker paused, and prove a cold restore independently of switching
+back to the original mounts. No publishing, deployment or production data;
+this cannot stand in for the target storage and permissions check.

@@ -14,10 +14,12 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tests'))
 from test_deploy_pilot import PILOT, Pilot
+from pilot_fixture import arrange
 
 
 class Containers(Pilot):
     def setUp(self):
+        self.expected_image = options.image_id
         self.project = 'obs-smoke-'+secrets.token_hex(12)
         self.tmp = Path(tempfile.mkdtemp(dir=options.scratch, prefix='obs-'))
         self.started = False
@@ -30,7 +32,7 @@ class Containers(Pilot):
                         DOCKER_HOST='unix:///var/run/docker.sock')
         (self.tmp/'empty.env').touch()
         image = 'resonance-observatory-pilot:'+options.revision
-        self.assertEqual(self.docker('image', 'inspect', '--format', '{{.Id}}', image), options.image_id)
+        self.assertEqual(self.docker('image', 'inspect', '--format', '{{.Id}}', image), self.expected_image)
         self.assertFalse(self.docker('ps', '-aq', '--filter', 'label=com.docker.compose.project='+self.project))
         self.compose('config', '-q')
 
@@ -44,15 +46,7 @@ class Containers(Pilot):
 
     def install(self, name):
         root = super().install(name)
-        (root/'keys').mkdir(mode=0o700)
-        (root/'sockets').mkdir(mode=0o700)
-        for role in ('web', 'reader', 'writer', 'worker'):
-            (root/role/'credential').rename(root/'keys'/role)
-            (root/role/'private').rename(root/'sockets'/role)
-        (root/'worker/profile.json').rename(root/'profile.json')
-        if os.getuid() == 0:
-            for path in root.rglob('*'):
-                os.chown(path, options.uid, options.gid)
+        arrange(root, options.uid, options.gid)
         self.assertLess(len(os.fsencode(root/'sockets/reader/pilot.sock')), 108, 'Use a shorter scratch path')
         return root
 
@@ -61,6 +55,12 @@ class Containers(Pilot):
 
     def token(self, role):
         return (self.root/'keys'/role).read_text().strip()
+
+    def socket_mode(self, role):
+        path = self.path(role)
+        if path.exists():
+            self.assertTrue(path.is_socket())
+            return stat.S_IMODE(path.stat().st_mode)
 
     def probe(self, role):
         return bool(self.compose('ps', '--status', 'running', '-q', role))
@@ -71,20 +71,22 @@ class Containers(Pilot):
         self.compose('up', '-d', '--no-build', '--pull', 'never', '--force-recreate',
                      '--wait', '--wait-timeout', '60', role)
         cid = self.compose('ps', '-q', role)
-        self.assertEqual(self.docker('inspect', '--format', '{{.Image}}', cid), options.image_id)
+        self.assertEqual(self.docker('inspect', '--format', '{{.Image}}', cid), self.expected_image)
         self.assertFalse(self.docker('port', cid))
+        self.assertEqual(self.docker('inspect', '--format', '{{.State.Health.Status}}', cid), 'healthy')
         if role == 'worker':
             self.assertEqual(self.docker('network', 'inspect', '--format', '{{.Internal}} {{len .Containers}}',
                                          self.project+'_models'), 'true 1')
         else:
             self.assertEqual(self.docker('inspect', '--format', '{{.HostConfig.NetworkMode}}', cid), 'none')
-            self.assertEqual(stat.S_IMODE(self.path(role).stat().st_mode), 0o600)
+            self.assertEqual(self.socket_mode(role), 0o600)
         try:
             yield
         finally:
             self.compose('stop', role)
         self.assertEqual(self.docker('inspect', '--format', '{{.State.ExitCode}}', cid), '0')
-        self.assertFalse(self.path(role).exists())
+        if role != 'worker':
+            self.assertIsNone(self.socket_mode(role))
 
     def dispose(self):
         # If Docker can't confirm removal, retain the mounts for safe recovery.

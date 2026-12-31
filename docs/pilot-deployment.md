@@ -50,6 +50,45 @@ mismatched embedded revision. A local tag alone is not proof of provenance.
 Transfer the reviewed image privately if building off-host. Do not auto-update
 or let Unraid auto-start old containers.
 
+### Manual Gitea rehearsal (disposable Docker-in-Docker only)
+
+Use [observatory-pilot.yml](../.gitea/workflows/observatory-pilot.yml), **not**
+the release or publishing workflow. Review the full commit, image input and
+workflow first. On the isolated `release` runner, dispatch `workflow_dispatch`
+on `ci/observatory-pilot` or `main` with `revision` equal to that branch's full
+64-character commit ID. If the branch-only workflow isn't listed in the UI,
+the Gitea dispatch API takes the filename, branch ref and the same input. Do
+not change the default branch, run arbitrary PR code or relax runner policy.
+Verify the run's `head_sha`, the actual job conclusion and final rehearsal
+message. A skipped job or successful dispatch alone is not a passing test.
+
+The runner must use its own disposable Linux x86-64 DinD daemon, never the
+host socket. The engine's containerized OS marker is a sanity check, not
+proof of isolation. Only trusted operators may dispatch on a reviewed ref.
+The job installs the Debian Docker clients and Observatory dependencies,
+checks Compose, builds the digest-pinned Python base from `scripts/pilot-ci`
+with `scripts/pilot-build` and verifies the resulting image ID. The build
+needs outbound access to the dependency sources. No publication credentials,
+model, desktop agent, plugin or production data are needed.
+
+The job's paths need not exist on the daemon. A one-shot helper creates a
+random empty `/tmp/obs-smoke-…` directory **on the disposable daemon** with
+only `CHOWN` added back to set ownership. Further probes run as 1000:1000
+with no network, capabilities or Docker socket. They use the same built
+image, synthetic keys and local Unix requests. The controller runs the
+original Compose file, checks image, health, ports, network and revocation,
+recreates the services on two mount pairs and switches back. It stops the
+services, backs up, validates and restores the original pair, then reopens
+the restored notebook with fresh keys. The original receipt must still be
+pending, capture and recall off, processing paused. There is no inference.
+
+Cleanup checks that the project's containers and network are gone before
+removing fixture contents. On success it also removes the temporary image
+tag. The empty directory and build cache are discarded with the daemon.
+On interruption or failed cleanup discard the isolated runner and daemon;
+never prune a shared engine. A pass is not a test of Unraid filesystem
+semantics. The following target-host gate remains separate.
+
 ### Required disposable container rehearsal on the target host
 
 With an approved local Docker daemon (`/var/run/docker.sock`), the prebuilt
