@@ -1,13 +1,13 @@
 # Observatory · Unreleased changes since 0.5.1
 
-**Breaking development baseline, schema 21.** Use new empty paths or a verified
-[offline schema 20 copy](../../docs/notebook-maintenance.md), never an in-place upgrade. Preserve old mounts with the old build. No release or tag change.
+**Breaking development baseline, schema 22.** Use new empty paths or a verified
+[offline schema 20 or 21 copy](../../docs/notebook-maintenance.md), never an in-place upgrade. Preserve old mounts with the old build. No release or tag change.
 
 One original interpretation per receipt. Contextual scores and field-by-field
-reflection replace persistent synthesis. Only original interpretations and
-current cards enter the unified reader. Compaction uses reversible membership,
+reflection replace persistent synthesis. The unified reader can fill unknowns in direct cards with explicitly marked
+owner foundations. These are not memories. Compaction uses reversible membership,
 not generated summaries. Update connector and reader together. FTS5 required.
-See [setup instructions](README.md#schema-21--new-mounts).
+See [setup instructions](README.md#schema-22--new-mounts).
 
 ## Published 0.5.1 · First Resonance pilot
 

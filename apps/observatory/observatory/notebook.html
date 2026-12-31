@@ -19,8 +19,9 @@
 <div id="stats" class="stats"></div>
 <section class="desk"><div id="status" class="nb-row"></div>
 <small id="clock"></small>
-<details id="directory"><summary>Contacts &amp; linked accounts</summary>
+<details id="directory"><summary>Contacts, foundations &amp; linked accounts</summary>
 <p>Space ID: <code id="spaceId"></code>. Names and aliases help you find people here. Only exact account links identify a speaker to a connector.</p>
+<p>Dream #0 · Start with a Soul for the observer, or a Person and Relationship for each contact. Foundations are optional.</p>
 <div class="nb-row spread"><label>Find by name, ID or alias<input id="search" type="search" autocomplete="off"></label><button id="addContact">+ Add contact</button></div>
 <div id="people"></div>
 </details>
@@ -47,6 +48,20 @@
 </section>
 <footer>Private owner view · Records, contacts and permissions belong to the selected observer.</footer>
 </main>
+<dialog id="seedDialog" aria-labelledby="seedTitle">
+<form id="seedForm" autocomplete="off">
+<h2 id="seedTitle"></h2>
+<small id="seedMeta"></small>
+<p>Optional starting descriptions, not memories or permissions. Leave unknowns blank. Learned values take priority and do not revert. Clear a value to withdraw it. Private revisions are retained.</p>
+<div id="seedFields"></div>
+<div class="nb-row spread"><h2>Custom themes</h2><button type="button" id="addTheme" class="secondary">+ Add theme</button></div>
+<small>Give independent interests their own labels so each can develop separately. Up to 15 themes share space with learned ones.</small>
+<div id="seedThemes"></div>
+<details id="seedPreview"><summary>Compare with today’s card</summary><div id="seedCurrent"></div></details>
+<div class="nb-row" id="seedHistory"></div>
+<p role="alert"></p>
+<div class="nb-row"><button type="button" class="secondary cancel">Close</button><button id="seedSave">Save foundation</button></div>
+</form></dialog>
 <dialog id="compactDialog" aria-labelledby="compactTitle">
 <form id="compactForm" autocomplete="off">
 <h2 id="compactTitle">Compaction</h2>

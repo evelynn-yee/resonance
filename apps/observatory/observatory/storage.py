@@ -12,7 +12,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 from .search import SCHEMA as SEARCH_SCHEMA
 from .schema import (PROCESSOR_SCHEMA, LIVE_SCHEMA, OPERATOR_SCHEMA, DIRECTORY_SCHEMA,
-                     EXTERNAL_SCHEMA, MEMORY_SCHEMA, NOTEBOOK_SCHEMA, LIFECYCLE)
+                     EXTERNAL_SCHEMA, MEMORY_SCHEMA, NOTEBOOK_SCHEMA, LIFECYCLE, FOUNDATION_SCHEMA)
 
 
 class Settings(BaseModel):
@@ -29,12 +29,12 @@ def mock_score() -> dict:
 FIXTURE = "Could a pause in a melody sound like a question?"
 # Breaking development baseline. Do not replay the retired manual-card schema or
 # silently initialize over unversioned data. The caller chooses new mounts.
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 BASELINE = (
     "CREATE TABLE checks (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, "
     "created_utc TEXT NOT NULL, fixture TEXT NOT NULL, output TEXT NOT NULL)",
     *PROCESSOR_SCHEMA, *LIVE_SCHEMA, *OPERATOR_SCHEMA, *DIRECTORY_SCHEMA,
-    *EXTERNAL_SCHEMA, *MEMORY_SCHEMA, *NOTEBOOK_SCHEMA, *LIFECYCLE, *SEARCH_SCHEMA,
+    *EXTERNAL_SCHEMA, *MEMORY_SCHEMA, *NOTEBOOK_SCHEMA, *LIFECYCLE, *SEARCH_SCHEMA, *FOUNDATION_SCHEMA,
 )
 
 

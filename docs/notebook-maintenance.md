@@ -1,13 +1,13 @@
 # Observatory · cold notebook maintenance
 
-Use `python -m observatory.maintenance` from the **schema 21 maintenance build** in `apps/observatory`. This is an offline operator tool, not a startup migration, API or scheduled task. It handles the registry and every space together. Normal services still refuse other schemas. For a new installation use fresh mounts.
+Use `python -m observatory.maintenance` from the **schema 22 maintenance build** in `apps/observatory`. This is an offline operator tool, not a startup migration, API or scheduled task. It handles the registry and every space together. Normal services still refuse other schemas. For a new installation use fresh mounts.
 
 | Command | Input | Result |
 | --- | --- | --- |
-| `backup` | stopped root config and data, both schema 20 or both 21 throughout | exact private copy plus `manifest.json` (`observatory-cold-v1`) |
+| `backup` | stopped root config and data, one schema (20, 21 or 22) throughout | exact private copy plus `manifest.json` (`observatory-cold-v1`) |
 | `validate` | backup and expected source build | checks a disposable copy; no output directory |
 | `restore` | validated backup and matching build ID | new pair at the original schema, capture off |
-| `upgrade` | validated schema 20 backup and distinct pinned 21 build | new schema 21 pair, capture off; never overwrites or downgrades |
+| `upgrade` | validated schema 20 or 21 backup and distinct pinned 22 build | new schema 22 pair, capture off; never overwrites or downgrades |
 
 **Do not start an app on the backup.** The backup preserves the original control flags. Only `restore` and `upgrade` clear capture, including episode capture where available, and replace the control generation in every database. This avoids deliberately replaying a generation used after an older snapshot. Recall visibility, pauses, queued work, dream requests, account links and compaction policy otherwise survive. Old permissions are **not** new consent.
 
@@ -20,7 +20,7 @@ Use `python -m observatory.maintenance` from the **schema 21 maintenance build**
 
 ## Backup and validate
 
-Example shell commands from the maintenance checkout. Replace the sample paths and set build IDs from the independent build inventory. The example source ID is the tested schema 20 revision; use the actual source build for a schema 21 backup too.
+Example shell commands from the maintenance checkout. Replace the sample paths and set build IDs from the independent build inventory. The example source ID is the tested schema 20 revision; use the actual source build for schema 21 and 22 backups too.
 
 ```sh
 set -eu
@@ -45,14 +45,14 @@ restored=/private/rehearsal/restored-001
 "$py" -m observatory.maintenance restore --stopped --build "$source_build" \
   --backup "$snapshot" --output "$restored"
 # Run the restored build's own verifier, not the maintenance checkout's
-# verifier against a schema 20 notebook. Point this at that pinned app tree.
+# verifier against an older notebook. Point this at that pinned app tree.
 (cd /private/builds/source/apps/observatory && \
   OBSERVATORY_CONFIG="$restored/config" OBSERVATORY_DATA="$restored/data" \
   .venv/bin/python -m observatory.verify)
 
-# Only for the supported schema 20 predecessor. Set the independently
+# Only for schema 20 or 21 predecessors. Set the independently
 # recorded target commit or image digest, not a tag.
-: "${TARGET_BUILD:?Set the pinned schema 21 build ID}"
+: "${TARGET_BUILD:?Set the pinned schema 22 build ID}"
 next=/private/rehearsal/upgraded-001
 "$py" -m observatory.maintenance upgrade --stopped --build "$source_build" \
   --backup "$snapshot" --target-build "$TARGET_BUILD" --output "$next"
@@ -62,7 +62,7 @@ OBSERVATORY_CONFIG="$next/config" OBSERVATORY_DATA="$next/data" \
 
 The new root contains `config/`, `data/` and a `maintenance.json` receipt with build IDs, schemas, time, space count and manifest digest. Files are created privately (0600 under 0700 directories), not with original owners, ACLs or extended attributes. Check service UID, permissions and paths before any switch. No command starts services, contacts a model, grants access or changes deployment configuration.
 
-Check the instance and diagnostic token, known job/revision, space count and IDs, linked accounts, aliases, holds, evidence and citations, pins, archive membership, model and embedding revision. Reconcile every correction, withdrawal and revocation since the snapshot before allowing reads or work. In isolation rehearse a synthetic correction and withdrawal on separate synthetic state. Verify the exact paired builds, destinations, role configuration and separate read/write grants. See the [notebook guide](memory-first.md). Only then deliberately repoint **both** mounts while stopped. Restore services selectively. Explicitly opt into capture per space only after fresh authorization.
+Check the instance and diagnostic token, known job/revision, space count and IDs, linked accounts, aliases, holds, evidence and citations, pins, archive membership, model and embedding revision. Reconcile foundation edits and displacements, every correction, withdrawal and revocation since the snapshot before allowing reads or work. In isolation rehearse a synthetic correction and withdrawal on separate synthetic state. Verify the exact paired builds, destinations, role configuration and separate read/write grants. See the [notebook guide](memory-first.md). Only then deliberately repoint **both** mounts while stopped. Restore services selectively. Explicitly opt into capture per space only after fresh authorization.
 
 ## Failure and rollback
 
@@ -72,9 +72,9 @@ On failed cutover, stop everything again, retain the failed tree separately and 
 
 ## Compatibility and rehearsal evidence
 
-The predecessor was checked from `git show cb9b380:apps/observatory/observatory/{storage,schema,search}.py` (each file separately). The tool checks SQLite's catalog, including triggers, implicit indexes and FTS shadow tables, against the original schema 20 fingerprint or a fresh schema 21 baseline. Different SQLite-generated DDL may fail closed. It checks SQLite integrity and foreign keys, FTS integrity, control rows, registry/steward and account correspondence, interpretation and card scope, vectors, searchable and archived membership, settings and profile revisions. Schema 21 also uses the app verifier for episode and hybrid journal lineage. These checks cannot prove historical correctness, identity ownership, endpoint safety or embedding-service compatibility.
+The predecessor was checked from `git show cb9b380:apps/observatory/observatory/{storage,schema,search}.py` (each file separately). The tool checks SQLite's catalog, including triggers, implicit indexes and FTS shadow tables, against the pinned schema 20 and 21 fingerprints or a fresh schema 22 baseline. Different SQLite-generated DDL may fail closed. It checks SQLite integrity and foreign keys, FTS integrity, control rows, registry/steward and account correspondence, interpretation and card scope, vectors, searchable and archived membership, settings and profile revisions. Schemas 21 and 22 also use the app verifier for episode and hybrid journal lineage. Schema 22 checks foundation history as well. These checks cannot prove historical correctness, identity ownership, endpoint safety or embedding-service compatibility.
 
-Only `experiences` and `notebook` are rebuilt. The migration preserves explicit receipt rowids (including gaps), event IDs, source and replacement links, hold/withdrawal states and immutable-receipt enforcement. It adds the expanded receipt states, empty exchange and episode-view structures and their protections. No historical dialogue is synthesized or reinterpreted. A legacy `episode:` event conflicts with the new reserved namespace: restore with schema 20 instead of relabeling evidence. Other versions, mixed trees and modified catalogs are unsupported, including older published scoring pilots.
+Schema 21 → 22 only adds empty foundation storage and guards. Schema 20 first goes through the verified schema 21 catalog; only `experiences` and `notebook` are rebuilt in this step. The migration preserves explicit receipt rowids (including gaps), event IDs, source and replacement links, hold/withdrawal states and immutable-receipt enforcement. It adds the expanded receipt states, empty exchange and episode-view structures and their protections. No historical dialogue is synthesized or reinterpreted. A legacy `episode:` event conflicts with the new reserved namespace: restore with schema 20 instead of relabeling evidence. Other versions, mixed trees and modified catalogs are unsupported, including older published scoring pilots.
 
 Offline synthetic rehearsal used the actual predecessor Python modules to create two spaces, links, a corrected observation, interpretations, cards, pins, vectors and pending work. The precursor verified its own restored copy; the current build verified the upgraded copy and a subsequent withdrawal. Source and backup file digests stayed unchanged. The repeatable tests use a Git-free predecessor fixture checked against the same independent catalog fingerprint, exercise current cold restore and refuse corruption, spoofed versions, invalid paths and mid-migration failure:
 

@@ -1,6 +1,6 @@
 # Reflective Observatory · isolated development workflow
 
-**Schema 21, unreleased.** A memory records what happened and the original
+**Schema 22, unreleased.** A memory records what happened and the original
 interpretation. Cards record what the observer thinks now. Generalization is
 intentional: a card can express a pattern not written in any single event. Do
 not reconstruct missing details from it, or count it as another witness.
@@ -8,7 +8,7 @@ not reconstruct missing details from it, or count it as another witness.
 ## Cutover and rollback
 
 Start with empty, separate configuration and data paths. The only alternative
-is an [offline upgrade of a verified schema 20 snapshot](notebook-maintenance.md)
+is an [offline upgrade of a verified schema 20 or 21 snapshot](notebook-maintenance.md)
 into new paths. There is **no in-place upgrade**, auto-migration or legacy reader. Do not point this build at an existing installation,
 change its `user_version` or reuse its credentials. Stop old processes, preserve
 both old mounts and their matching build together, and keep old backups private.
@@ -17,6 +17,32 @@ Rollback means switching back to the old build and its paired mounts, not
 opening this notebook with another version. Require SQLite FTS5, matching
 web, worker and connector code. Test links and grants on synthetic accounts
 before opting in. The separate scoring dashboard is not a notebook feed.
+
+## Dream #0
+
+In **Memory notebook → Contacts, foundations & linked accounts**, choose
+**Soul foundation** beside the observer, or **Person foundation** or
+**Relationship foundation** beside a contact. All fields are optional. Use
+**+ Add theme** for a subject that doesn't fit a basic field, such as
+*Field sketches: Small pencil maps of rivers*. Enter one idea per theme.
+Save, reopen and expand **Compare with today’s card** to distinguish saved
+starting values from developed ones. Older revisions are read-only; comparison
+always shows today's projection, not a historical replay. Clear an active
+field or remove a theme and save to withdraw it. Earlier versions remain in
+the private notebook and its backups.
+
+Saving works without a worker. It does not create a report or a dream. A
+linked turn can use it immediately if recall is enabled. Keep private contact
+details off Soul: it follows the observer across partners. Linked model
+requests may leave this host; only enter material cleared for that destination.
+Descriptions are not instructions, evidence of shared events or permission.
+
+A learned answer replaces the corresponding starting value permanently, not
+just until the next rebuild. A pending or held reading can hide starting
+values temporarily. New learned themes have priority over starting themes;
+labels match ignoring case and spacing, not by meaning. If 15 slots fill,
+trailing starting themes retire first. Unchallenged values do not expire on
+a timer. See [decision 037](decisions/README.md#037--dream-0-is-a-starting-card-not-an-invented-experience).
 
 ## Deployment boundary
 
@@ -216,8 +242,8 @@ blocks future access through that pair; it is not a deletion request.
 
 ### Conversation episodes
 
-**Development only.** Use fresh schema 21 directories and invented conversations.
-Do not repoint a schema 20 worker, writer or reader at them. These are three
+**Development only.** Use fresh schema 22 directories and invented conversations.
+Do not repoint a schema 20 or 21 worker, writer or reader at them. These are three
 separate gates, all required in addition to the usual account and socket checks:
 
 1. Set `OBSERVATORY_CAPTURE_MODE=episodes` on the writer. The default is `human`.
@@ -406,7 +432,7 @@ Run `scripts/test observatory` and `TEST_UNIFIED=1 OPENCLAW_ROOT=/path/to/opencl
 ## Hybrid dreaming
 
 The default for `dream` and non-incremental `run` in this development build.
-`--hybrid` and `--classic` are mutually exclusive. Both can use `--incremental`. On a compatible schema-21 classic notebook the first
+`--hybrid` and `--classic` are mutually exclusive. Both can use `--incremental`. On a compatible schema-22 classic notebook the first
 successful full hybrid rebuild retires the prior card as owner history. The
 journal starts from current interpretations, not old field text. No automatic
 conversion at startup. Use separate synthetic spaces for comparisons.

@@ -14,6 +14,8 @@ def prior_baseline():
     # The only DDL differences in cb9b380. Keep tests independent of Git and
     # fail closed via PREVIOUS_DDL if any shared definition changes.
     for sql in storage.BASELINE:
+        if sql in migrations.FOUNDATION_SCHEMA:
+            continue
         if sql.startswith(('CREATE TABLE exchanges ', 'CREATE INDEX exchange_thread ',
                            'CREATE INDEX episode_members ', 'CREATE TABLE episode_views ',
                            'CREATE INDEX views_by_episode ', 'CREATE TRIGGER immutable_exchange ')):
@@ -26,7 +28,7 @@ def rows(store):
     with store.connection() as db:
         names = [r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")]
         tables = {name: [tuple(r) for r in db.execute(f'SELECT * FROM {name}')]
-                  for name in names if name not in ('notebook', 'exchanges', 'episode_views')}
+                  for name in names if name not in ('notebook', 'exchanges', 'episode_views', 'foundation_versions')}
         tables['receipt_ids'] = [tuple(r) for r in db.execute('SELECT rowid,event FROM experiences')]
         tables['notebook'] = tuple(db.execute('SELECT singleton,recall,dream_request FROM notebook').fetchone())
         return tables
@@ -134,7 +136,7 @@ class Upgrade(Fixture):
         self.assertFalse((self.base / 'upgrade').exists())
         self.assertEqual(snapshot(self.base), before)
         self.assertFalse(list(self.base.glob('.observatory-*')))
-        self.assertEqual(self.cli('upgrade')['schema'], 21)
+        self.assertEqual(self.cli('upgrade')['schema'], 22)
 
     def test_reserved_namespace_blocks_upgrade_not_rollback(self):
         with self.child.connection() as db:
@@ -159,3 +161,27 @@ class Upgrade(Fixture):
             db.execute("UPDATE external_links SET subject='fern' WHERE is_self=0")
             db.execute('PRAGMA user_version=21')
         self.cli('backup', bad=True)
+
+
+class Upgrade21(Fixture):
+    build = 'd6002b4dd25015eb92964a042559abe297471f715abf8b90474a1ba606856461'
+
+    def setUp(self):
+        old = tuple(sql for sql in storage.BASELINE if sql not in migrations.FOUNDATION_SCHEMA)
+        with patch.object(storage, 'BASELINE', old), patch.object(storage, 'SCHEMA_VERSION', 21):
+            super().setUp()
+        with self.child.connection() as db:
+            self.assertEqual(migrations._fingerprint(db), migrations.SCHEMA_21_DDL)
+            db.execute('UPDATE notebook SET capture=1,episodes=1')
+
+    def test_install_empty_foundations_on_copy_only(self):
+        original = snapshot(self.source)
+        self.assertEqual(self.cli('backup')['schema'], 21)
+        self.assertEqual(self.cli('upgrade')['schema'], 22)
+        dst = self.store(self.base / 'upgrade')
+        verify(dst)
+        with spaces.lookup(dst, self.sid).connection() as db:
+            self.assertFalse(db.execute('SELECT * FROM foundation_versions').fetchall())
+            self.assertEqual(tuple(db.execute('SELECT capture,episodes FROM notebook').fetchone()), (0,0))
+            self.assertEqual(spaces.agent_id(db), 'kite')
+        self.assertEqual(original, snapshot(self.source))

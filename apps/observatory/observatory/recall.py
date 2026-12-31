@@ -5,7 +5,7 @@ import sqlite3
 import time
 import unicodedata
 
-from . import corrections, memory_store as ms, search, spaces
+from . import corrections, foundations, memory_store as ms, search, spaces
 from .fields import PROJECTED, HYBRID_PROJECTED
 from .linked import words
 
@@ -72,15 +72,16 @@ def _stale(db, subject, view, card_id):
         AND m.id>? LIMIT 1""", (subject,view,card_id)).fetchone() is not None
 
 
-def card(db, subject, kind):
+def card(db, subject, kind, *, seeded=False):
     view = 'self' if kind == 'soul' else kind
     if view != 'self' and _held(db,subject,view):
         return {}
     row = db.execute("""SELECT body,id FROM memories WHERE kind='card' AND state='current'
                         AND subject=? AND perspective=?""", (subject, view)).fetchone()
-    if not row or _stale(db,subject,view,row[1]):
+    if row and _stale(db,subject,view,row[1]):
         return {}
-    return _projected(db, subject, kind, json.loads(row[0]))
+    current = _projected(db, subject, kind, json.loads(row[0])) if row else {}
+    return foundations.compose(db,subject,kind,current) if seeded else current
 
 
 def _projected(db, subject, kind, body):
@@ -102,7 +103,7 @@ def _projected(db, subject, kind, body):
 
 
 def snapshot(db, match):
-    data = {kind: card(db, match.observer if kind == 'soul' else match.subject, kind) for kind in PROJECTED}
+    data = {kind: card(db, match.observer if kind == 'soul' else match.subject, kind, seeded=True) for kind in PROJECTED}
     return data if any(data.values()) else None
 
 
@@ -181,7 +182,7 @@ def memories(db, match, cards, cue, terms, vector, deadline):
     scopes = [(subject,view) for subject,view in scopes if view == 'self' or not _held(db,subject,view)]
     if not scopes:
         return []
-    present = {fold(v['tentative']) for values in (cards or {}).values()
+    present = {fold(v.get('tentative') or v['foundation']) for values in (cards or {}).values()
                for field in values.values() for v in field}
     result = []
 

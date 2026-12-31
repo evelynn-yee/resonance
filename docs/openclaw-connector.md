@@ -1,6 +1,6 @@
 # OpenClaw and Observatory: local connector
 
-**Unreleased schema 21.** The published 0.5.1 scoring pilot does not include
+**Unreleased schema 22.** The published 0.5.1 scoring pilot does not include
 this connector. Leave it off on production profiles. Use one isolated, trusted
 installation; the owner can read all spaces. No automatic installation, model
 deployment or replacement of the host memory engine is involved.

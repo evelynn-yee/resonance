@@ -49,6 +49,25 @@ class Budget(Setup):
             return json.dumps(dict.fromkeys(keys))
         raise AssertionError(keys)
 
+    def test_foundation_edits_do_not_become_cached_evidence(self):
+        from observatory import foundations
+        self.submit('extra',32)  # two leaf batches per pass
+        version = 0
+        for tick, hits in enumerate((0,4,4,0),1):
+            text = f'Seed canary {tick}'
+            with self.store.connection() as db:
+                db.execute('BEGIN IMMEDIATE')
+                foundations.save(db,foundations.Edit(subject='fern',kind='person',previous=version,
+                                 fields={'context':text},themes=[]))
+            self.assertEqual(dreaming.due(self.worker,tick),int(tick==1))
+            self.assertEqual(self.brain.hits,hits)
+            self.assertNotIn('Seed canary',str(self.queries))
+            with self.store.connection() as db:
+                state = foundations.describe(db,'fern','person')
+                version = state['version']
+                self.assertEqual(state['current'],{'context':[{'foundation':text}]})
+        verify.verify(self.root)
+
     def test_warm_full_refresh_partial_invalidation_and_cold_only(self):
         self.submit('extra', 33)
         for tick, hits in enumerate((0, 4, 4, 0), 1):

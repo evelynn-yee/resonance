@@ -24,7 +24,7 @@ space an account can identify one local subject, including self. A single
 local subject may have many accounts. Other observers map their contacts
 independently. Aliases are mention cues only, never account bindings.
 
-### Owner directory (schema 21, unreleased)
+### Owner directory (schema 22, unreleased)
 
 Use **Contacts & linked accounts** on `/notebook`. Every directory and
 notebook API request requires HTTP Basic owner authentication **and**
@@ -43,7 +43,7 @@ socket credential grants access. Responses are `no-store`.
   case-sensitive `[a-zA-Z0-9._:-]{1,80}`. Labels and aliases are 1–64 characters;
   at most 12 aliases, distinct ignoring case. Each row contains **only**
   `{subject,label,aliases,version}`. No `reader` or `expires`. GET the
-  [notebook summary](#owner-notebook-schema-21) to refresh `people`.
+  [notebook summary](#owner-notebook-schema-22) to refresh `people`.
 - GET `/api/v1/spaces/{sid}/links` → `[{id,subject,account}]` in that space.
 - POST `/api/v1/spaces/{sid}/links` with `{subject,account}` → `{id}`. Existing local
   identities only. Self requires an agent account. Duplicate or conflicting keys
@@ -63,7 +63,7 @@ or provide an atomic guarantee after it returns.
 ## Unified Observatory (development)
 
 [Operator workflow and examples](../docs/memory-first.md). This is the only
-operational connector contract in the unreleased schema 21 build. The plugin
+operational connector contract in the unreleased schema 22 build. The plugin
 must select `unified` and the reader requires `OBSERVATORY_RECALL=unified`.
 Missing or obsolete modes fail closed. The route name `linked` refers to
 account resolution, not a fallback mode. Use separate private Unix sockets
@@ -89,8 +89,10 @@ and no binding. A linked pair may have optional context before any card exists.
 
 - `cards` is null or `{soul,person,relationship}`: the observer's self-view,
   their view of the sender and their side of that relationship. Each map can
-  be empty. Populated fields use one tentative value, e.g.
-  `{"preferences":[{"tentative":"May prefer paper models."}]}`. Use only
+  be empty. Learned fields use one tentative value, e.g.
+  `{"preferences":[{"tentative":"May prefer paper models."}]}`. Direct cards can
+  also carry `{"foundation":"..."}` for an unfilled basic field or custom theme
+  (see [hybrid extension](#hybrid-notebook-extension-unreleased)). Use only
   [projected fields](../apps/observatory/observatory/fields.py) of current
   notebook cards, never the archive, unknowns, history, changes or citations.
 - `memories`: up to four `{kind,value}` entries, `interpretation` only, 900 UTF-8 bytes each including the perspective prefix.
@@ -124,14 +126,16 @@ A different mode, changed original, cleared receipt or stale binding cannot
 create a new reading. The writer scopes the digest to the link incarnations
 and control generation. See [episode handling](../docs/memory-first.md#conversation-episodes).
 
-### Owner notebook (schema 21)
+### Owner notebook (schema 22)
 
 The owner page is `/notebook`. Base `/api/v1/spaces/{sid}/notebook` requires
 owner authentication plus `X-Observatory: 1` on **all** notebook API calls;
 `no-store`. No vector contents, raw provider responses, prompts or credentials
 in responses. Text, IDs and derived history are still sensitive.
 
-- GET base: observer, `people` (same format as the [directory](#owner-directory-schema-21-unreleased)), scope, receipt/current memory counts, vector count, controls (generation, recall, capture, episodes, paused, requested, last_success).
+- GET base: observer, `people` (same format as the [directory](#owner-directory-schema-22-unreleased)), scope, receipt/current memory counts, vector count, controls (generation, recall, capture, episodes, paused, requested, last_success).
+- GET `/foundations?subject=...&kind=soul|person|relationship` returns `version` (0 when absent), `subject`, `kind`, `slots`, `fields`, `themes`, `retired`, `theme_status`, `created`, `dream`, `older` and `current` (today's direct card projection, not an authorization). Pass `before=<version>` for the preceding revision. Soul requires the observer, the others an existing contact.
+- POST `/foundations` with `{subject,kind,previous,fields,themes}` replaces the authored snapshot, not learned content. `previous` must equal the latest version (409 on mismatch). `fields` is a sparse map of basic keys; `themes` is an ordered list of up to 15 `{label,value}` pairs. Unique custom labels (≤64 characters, no colon); each rendered description including any `label: ` prefix must be printable, ≤800 UTF-8 bytes. Basic fields and individual theme values are limited to 600 characters. Omit withdrawn entries. Private history and displacements persist. No account linking, generation change, or capture grant.
 - GET `/records?view=events|queue|interpretations|cards|dreams` returns `{items,before}` (20 most recent first, pass returned `before` for older records). Optional `subject`, `perspective=self|person|relationship`, `current=true` for derived rows. Dreams are space-wide. GET `/event/{number}` or `/memory/{number}` for local provenance. A grouped source has state `grouped`; each perspective has its own receipt, possibly `abstained` without a reading. The event detail alone may contain `exchanges:[{id,human,assistant}]` with null wording after withdrawal. Replacing or withdrawing any member or view withdraws the whole episode. Receipt numbers are for navigation only; mutations use stable event keys.
 - POST `/controls` with `{generation,action}` for `allow` human only, `allow_episodes` including replies, `stop` either mode, `show|hide` unified recall, `pause|resume` processing, `dream|cancel` one requested run. Stale generation or invalid transition returns 409. No worker launch or provider settings here.
 - POST `/report`: `{event,subject,perspective,scope,text,authorized,replaces?}`. Fresh 32-lowercase-hex receipt, existing local subject, explicit speaker perspective, synthetic or personal, 1–800 characters, authorization true. Person means the subject spoke; Soul and Relationship require the observer's own report. Identical accepted submissions are idempotent; wrong speaker, scope, capacity, pause, withdrawal or mismatched correction returns 409. No implicit overwrite.
@@ -338,7 +342,10 @@ selects representatives. No new endpoint. Owner card bodies additionally have
 (mapping slot to one-based entry number in that revision). Both are owner-only,
 not embedded. Five nullable foundation keys per perspective are listed in
 `FOUNDATIONS`; only assigned `theme_01` through `theme_15` slots appear.
-Linked cards and mentions use the existing single tentative value per key.
+Direct cards additionally accept a single `{"foundation":"..."}` instead of
+`{"tentative":"..."}` on those five keys or a theme slot. Never both. Mentions
+and classic-only keys accept tentative values only. A foundation is explicitly
+owner-authored background, never permission or a remembered event.
 Titles are part of the value, not keys. Unknowns, citations, journal and theme
 indices never cross the linked boundary. Use a matching connector. A hybrid
 perspective's populated JSON map is bounded at 20,000 bytes in addition to the
@@ -347,9 +354,9 @@ individual text limits; oversize output fails rather than clipping a rule.
 ### Cold notebook maintenance (offline)
 
 [Maintenance](../docs/notebook-maintenance.md) accepts stopped, matched schema
-20 or 21 trees, not live WALs. `backup` produces the `observatory-cold-v1`
+20, 21 or 22 trees, not live WALs. `backup` produces the `observatory-cold-v1`
 manifest plus both mounts. `validate` checks a disposable copy. `restore`
-keeps the schema; `upgrade` supports only 20 → 21. Both require an unused
+keeps the schema; `upgrade` supports 20 or 21 → 22. Both require an unused
 output path and reset capture plus control generations across spaces. No
 normal startup migration or new network endpoint. Journal recovery and
 paraphrase selection do not change the serialized card or citation format.

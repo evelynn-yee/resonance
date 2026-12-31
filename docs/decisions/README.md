@@ -409,7 +409,7 @@ See [journal continuity](../journal-continuity.md).
 
 ## 031 · Upgrade an offline snapshot, never a live mount
 
-The only supported conversion is the pinned 20 → 21 catalog. Reject older,
+Originally only the pinned 20 → 21 catalog was supported (extended by 037). Reject older,
 mixed and modified stores. Validate the registry and every space on a private
 staging copy before publishing to an unused path. Keep the previous build,
 config and data together. Restore and upgrade disable collection and rotate
@@ -474,3 +474,43 @@ and, when explicitly attached, the dedicated model network. Default to no
 network and no collection. Keep the model server and OpenClaw outside the
 application. No database or wire migration. The four-container rehearsal does
 not certify this new topology. See the [operator guide](../pilot-deployment.md).
+
+## 037 · Dream #0 is a starting card, not an invented experience
+
+An observer can begin with a name, interests or a description of a relationship
+before it has any memories. A synthetic receipt would make those descriptions
+look independently witnessed. Replaying the initial card on every dream would
+also keep teaching it the same answers. Instead, keep private, append-only
+foundation revisions per observer, subject and perspective. Start empty by
+default. No new dream runs, salience, journals, vectors or support edges are
+created by the editor. It does not enable recall, capture or inference.
+
+Compose the first direct card at read time. Fill only never-displaced unknowns.
+The five basic fields are independent; a new preference need not erase a name.
+Owner-labelled themes use the remaining slots of the same 15-theme budget,
+in owner order, after learned themes. Compare labels by Unicode NFKC, case and
+whitespace, not by slot number. Do not guess that two different labels mean
+the same thing. A matching learned title retires its seed. When a card fills,
+the last unmatched seeds yield first. No elapsed-time decay: unrelated dreams
+should not erase a still-useful starting point. A never-challenged value can
+persist indefinitely. Synonyms and cross-field contradictions remain open
+questions, not evidence for automatic merging.
+
+Record retirements in the same transaction as a successful publication, not
+in the incremental cache. Failed dreams cannot consume starting values. A
+full rebuild, later null, withdrawal, or edit to another field cannot restore
+one that has already yielded. Owner edits are complete snapshots, not merges
+with old history. Clearing is not secure deletion. Reconciliation after cold
+restore must include owner edits and retirements since the backup.
+
+Only the exact linked pair gets authored values, explicitly marked as such;
+Soul is shared across that observer's eligible conversations. Never project
+another contact's foundations via a mention. The worker never uses this table
+as evidence; this does not prevent an initial description from influencing a
+reply later observed as part of a conversation. Reject obvious grant language
+as a backstop, not as proof of safety. No foundation can authorize an action.
+
+Schema 22 adds a separate revision table, index and mutation guards. This
+extends decision 031's offline-only approach: upgrade a verified schema 20 or
+21 copy, never a live mount. Pair the new reader with the matching connector.
+See [owner workflow](../memory-first.md#dream-0) and [contract](../../contracts/README.md#owner-notebook-schema-22).

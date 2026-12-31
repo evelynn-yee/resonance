@@ -1,4 +1,4 @@
-"""The single supported offline transition. Only operate on private staging copies."""
+"""Offline notebook upgrades. Only operate on private staging copies."""
 import hashlib
 import json
 import secrets
@@ -9,11 +9,15 @@ from functools import cache
 from . import compaction, llama, memory_store, spaces
 from .fixtures import REVISION
 from .storage import BASELINE, SCHEMA_VERSION
+from .schema import FOUNDATION_SCHEMA
 from .verify import verify
 
 # Store.start() from cb9b380bac61342dabddc033095c3ea315ba1da9686d5c4835ec2a5f3c80e147.
 # Include views, indexes (including implicit ones), FTS shadow tables and triggers.
 PREVIOUS_DDL = 'dca80645846a000ed8c1944a9386a33d68fdff8641cc3f04cb639bffd57b7dfc'
+
+
+SCHEMA_21_DDL = '00022c79fcbdc3e1445c7a408f8b78a2fc51f223f565bb9cd4393e432857558d'
 
 
 def _fingerprint(db):
@@ -24,8 +28,8 @@ def _fingerprint(db):
 
 @cache
 def _current_ddl():
-    if SCHEMA_VERSION != 21:
-        raise RuntimeError('Maintenance requires the schema 21 build')
+    if SCHEMA_VERSION != 22:
+        raise RuntimeError('Maintenance requires the schema 22 build')
     with closing(sqlite3.connect(':memory:')) as db:
         for sql in BASELINE:
             db.execute(sql)
@@ -34,9 +38,9 @@ def _current_ddl():
 
 def _check_schema(db, expected):
     version = db.execute('PRAGMA user_version').fetchone()[0]
-    if version not in (20, 21) or (expected is not None and version != expected):
+    if version not in (20, 21, 22) or (expected is not None and version != expected):
         raise ValueError('Unsupported or mixed schema versions')
-    if _fingerprint(db) != (PREVIOUS_DDL if version == 20 else _current_ddl()):
+    if _fingerprint(db) != {20: PREVIOUS_DDL, 21: SCHEMA_21_DDL, 22: _current_ddl()}[version]:
         raise ValueError('Unexpected SQLite schema')
     if (db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok'
             or db.execute('PRAGMA foreign_key_check').fetchone()):
@@ -106,11 +110,11 @@ def inspect_copy(root, expected=None):
     if version == 20:
         _verify_previous(root, stores)
     else:
-        verify(root)
+        verify(root, version=version)
     return version, stores
 
 
-def _upgrade(db):
+def _to_21(db):
     # Keep foreign-key targets and memory_content pointing at the original
     # names. Drop the renamed tables before restoring their indexes/triggers.
     if db.execute("SELECT 1 FROM experiences WHERE substr(event,1,8)='episode:' LIMIT 1").fetchone():
@@ -133,16 +137,25 @@ def _upgrade(db):
                            'CREATE INDEX views_by_episode ', 'CREATE TRIGGER immutable_exchange ',
                            'CREATE INDEX work_order ', 'CREATE TRIGGER immutable_receipt ')):
             db.execute(sql)
-    db.execute('PRAGMA user_version=21')
+    if _fingerprint(db) != SCHEMA_21_DDL:
+        raise ValueError('Migration did not reproduce schema 21')
+
+
+def _upgrade(db):
+    if db.execute('PRAGMA user_version').fetchone()[0] == 20:
+        _to_21(db)
+    for sql in FOUNDATION_SCHEMA:
+        db.execute(sql)
+    db.execute('PRAGMA user_version=22')
     if _fingerprint(db) != _current_ddl() or db.execute('PRAGMA foreign_key_check').fetchone():
         raise ValueError('Migration did not reproduce the target schema and references')
 
 
 def prepare_copy(root, version, stores, *, upgrade):
     """Publish nothing until every registry and space has passed final validation."""
-    if upgrade and version != 20:
-        raise ValueError('Upgrade accepts only schema 20')
-    target = 21 if upgrade else version
+    if upgrade and version not in (20, 21):
+        raise ValueError('Upgrade accepts only schema 20 or 21')
+    target = SCHEMA_VERSION if upgrade else version
     for store in stores:
         with store.connection() as db:
             if upgrade:
@@ -157,6 +170,6 @@ def prepare_copy(root, version, stores, *, upgrade):
             generation = secrets.randbelow(2**52) + 1
             if generation == previous:
                 generation += 1
-            episodes = ',episodes=0' if target == 21 else ''
+            episodes = ',episodes=0' if target >= 21 else ''
             db.execute(f'UPDATE notebook SET capture=0,generation=?{episodes}', (generation,))
     inspect_copy(root, target)

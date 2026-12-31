@@ -418,6 +418,12 @@ function people() {
     edit.setAttribute('aria-label', `Edit identity for ${subject}`);
     links.setAttribute('aria-label', `Linked accounts for ${subject}`);
     actions.append(edit, links);
+    for (const kind of subject === data.observer ? ['soul'] : ['person','relationship']) {
+      const label = kind[0].toUpperCase() + kind.slice(1);
+      const b = button(label + ' foundation', () => task(() => foundation(person, kind)));
+      b.setAttribute('aria-label', `${label} foundation for ${subject}`);
+      actions.append(b);
+    }
     entry.append(info, actions);
     list.append(entry);
   }
@@ -430,6 +436,84 @@ function checkBinding(space, person) {
   if (sid !== space || $('space').value !== space || !data || (person && !data.people.includes(person))) {
     throw Error('Selection changed. Close this dialog.');
   }
+}
+async function foundation(person, kind, before) {
+  const space = sid, dialog = $('seedDialog'), subject = person.subject;
+  checkBinding(space, person);
+  const qs = new URLSearchParams({subject,kind});
+  if (before) qs.set('before', before);
+  const state = await book('/foundations?' + qs);
+  checkBinding(space, person);
+  if (state.subject !== subject || state.kind !== kind) throw Error('Mismatched foundation.');
+  const title = word => word[0].toUpperCase() + word.slice(1).replaceAll('_',' ');
+  $('seedTitle').textContent = `${title(kind)} · ${person.label} (${subject})`;
+  $('seedMeta').textContent = (before ? 'History · read only · ' : 'Dream #0 · ') +
+    (state.version ? `Revision ${state.version} · ${state.dream ? 'Dream ' + state.dream : 'Owner'} · ${new Date(state.created).toLocaleString()}` : 'No starting values yet');
+  const fields = $('seedFields'), themes = $('seedThemes'), current = $('seedCurrent'), history = $('seedHistory');
+  for (const node of [fields,themes,current,history]) node.replaceChildren();
+  $('seedPreview').open = false;
+  $('seedSave').hidden = $('addTheme').hidden = Boolean(before);
+  function input(caption, value, limit, box, required = false) {
+    const label = el('label', caption), field = el('input');
+    field.value = value || '';
+    field.maxLength = limit;
+    field.required = required;
+    field.readOnly = Boolean(before);
+    label.append(field);
+    box.append(label);
+    return field;
+  }
+  const controls = state.slots.map(name => {
+    const status = state.retired[name];
+    const field = input(title(name) + (status ? ' · ' + status + ' (inactive)' : ''), state.fields[name], 600, fields);
+    field.name = name;
+    if (status) field.readOnly = true;
+    return field;
+  });
+  function theme(item = {}) {
+    if (themes.childElementCount >= 15) return;
+    const box = el('article');
+    const label = input('Theme label', item.label, 64, box, true);
+    const text = input('Description', item.value, 600, box, true);
+    label.name = 'label'; text.name = 'value';
+    if (item.status) box.append(chip(item.status + ' · inactive'));
+    if (!before) box.append(button('Remove', () => { box.remove(); $('addTheme').hidden = false; }));
+    themes.append(box);
+    if (themes.childElementCount >= 15) $('addTheme').hidden = true;
+    return label;
+  }
+  state.themes.forEach((item,i) => theme({...item,status:state.theme_status[i]}));
+  $('addTheme').onclick = () => theme()?.focus();
+  for (const [field,[entry]] of Object.entries(state.current)) {
+    const origin = entry.foundation ? 'Foundation' : 'Developed';
+    current.append(el('small',`${title(field)} · ${origin}`),el('p',entry.foundation ?? entry.tentative));
+  }
+  if (!current.childElementCount) current.append(el('p','No visible values.'));
+  current.append(el('small','Saved projection before your edits. Actual delivery requires linked accounts and enabled recall.'));
+  if (state.older) history.append(button('Older revision', () => task(() => foundation(person, kind, state.version))));
+  if (before) history.append(button('Latest', () => task(() => foundation(person, kind))));
+  $('seedForm').onsubmit = event => {
+    event.preventDefault();
+    if (before || busy) return;
+    const payload = {subject, kind, previous:state.version,
+      fields:Object.fromEntries(controls.filter(f => f.value.trim()).map(f => [f.name,f.value.trim()])),
+      themes:Array.from(themes.children, box => ({label:box.querySelector('[name=label]').value.trim(),
+        value:box.querySelector('[name=value]').value.trim()}))};
+    if (!confirm(`Save the ${kind} foundation for ${subject} in ${data.observer}’s notebook? It can appear on eligible linked turns. Earlier versions are kept.`)) return;
+    task(async () => {
+      checkBinding(space,person);
+      await book('/foundations',payload);
+      dialog.close();
+      $('notice').textContent = `Saved ${kind} foundation for ${subject}.`;
+    });
+  };
+  dialog.onclose = () => {
+    for (const node of [fields,themes,current,history]) node.replaceChildren();
+    $('seedForm').onsubmit = $('addTheme').onclick = null;
+    dialog.onclose = null;
+  };
+  if (!dialog.open) openForm(dialog);
+  dialog.scrollTop = 0;
 }
 function identity(person) {
   const space = sid, dialog = $('identityDialog');

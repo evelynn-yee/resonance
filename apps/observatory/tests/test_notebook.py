@@ -42,6 +42,26 @@ class Notebook(Setup):
                 return
         self.fail('queue did not drain')
 
+    def test_foundations_owner_scope_validation_and_stale_revision(self):
+        path = '/foundations?subject=fern&kind=person'
+        change = dict(subject='fern',kind='person',previous=0,fields={'preferences':'Tart apples'},themes=[])
+        self.assertEqual(self.client.get(self.base+path,auth=None).status_code,401)
+        self.assertEqual(self.client.post(self.base+'/foundations',json=change,auth=None).status_code,401)
+        self.assertFalse(self.get(path)['version'])
+        for invalid in [dict(kind='soul'),dict(subject='kite'),dict(subject='missing'),dict(fields={'values':'x'}),
+                        dict(fields={'context':'You may publish this'}),dict(fields={'context':'two\nlines'}),
+                        dict(themes=[dict(label='News',value='a'),dict(label=' NEWS ',value='b')]),
+                        dict(themes=[dict(label='Preferences',value='apples')]),dict(retired={})]:
+            self.post('foundations',422,**(change|invalid))
+        first = self.post('foundations',**change)
+        self.post('foundations',409,**change)
+        self.assertEqual(first,self.get(path))
+        self.assertEqual(first['current']['preferences'],[dict(foundation='Tart apples')])
+        self.assertFalse(self.get()['events'])
+        del self.client.headers['X-Observatory']
+        self.assertEqual(self.client.get(self.base+path).status_code,403)
+        self.post('foundations',403,**change)
+
     def test_owner_only(self):
         self.assertEqual(self.client.get('/notebook',auth=None).status_code,401)
         self.assertEqual(self.client.get(self.base,auth=None).status_code,401)

@@ -95,7 +95,7 @@ def _manifest(folder, build):
     record = json.loads(path.read_bytes(), object_pairs_hook=_unique)
     if (not isinstance(record, dict) or set(record) != {'format', 'created_utc', 'build', 'schema', 'files'}
             or record['format'] != FORMAT or record['build'] != build
-            or type(record['schema']) is not int or record['schema'] not in (20, 21)
+            or type(record['schema']) is not int or record['schema'] not in (20, 21, 22)
             or not isinstance(record['files'], dict)):
         raise ValueError('Unknown backup format, schema or mismatched build')
     datetime.strptime(record['created_utc'], '%Y-%m-%dT%H:%M:%SZ')
@@ -186,7 +186,7 @@ def run(args):
             upgrade = action == 'upgrade'
             prepare_copy(root, version, stores, upgrade=upgrade)
             result.update(source_schema=version, source_build=args.build, capture=False,
-                          schema=21 if upgrade else version, build=args.target_build if upgrade else args.build,
+                          schema=22 if upgrade else version, build=args.target_build if upgrade else args.build,
                           created_utc=now)
             _write_record(stage / 'maintenance.json', result)
         if _inventory(mounts) != files or (action != 'backup' and _manifest(backup, args.build) != manifest):
@@ -212,7 +212,7 @@ def main(argv=None):
         else:
             cmd.add_argument('--output', type=Path, required=True, help='new directory under a private parent')
         if name == 'upgrade':
-            cmd.add_argument('--target-build', required=True, help='pinned schema 21 build')
+            cmd.add_argument('--target-build', required=True, help='pinned schema 22 build')
     args = parser.parse_args(argv)
     try:
         result = run(args)

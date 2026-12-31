@@ -1,6 +1,6 @@
 # Observatory · private notebook pilot
 
-**Unreleased schema 21. No live rollout implied.** Use invented accounts on a
+**Unreleased schema 22. No live rollout implied.** Use invented accounts on a
 separate Linux host first. This is not the 0.5.1 scoring ZIP, the ordinary
 `compose.yaml`, or `deploy/compose.yaml`. Use the [standalone pilot file](../apps/observatory/compose.pilot.yaml)
 by itself. It declares one `observatory` service with **no published ports**. The

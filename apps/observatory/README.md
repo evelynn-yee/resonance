@@ -1,6 +1,6 @@
 # Observatory · Unraid handoff
 
-**Unreleased source, schema 21.** Published **0.5.1** is the synthetic scoring
+**Unreleased source, schema 22.** Published **0.5.1** is the synthetic scoring
 pilot, not this notebook build. Version strings and the local Compose image tag
 have not been bumped. Record the exact build; do not use a registry override
 or a floating image for this upgrade. For the published pilot, follow the
@@ -12,7 +12,7 @@ It does not train models or send data to Distillery. Choose a workflow:
 - **Dashboard** (`/`): run 18 preset cases offline or configure a llama.cpp
   scoring profile and review Inbox jobs. This sandbox does not feed the notebook.
 - **Memory notebook** (`/notebook`): manage observer spaces, contacts and
-  linked accounts, queue original reports and inspect the resulting memories.
+  linked accounts, edit optional [foundations](../../docs/memory-first.md#dream-0), queue original reports and inspect the resulting memories.
   Processing needs a separate worker. Default Compose starts neither that worker nor
   an OpenClaw reader or writer. Collection is off by default.
 
@@ -22,9 +22,9 @@ its active scorer and the notebook worker sends text to its configured models.
 Check saved prompts and destinations first. The included prompt is a generic
 demo; no private scoring policy, credentials or model weights are included.
 
-## Schema 21 · new mounts
+## Schema 22 · new mounts
 
-Startup never migrates a database. For a stopped schema 20 installation only,
+Startup never migrates a database. For a stopped schema 20 or 21 installation,
 see the [offline upgrade and cold restore guide](../../docs/notebook-maintenance.md).
 For an isolated single-container notebook rehearsal see the [pilot guide](../../docs/pilot-deployment.md). Preserve previous configuration and
 data directories as a stopped pair with their matching build. Use **new empty
@@ -215,7 +215,7 @@ those copies. Confirm the paths and exact image before running:
     docker compose run --rm --no-deps observatory python -m observatory.verify
 
 The verifier does not migrate. Use the pre-upgrade verifier for old backups,
-not this branch's verifier. Schema 21 checks the registry and spaces, SQLite
+not this branch's verifier. Schema 22 checks the registry and spaces, SQLite
 integrity, foreign keys, memory indexes and referenced profiles. Stop on any
 error. Before starting a restored service, check destinations, permissions and
 links (a backup can restore revoked access). Check the instance name, diagnostic

@@ -63,6 +63,28 @@ class Fixture(unittest.TestCase):
 
 
 class Cold(Fixture):
+    def test_restore_keeps_dream_zero_retirement_and_private_revision(self):
+        from observatory import dreaming, foundations, learning, memory_store
+        from test_memory_first import DreamScript, Map
+        with self.child.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            foundations.save(db, foundations.Edit(subject='fern',kind='person',previous=0,
+                             fields={'preferences':'Pears','context':'Near a lake'},themes=[]))
+        self.assertTrue(memory_store.enqueue(self.child,event='change',subject='fern',text='Apples',
+                                            origin='user',scope='synthetic',authorized=True))
+        worker = learning.Worker(self.child,DreamScript(),Map())
+        worker.step()
+        self.assertEqual(dreaming.consolidate(worker),1)
+        memory_store.withdraw(self.child,'change')
+        self.cli('backup')
+        self.cli('restore')
+        with spaces.lookup(self.store(self.base / 'restore'),self.sid).connection() as db:
+            state = foundations.describe(db,'fern','person')
+            self.assertTrue(state['older'])
+            self.assertEqual(state['retired'],{'preferences':'developed'})
+            self.assertEqual(state['current'],{'context':[dict(foundation='Near a lake')]})
+            self.assertEqual(state['fields']['preferences'],'Pears')
+
     def test_exact_copy_and_safe_restore(self):
         self.root.update(storage.Settings(instance_name='Cold marker'))
         token = self.root.run_check()
@@ -171,12 +193,12 @@ class Cold(Fixture):
         self.assertEqual(snapshot(self.source), before)
 
     def test_version_spoof_missing_trigger_and_corruption(self):
-        for version in (0, 19, 20, 22):
+        for version in (0, 19, 20, 21, 23):
             with self.child.connection() as db:
                 db.execute(f'PRAGMA user_version={version}')
             self.cli('backup', bad=True)
         with self.child.connection() as db:
-            db.execute('PRAGMA user_version=21')
+            db.execute('PRAGMA user_version=22')
             db.execute('DROP TRIGGER immutable_memory')
         self.cli('backup', bad=True)
         self.child.db.write_bytes(b'CANARY')

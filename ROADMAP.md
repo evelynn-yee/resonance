@@ -2,7 +2,7 @@
 
 ## Observatory notebook: pre-pilot track
 
-**Checkpoint:** schema 21 on the episodes branch. Implemented isolated observer
+**Checkpoint:** schema 22 with optional [Dream #0 foundations](docs/memory-first.md#dream-0). Implemented isolated observer
 spaces, linked accounts, hybrid lexical/semantic recall, optional attributed
 conversation episodes, original evidence review, reversible compaction, owner
 journal, default hybrid dreams, stable fields and dynamic themes, and conditional

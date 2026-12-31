@@ -3,7 +3,7 @@ import json
 import time
 import logging
 
-from . import compaction, hybrid, incremental, journal, memory_store as ms, retention
+from . import compaction, foundations, hybrid, incremental, journal, memory_store as ms, retention
 from .fields import FIELDS, REFLECTIVE
 from .memory_text import GRANT
 from .memory_models import limit_field
@@ -144,6 +144,7 @@ def _commit(worker, clock, trigger, request, *, cache=None):
             # are dependencies when a receipt is corrected or withdrawn.
             card = ms.add(db,subject,view,'card',body,vector,sources=list(items))
             db.execute('INSERT INTO dream_cards VALUES(?,?)', (run,card))
+            foundations.published(db,subject,view,body,run)
         compaction.compact(db)
         db.execute('UPDATE reflection_clock SET last_success=?',(time.time() if clock is None else clock,))
     return len(pending)
