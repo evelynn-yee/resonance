@@ -339,7 +339,11 @@ journal. Changing the default does not change capture, schedules or providers.
 The interpreter also sees eligible journal entries for strict paraphrase checks and grouping; the reflector
 selects representatives. No new endpoint. Owner card bodies additionally have
 `journal:[{value,citations,verdict}]` (supported or reflection) and `themes`
-(mapping slot to one-based entry number in that revision). Both are owner-only,
+(mapping slot to a one-based entry number, or with `--semantic-themes`, an
+ordered pair `[first,second]` in that revision). A joint theme ends with both
+unchanged values separated by one space and cites their ordered, deduplicated
+union. No index can back two slots. `theme_status` may additionally show
+`duplicate` for a temporarily hidden authored theme. Both journal and links are owner-only,
 not embedded. Five nullable foundation keys per perspective are listed in
 `FOUNDATIONS`; only assigned `theme_01` through `theme_15` slots appear.
 Direct cards additionally accept a single `{"foundation":"..."}` instead of

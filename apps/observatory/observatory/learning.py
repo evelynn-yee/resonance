@@ -91,9 +91,12 @@ class Interrupted(Exception):
 
 
 class Worker:
-    def __init__(self, store, models, embedder, *, similarity=.56, dream_interval=None):
+    def __init__(self, store, models, embedder, *, similarity=.56, dream_interval=None, semantic_themes=False):
         if not 0 < similarity <= 1 or (dream_interval is not None and not 1 <= dream_interval <= 31536000):
             raise ValueError('Invalid similarity or dreaming setting')
+        if type(semantic_themes) is not bool or (semantic_themes and getattr(models,'hybrid',False) is not True):
+            raise ValueError('Semantic themes require hybrid dreaming')
+        self.semantic_themes = semantic_themes
         self.store, self.models, self.embedder = store, models, embedder
         self.similarity, self.interval = similarity, dream_interval
         with store.connection() as db:

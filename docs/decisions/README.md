@@ -514,3 +514,57 @@ Schema 22 adds a separate revision table, index and mutation guards. This
 extends decision 031's offline-only approach: upgrade a verified schema 20 or
 21 copy, never a live mount. Pair the new reader with the matching connector.
 See [owner workflow](../memory-first.md#dream-0) and [contract](../../contracts/README.md#owner-notebook-schema-22).
+
+## 038 · Consolidate the visible themes, never the source history
+
+Decision 037 handled exact normalized titles. This optional hybrid pass handles
+renaming and overlap *after* the ordinary shortlist and title reviews. It does
+not rewrite journal entries, fill vacated slots with lower-ranked guesses, or
+feed an old card into the next dream. A new dream can separate learned themes
+again. No new model destination, service, vector table or persistent cluster ID.
+
+- **Find candidates cheaply.** Within one notebook, subject and perspective,
+  embed complete titled descriptions in groups of at most eight. Compare at
+  most 15 visible learned themes, then up to 15 active custom themes with one
+  another and the surviving learned themes. Take the union of each item's two
+  closest eligible neighbors at cosine ≥0.55. These are trial parameters, not
+  measured cutoffs. A crowd of close neighbors may conceal a duplicate.
+- **Make a direct judgment.** Classify independent pairs, up to eight per
+  generation. The reflector sees learned pairs. The local scorer sees pairs
+  containing authored text, separately, after all learned content is fixed.
+  Equivalent learned entries keep the higher ranked representative. Do not
+  infer A=C from A=B and B=C. Do not flatten different reflection status,
+  questions or recognized qualifications in an equivalence/join. Keep merely
+  related or uncertain interests separate. Heuristics are English backstops.
+- **Combine without inventing a bridge.** Complementary learned entries can
+  share the first title only if both intact passages, their citation union and
+  the title pass another joint review, including omissions. Otherwise retain
+  both. The private verifier checks the two original one-based journal links,
+  exact text suffix and ordered citation union. Withdrawal still invalidates the
+  whole card; journal recovery is unchanged.
+- **Do not guess time.** For learned evolution or conflict review the pair's
+  cited readings for explicit direction, never infer it from slot order. If
+  unresolved, retain possible developments side by side but withhold a direct
+  conflict. The ordinary per-theme reviews already check uncited evidence.
+- **Keep authorship separate.** Only strict equivalents among owner themes
+  hide the later one as `duplicate`. Reconsider on subsequent enabled dreams;
+  editing the theme list clears temporary hiding. A reviewed learned equivalent,
+  same-interest evolution or direct conflict retires the corresponding starting
+  theme as `developed`, as with an exact title. This is permanent, including
+  after withdrawal; false positives matter. Complementary authored text never
+  joins a learned claim. Author-only comparisons can update foundation history
+  without creating memories or incrementing the learned-card revision count.
+- **Reuse narrow decisions.** Incremental workers cache only the relation for
+  an exact ordered pair with matching scope, text, citations, model route and
+  embedding revision, under the existing worker-local cache limits. Recompute
+  neighbors, direction and joint evidence checks. Manual/full dreams clear
+  reuse. Budget overruns, invalid vectors or judgments and concurrent edits
+  discard the whole plan. Changes publish in the normal dream transaction.
+
+This is off by default because owner descriptions now reach both the configured
+embedding endpoint and the scorer. See [operation and limitations](../memory-first.md#semantic-theme-matching).
+The offline [fixtures](../../apps/observatory/tests/test_theme_match.py) force
+both good and misleading similarities and scripted model replies. They test
+routing, provenance, split/merge behavior, rollback and reuse, not recall,
+false-merge rates or model quality. Calibrate with a labeled comparison set
+(including near misses and reversals) before considering a default change.

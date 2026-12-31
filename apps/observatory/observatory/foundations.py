@@ -1,4 +1,4 @@
-"""Dream #0 is authored background, never a dream, receipt, vector or citation."""
+"""Dream #0 is authored background, never a receipt, stored vector or citation."""
 import json
 import unicodedata
 from typing import Literal
@@ -80,7 +80,7 @@ def _title(text):
 
 def _displace(state, fields):
     retired = state['retired']
-    start = len(retired)
+    start = retired.copy()
     for name in state['fields']:
         if fields.get(name):
             retired.setdefault(name,'developed')
@@ -88,23 +88,46 @@ def _displace(state, fields):
     free = sum(not fields.get(slot) for slot in THEMES)
     for item in state['themes']:
         name = theme_key(item['label'])
-        if name in retired:
+        if name in retired and retired[name]!='duplicate':
             continue
         if name in learned:
             retired[name] = 'developed'
+        elif name in retired:
+            continue
         elif free:
             free -= 1
         else:
             retired[name] = 'displaced'
-    return len(retired) != start
+    return retired != start
 
 
-def published(db, subject, view, body, dream):
+def held(db,subject,kind):
+    from . import recall
+    view = 'self' if kind=='soul' else kind
+    return recall._held(db,subject,view) or db.execute("""SELECT 1 FROM experiences WHERE subject=?
+            AND perspective=? AND state IN ('pending','review') LIMIT 1""",(subject,view)).fetchone() is not None
+
+
+def _permanent(state):
+    return {k:v for k,v in state['retired'].items() if v!='duplicate'}
+
+
+def apply(db,subject,kind,fields,dream,decisions):
+    version, _, _, state = latest(db,subject,kind)
+    if not version:
+        return
+    before = state['retired'].copy()
+    if decisions is not None:
+        state['retired'] = _permanent(state) | decisions
+    _displace(state,fields)
+    if state['retired']!=before:
+        _append(db,subject,kind,state,dream)
+
+
+def published(db, subject, view, body, dream, decisions=None):
     """Only within the transaction publishing a successfully reviewed card."""
     kind = 'soul' if view == 'self' else view
-    version, _, _, state = latest(db, subject, kind)
-    if version and _displace(state, json.loads(body)['fields']):
-        _append(db, subject, kind, state, dream)
+    apply(db,subject,kind,json.loads(body)['fields'],dream,decisions)
 
 
 def save(db, item):
@@ -113,7 +136,7 @@ def save(db, item):
     if version != item.previous:
         raise Reject(409, 'The foundation changed. Reopen it before editing.')
     state = item.model_dump(include={'fields','themes'})
-    state['retired'] = old['retired'].copy()
+    state['retired'] = old['retired'].copy() if state['themes']==old['themes'] else _permanent(old)
     # Removing a value is an explicit owner withdrawal; no automatic fallback
     # to an earlier revision. Changing a different slot never reactivates it.
     view = 'self' if item.kind == 'soul' else item.kind
@@ -182,9 +205,12 @@ def verify(db, *, root):
             check_scope(db,subject,kind)
             state = json.loads(body)
             retired = state.pop('retired')
-            if not isinstance(retired,dict) or any((k not in FOUNDATIONS[kind] and not k.startswith('theme:'))
-                    or v not in ('developed','displaced') for k,v in retired.items()):
+            edit = Edit(subject=subject,kind=kind,previous=0,**state)
+            labels = {theme_key(t.label) for t in edit.themes}
+            if not isinstance(retired,dict) or any(
+                    (k not in FOUNDATIONS[kind] and not k.startswith('theme:')) or
+                    (v not in ('developed','displaced') and not (v=='duplicate' and k in labels))
+                    for k,v in retired.items()):
                 raise ValueError('Invalid displacement')
-            Edit(subject=subject,kind=kind,previous=0,**state)
         except (ValueError,KeyError,TypeError,AttributeError,Reject) as exc:
             raise RuntimeError('Invalid foundation history') from exc

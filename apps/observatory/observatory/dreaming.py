@@ -3,7 +3,7 @@ import json
 import time
 import logging
 
-from . import compaction, foundations, hybrid, incremental, journal, memory_store as ms, retention
+from . import compaction, foundations, hybrid, incremental, journal, memory_store as ms, retention, theme_match
 from .fields import FIELDS, REFLECTIVE
 from .memory_text import GRANT
 from .memory_models import limit_field
@@ -75,7 +75,8 @@ def consolidate(worker, *, clock=None, request=None, retry=0, spent=0):
             return _commit(worker, clock, trigger, request)
         with model.cycle(str(worker.store.db), refresh=trigger != 'scheduled', spent=spent):
             revised = _commit(worker, clock, trigger, request, cache=model)
-        logging.info('Dream full=%s reflection_calls=%d reused_batches=%d', model.full, model.calls, model.hits)
+        logging.info('Dream full=%s reflection_calls=%d reused_batches=%d reused_pairs=%d',
+                     model.full, model.calls, model.hits, model.theme_hits)
         return revised
     except Exception as exc:
         # Never log provider responses or the submitted evidence.
@@ -114,6 +115,8 @@ def _commit(worker, clock, trigger, request, *, cache=None):
         scores = [decision for (subject,view),items in decks.items()
                   for decision in retention.plan(db,worker,subject,view,items,checkpoint,refresh)]
         pending = []
+        matches = {}
+        semantic = getattr(worker,'semantic_themes',False) is True
         for (subject,view),items in decks.items():
             kind = 'soul' if view == 'self' else view
             if cache is not None:
@@ -123,6 +126,11 @@ def _commit(worker, clock, trigger, request, *, cache=None):
             if getattr(worker.models, 'hybrid', False) is True:
                 survivors = [] if previous else journal.recover(db, subject, view, items)
                 body = hybrid.build(worker.models, kind, items, prior, checkpoint, recovered=survivors)
+                if semantic:
+                    body = theme_match.learned(worker,kind,body,checkpoint,items)
+                    card = json.loads(body)
+                    matches[subject,kind] = {k:card[k] for k in ('themes','fields','citations')}
+                    del card
             elif 'journal' in prior:
                 raise ValueError('Choose hybrid dreaming to preserve this notebook journal')
             else:
@@ -134,6 +142,20 @@ def _commit(worker, clock, trigger, request, *, cache=None):
                 continue
             vector = worker.vector(ms.searchable('card',body))
             pending.append((subject,view,items,previous,body,vector))
+        dispositions = {}
+        if semantic:
+            # Author-only scopes also participate, but never create a memory.
+            # Use the freshly reviewed projection even when its bytes didn't change.
+            scopes = db.execute('SELECT DISTINCT subject,kind FROM foundation_versions').fetchall()
+            for subject,kind in scopes:
+                checkpoint()
+                state = foundations.latest(db,subject,kind)[3]
+                if not state['themes'] or foundations.held(db,subject,kind):
+                    continue
+                card = matches.get((subject,kind),{})
+                if cache is not None:
+                    cache.select(subject)
+                dispositions[subject,kind] = theme_match.authored(worker,kind,state,card,checkpoint)
         db.execute('BEGIN IMMEDIATE')
         checkpoint()
         run = _record(db, trigger, request, revised=len(pending))
@@ -144,7 +166,11 @@ def _commit(worker, clock, trigger, request, *, cache=None):
             # are dependencies when a receipt is corrected or withdrawn.
             card = ms.add(db,subject,view,'card',body,vector,sources=list(items))
             db.execute('INSERT INTO dream_cards VALUES(?,?)', (run,card))
-            foundations.published(db,subject,view,body,run)
+            kind = 'soul' if view=='self' else view
+            foundations.published(db,subject,view,body,run,dispositions.pop((subject,kind),None))
+        for (subject,kind),decisions in dispositions.items():
+            fields = matches.get((subject,kind),{}).get('fields',{})
+            foundations.apply(db,subject,kind,fields,run,decisions)
         compaction.compact(db)
         db.execute('UPDATE reflection_clock SET last_success=?',(time.time() if clock is None else clock,))
     return len(pending)

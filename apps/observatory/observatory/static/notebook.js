@@ -219,7 +219,7 @@ function memory(a,r) {
       const journal = el('details');
       journal.append(el('summary',`Private reflection journal · ${r.body.journal.length}`));
       journal.append(el('small','Not sent to chat. Themed entries above are reviewed separately.'));
-      const slots = new Map(Object.entries(r.body.themes).map(([slot,id])=>[id,slot]));
+      const slots = new Map(Object.entries(r.body.themes).flatMap(([slot,id])=>[id].flat().map(i=>[i,slot])));
       r.body.journal.forEach((note,i)=>{
         const section = el('div',null,'field');
         section.append(el('small',`#${i+1} · ${note.verdict} · ${slots.get(i+1) || 'journal only'}`),el('p',note.value));
@@ -476,7 +476,7 @@ async function foundation(person, kind, before) {
     const label = input('Theme label', item.label, 64, box, true);
     const text = input('Description', item.value, 600, box, true);
     label.name = 'label'; text.name = 'value';
-    if (item.status) box.append(chip(item.status + ' · inactive'));
+    if (item.status) box.append(chip(item.status === 'duplicate' ? 'Duplicate · hidden until reconsidered' : item.status + ' · inactive'));
     if (!before) box.append(button('Remove', () => { box.remove(); $('addTheme').hidden = false; }));
     themes.append(box);
     if (themes.childElementCount >= 15) $('addTheme').hidden = true;

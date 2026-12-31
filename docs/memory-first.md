@@ -40,7 +40,7 @@ Descriptions are not instructions, evidence of shared events or permission.
 A learned answer replaces the corresponding starting value permanently, not
 just until the next rebuild. A pending or held reading can hide starting
 values temporarily. New learned themes have priority over starting themes;
-labels match ignoring case and spacing, not by meaning. If 15 slots fill,
+by default labels match ignoring case and spacing. [Semantic matching](#semantic-theme-matching) is optional. If 15 slots fill,
 trailing starting themes retire first. Unchallenged values do not expire on
 a timer. See [decision 037](decisions/README.md#037--dream-0-is-a-starting-card-not-an-invented-experience).
 
@@ -466,3 +466,32 @@ retired revision only after checking surviving citations and fresh omissions.
 [Journal continuity](journal-continuity.md) describes the conditions and the
 non-destructive deduplication step. Review the [implementation decisions](decisions/README.md)
 before adopting. No content on a card grants authority to perform an action.
+
+### Semantic theme matching
+
+**Optional; off by default.** Add `--semantic-themes` to a hybrid `dream` or
+`run` command. With incremental reuse explicitly use `--hybrid --incremental`
+and the normal cache and budget settings. For the single-container pilot,
+see [local processing](pilot-deployment.md). This is not a live editor check:
+save the themes, run a dream, then compare the current card and revision history.
+
+Only enable on a notebook whose active custom descriptions may go to the
+configured embedding endpoint and local scorer. This includes contacts with
+no receipts. No authored wording enters learned writing or evidence review.
+Learned comparisons use the configured reflector; a remote reflector can incur
+additional costs. Calls count toward the reflection limit; embedding batches
+are separate. No new calls on linked turns. Disabling stops future comparisons,
+not past revisions. Editing a custom theme list reopens temporarily hidden
+duplicates; permanent learned replacements do not revert.
+
+*Skywatching* and *Stargazing* might become one entry. *Astrophotography*
+can remain independent even with very high similarity. For two complementary
+learned observations, both journal entries point to the same visible slot.
+Owner descriptions never supply part of that combined text. Only the final
+shortlist is considered; an empty slot need not be refilled. No semantic
+threshold guarantees a correct merge. See [decision 038](decisions/README.md#038--consolidate-the-visible-themes-never-the-source-history).
+
+Use matching builds for the worker, web UI and verifier. SQLite tables and the
+linked wire format are unchanged; older schema-22 prototypes cannot validate
+a two-entry journal link or a `duplicate` disposition. Keep a pre-trial backup
+and its matching build, not just the schema number.

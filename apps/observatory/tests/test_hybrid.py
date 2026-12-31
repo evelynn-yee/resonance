@@ -122,7 +122,8 @@ class Hybrid(Setup):
                     memory_worker.main()
                     self.assertIs(worker.call_args.args[1].hybrid,expected)
         for flags in [('dream','--classic','--hybrid'),('run','--hybrid','--incremental'),
-                      ('submit','--classic'),('inspect','--hybrid')]:
+                      ('submit','--classic'),('inspect','--hybrid'),('drain','--semantic-themes'),
+                      ('dream','--classic','--semantic-themes'),('run','--incremental','--semantic-themes')]:
             with patch('sys.argv',['worker','space',*flags]),patch('sys.stderr',io.StringIO()),self.assertRaises(SystemExit) as err:
                 memory_worker.main()
             self.assertEqual(err.exception.code,2)

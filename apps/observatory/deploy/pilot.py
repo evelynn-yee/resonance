@@ -104,6 +104,8 @@ def worker_config(settings, profile):
     argv = ['observatory.memory_worker', settings['PILOT_SPACE'], 'run', '--hybrid',
             '--interpreter', 'llama/' + local.model, '--profile', str(profile),
             '--reflection-limit', str(limit)]
+    if settings.get('PILOT_SEMANTIC_THEMES') == 'on':
+        argv.append('--semantic-themes')
     if seconds := settings.get('PILOT_DREAM_SECONDS'):
         require(1 <= int(seconds) <= 31536000, 'Invalid dream interval')
         argv += ['--dream-seconds', str(int(seconds))]
@@ -119,6 +121,8 @@ def enabled(settings):
     require(reader in ('off', 'on'), 'Invalid reader switch')
     require(capture in ('off', 'synthetic', 'personal'), 'Invalid capture scope')
     require(process in ('off', 'local'), 'Invalid processing switch')
+    themes = settings.get('PILOT_SEMANTIC_THEMES','off')
+    require(themes=='off' or (themes=='on' and process=='local'), 'Semantic themes require local processing')
     roles = ['web']
     if reader == 'on':
         require(re.fullmatch('[a-zA-Z0-9._:-]{1,80}', settings.get('PILOT_INSTANCE', '')),

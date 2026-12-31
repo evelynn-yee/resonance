@@ -73,6 +73,8 @@ def main():
                       help='journal, foundations and themes (default unless --incremental alone)')
     mode.add_argument('--classic', dest='hybrid', action='store_false', default=None,
                       help='use the previous field-based dream without a journal')
+    p.add_argument('--semantic-themes',action='store_true',
+                   help='compare active custom themes via the embedding service and local scorer (hybrid only)')
     p.add_argument('--incremental', action='store_true', help='reuse exact first-pass batches in this worker only')
     p.add_argument('--dream-revision', help='operator revision of the model and transport (not a secret)')
     p.add_argument('--full-every', type=int, help='rebuild after N cycles including the full one (2–30)')
@@ -80,6 +82,9 @@ def main():
     args = p.parse_args()
     policy = None
     controls = (args.dream_revision, args.full_every, args.reflection_limit)
+    if args.semantic_themes and (args.action not in ('run','dream') or args.hybrid is False or
+                                 (args.incremental and args.hybrid is not True)):
+        p.error('Semantic themes require hybrid run or dream')
     if args.hybrid is not None and args.action not in ('run','dream'):
         p.error('Dream modes require run or dream')
     reflection_limit = None
@@ -136,7 +141,8 @@ def main():
                        reflection_limit=reflection_limit)
     except ValueError as exc:
         p.error(str(exc))
-    worker = learning.Worker(store,brain,model,similarity=args.similarity,dream_interval=args.dream_seconds)
+    worker = learning.Worker(store,brain,model,similarity=args.similarity,dream_interval=args.dream_seconds,
+                             semantic_themes=args.semantic_themes)
     if args.action == 'run':
         stop = threading.Event()
         for sig in (signal.SIGINT,signal.SIGTERM):

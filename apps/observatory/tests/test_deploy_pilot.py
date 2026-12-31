@@ -182,12 +182,23 @@ class Pilot(PilotIO, unittest.TestCase):
         self.assertIn(reason, result.stderr)
         self.assertNotIn(self.token('web'), result.stderr)
 
+    def test_semantic_matching_worker_opt_in(self):
+        from deploy import pilot
+        profile = self.root/'keys/profile.json'
+        settings = self.env | dict(PILOT_PROCESS='local',PILOT_SPACE='e'*32,PILOT_MODEL_NETWORK='internal')
+        self.assertNotIn('--semantic-themes',pilot.worker_config(settings,profile)[0])
+        settings['PILOT_SEMANTIC_THEMES'] = 'on'
+        self.assertIn('worker',pilot.enabled(settings))
+        self.assertIn('--semantic-themes',pilot.worker_config(settings,profile)[0])
+
     def test_refuse_unapproved_launch(self):
         self.refused('revision mismatch', PILOT_REVISION='b'*40)
         self.refused('Invalid reader', PILOT_READER='true')
         self.refused('reader binding', PILOT_CAPTURE_SCOPE='synthetic')
         self.refused('Invalid capture scope', PILOT_CAPTURE_SCOPE='1')
         self.refused('Invalid processing', PILOT_PROCESS='yes')
+        self.refused('Semantic themes', PILOT_SEMANTIC_THEMES='on')
+        self.refused('Semantic themes', PILOT_PROCESS='local', PILOT_SEMANTIC_THEMES='yes')
         self.refused('Missing private model override', PILOT_PROCESS='local')
         self.refused('one notebook ID', PILOT_READER='on', PILOT_CAPTURE_SCOPE='synthetic')
         self.env.update(PILOT_SPACE='e'*32, PILOT_MODEL_NETWORK='internal')
@@ -258,6 +269,7 @@ class Pilot(PilotIO, unittest.TestCase):
             self.assertEqual(set(spec['services']), {'observatory'})
             svc = spec['services']['observatory']
             self.assertEqual(svc['image'], 'resonance-observatory-pilot:'+REVISION)
+            self.assertEqual(svc['environment']['PILOT_SEMANTIC_THEMES'],'off')
             self.assertNotIn('ports', svc)
             self.assertTrue(svc['read_only'])
             self.assertEqual(svc['cap_drop'], ['ALL'])

@@ -232,6 +232,11 @@ firewall, host and attached containers separately. Don't start if unavailable.
   scoring or embedding). Leave `PILOT_DREAM_SECONDS` empty unless explicitly
   scheduling 1–31536000 seconds. An explicit request still counts; a due
   cycle may start immediately on resume.
+- `PILOT_SEMANTIC_THEMES=off` by default. Only with `PILOT_PROCESS=local`,
+  `on` allows the worker to compare active custom themes using the private
+  embedding service and scorer, even before the first receipt. Check approval
+  for these descriptions and the extra [dream calls](memory-first.md#semantic-theme-matching).
+  This does not enable capture, create a schedule or start the worker itself.
 - Stop the existing container. Use `pm() { pc -f compose.pilot-model.yaml "$@"; }`
   and `pm create --force-recreate observatory`. Attach the approved endpoint
   on `pilot-a_models` with alias `pilot-model` and check its readiness.

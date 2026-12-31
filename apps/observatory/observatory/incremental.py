@@ -1,4 +1,4 @@
-"""Optional, worker-private reuse of first-level dream reductions only."""
+"""Optional, worker-private reuse of first-level reductions and opt-in theme comparisons."""
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
@@ -83,7 +83,7 @@ class Models(mm.Models):
         if type(spent) is not int or not 0 <= spent <= self.policy.max_calls:
             self._next = None
             raise ValueError('Invalid prior reflection count')
-        self.calls, self.hits = spent, 0
+        self.calls, self.hits, self.theme_hits = spent, 0, 0
         try:
             yield
             # The outermost context exits only AFTER SQLite committed.
@@ -168,3 +168,21 @@ class Models(mm.Models):
         if len(self._next) < self.LIMIT:
             self._next[key] = saved
         return json.loads(saved[1])
+
+    def theme_cache(self, kind, role, prompt, payload, refs, embedder, seed_pass):
+        """Scope by exact ordered pair, sources, model route and embedding revision."""
+        if not self.reuse or self._next is None:
+            return None,None
+        from .memory_store import revision
+        scope = [kind,seed_pass,embedder.profile.model,revision(embedder),payload]
+        key = self._key(self._subject,role,'theme-pair-v1:'+prompt,scope,[dict(citations=refs)])
+        saved = self._previous.get(key)
+        if saved is None:
+            return key,None
+        self.remember_theme(key,refs,saved[1])
+        self.theme_hits += 1
+        return key,saved[1]
+
+    def remember_theme(self, key, refs, verdict):
+        if len(self._next)<self.LIMIT:
+            self._next[key] = (refs,verdict)
