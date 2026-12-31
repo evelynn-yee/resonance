@@ -34,11 +34,13 @@ with disposable accounts. The scoring pilot is not this notebook. No live rollou
   on synthetic paired mounts, including the actual schema 20 predecessor.
 - [x] [Private stack](docs/pilot-deployment.md), local process shutdown and
   rollback, Compose rendering, connector, browser and cross-project regressions.
-- [ ] Verify the [manual Gitea Docker rehearsal](docs/pilot-deployment.md#manual-gitea-rehearsal-disposable-docker-in-docker-only)
-  on an isolated runner, including synthetic cold restore and teardown.
-- [ ] **Before M16**: run `scripts/pilot-build` and `scripts/pilot-containers`
-  on an approved disposable Docker host. Confirm local pool permissions,
-  pinned image, private networks and sockets, recreation and switch-back on
+- [x] [Manual Gitea Docker rehearsal](docs/pilot-deployment.md#manual-gitea-rehearsal-disposable-docker-in-docker-only)
+  passed on the isolated runner at `c29072e2b5c8`: four healthy roles,
+  capture revocation, mount switch-back, validated cold restore with fresh
+  keys and teardown. The image was not published or retained.
+- [ ] **Before M16**: repeat `scripts/pilot-build` and `scripts/pilot-containers`
+  on disposable mounts on the approved Unraid host. Confirm local pool
+  permissions, pinned image, private networks, recreation and switch-back on
   the intended host. Retain the matching build and rehearse cold restoration
   there. No live test until this passes. Host access and a reviewed base image
   are operator prerequisites, not things to infer from local test results.
