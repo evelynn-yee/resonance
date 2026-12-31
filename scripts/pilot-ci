@@ -9,7 +9,14 @@ base=python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5
 image="resonance-observatory-pilot:$revision"
 probe=(apps/observatory/.venv/bin/python -I -B apps/observatory/deploy/runner_rehearsal.py "$revision")
 "${probe[@]}" --preflight
-scripts/pilot-smoke
+# The Debian job installs packages as root. The launcher must never run as
+# root, even in a synthetic process test. No endpoint or credentials needed.
+if (( EUID == 0 )); then
+  setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \
+    env -i PATH="$PATH" scripts/pilot-smoke
+else
+  env -i PATH="$PATH" scripts/pilot-smoke
+fi
 existing=$(docker image ls -q --no-trunc --filter "reference=$image")
 [[ -z $existing ]]
 # Keep the build output visible; the builder's final line is the checked image ID.
