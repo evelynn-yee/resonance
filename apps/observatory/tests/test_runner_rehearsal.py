@@ -63,13 +63,15 @@ class Rehearsal(unittest.TestCase):
 
     def test_real_service_command_path_and_cleanup(self):
         case = runner.Runner('test_runner')
+        case.env = {}
         case.project, case.expected_image = 'obs-smoke-fixture', 'sha256:'+'d'*64
         case.compose = Mock(side_effect=['', 'web-id', '', ''])
         case.docker = Mock(side_effect=[case.expected_image, '', 'healthy', 'none', '0', '', ''])
-        case.helper = Mock(side_effect=[0o600, None, None])
+        case.helper = Mock(side_effect=[0o600, None, None, None, None, None, None])
         with case.service('web'):
             pass
         case.dispose()
+        self.assertEqual(case.compose.call_args_list[0].args[-1], 'observatory')
         self.assertIn('--no-build', case.compose.call_args_list[0].args)
         self.assertIn('never', case.compose.call_args_list[0].args)
         case.compose.assert_called_with('down')
@@ -95,29 +97,12 @@ class Rehearsal(unittest.TestCase):
                 return json.loads(subprocess.check_output([sys.executable,'-B','-c',self.program],
                     text=True,input=json.dumps([action,pair or self.root.name,args]),timeout=20))
 
-            def path(self, role):
-                return self.root/'sockets'/role/'pilot.sock'
-
             @contextmanager
-            def service(self, role):
-                root = self.root
-                if not (root/'REVISION').exists():
-                    (root/'REVISION').write_text(self.env['PILOT_REVISION'])
-                # Match the container's directory layout using hard links for
-                # regular keys and a real directory move for its private socket.
-                (root/role).mkdir(exist_ok=True)
-                if not (root/role/'credential').exists():
-                    os.link(root/'keys'/role,root/role/'credential')
-                    if role != 'worker':
-                        (root/'sockets'/role).rename(root/role/'private')
-                        (root/'sockets'/role).symlink_to(root/role/'private')
-                    else:
-                        os.link(root/'profile.json',root/role/'profile.json')
-                with runner.host.Pilot.service(self,role):
+            def service(self, *roles):
+                if not (self.root/'REVISION').exists():
+                    (self.root/'REVISION').write_text(self.env['PILOT_REVISION'])
+                with runner.host.Pilot.service(self,*roles):
                     yield
-
-            def probe(self,role):
-                return runner.host.Pilot.probe(self,role)
 
             def compose(self,*args):
                 self.assertEqual(args,('ps','--status','running','-q'))

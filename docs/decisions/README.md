@@ -436,7 +436,7 @@ initiative. Apply these [supplemental checks](../correction-safety.md) after
 independent evidence review in both dream modes, including named themes.
 Conservative English vetoes are imperfect. Measure false holds too.
 
-## 034 · Separate operator, read, write and processing services
+## 034 · Separate operator, read, write and processing services (superseded by 036)
 
 Keep the scoring image's normal entry point. For the isolated notebook use
 a separate pinned [Compose project](../pilot-deployment.md) with role-specific
@@ -456,3 +456,21 @@ and socket requests on the daemon side instead. Pin checkout and image,
 keep the worker paused, and prove a cold restore independently of switching
 back to the original mounts. No publishing, deployment or production data;
 this cannot stand in for the target storage and permissions check.
+
+## 036 · One application container, independently enabled processes
+
+Prefer one installation, configuration file, health status and lifecycle over
+isolating trusted components of the same SQLite application in separate
+containers. Keep operator access, linked reading, capture and learning distinct:
+separate sockets, credentials, child environments and notebook permissions.
+A Linux supervisor starts web first, optional endpoints next and processing
+last. Fail the unit if a required child exits; stop all children on termination.
+Do not let a missing reader turn into unattended capture, or a failed worker
+look like a healthy deployment. Changes require recreation of the whole unit.
+
+This trades per-container filesystem/network isolation and independent restarts
+for simpler operation. Treat all processes as trusted with every mounted file
+and, when explicitly attached, the dedicated model network. Default to no
+network and no collection. Keep the model server and OpenClaw outside the
+application. No database or wire migration. The four-container rehearsal does
+not certify this new topology. See the [operator guide](../pilot-deployment.md).

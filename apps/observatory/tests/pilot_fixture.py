@@ -13,30 +13,23 @@ def save(path, value):
     path.chmod(0o600)
 
 
-def arrange(root, uid, gid):
-    (root/'keys').mkdir(mode=0o700)
-    (root/'sockets').mkdir(mode=0o700)
-    for role in ('web', 'reader', 'writer', 'worker'):
-        (root/role/'credential').rename(root/'keys'/role)
-        (root/role/'private').rename(root/'sockets'/role)
-    (root/'worker/profile.json').rename(root/'profile.json')
-    if os.getuid() == 0:
-        for path in root.rglob('*'):
-            os.chown(path, uid, gid)
-
-
 class PilotIO:
     def install(self, name):
         root = self.tmp/name
-        root.mkdir()
+        root.mkdir(mode=0o700)
         save(root/'REVISION', REVISION)
-        for folder in ('config', 'data'):
+        for folder in ('config', 'data', 'keys', 'sockets'):
             (root/folder).mkdir(mode=0o700)
         for role in ('web', 'reader', 'writer', 'worker'):
-            (root/role/'private').mkdir(mode=0o700, parents=True)
-            save(root/role/'credential', secrets.token_hex(32))
-        save(root/'worker/profile.json', json.dumps(dict(url='http://pilot-model:8080', model='fixture')))
+            save(root/'keys'/role, secrets.token_hex(32))
+        save(root/'keys/profile.json', json.dumps(dict(url='http://pilot-model:8080', model='fixture')))
         return root
+
+    def path(self, role):
+        return self.root/'sockets'/role/'pilot.sock'
+
+    def token(self, role):
+        return (self.root/'keys'/role).read_text().strip()
 
     def request(self, role, path, body=None, *, status=200, key=None):
         transport = httpx.HTTPTransport(uds=str(self.path(role)))

@@ -14,7 +14,6 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tests'))
 from test_deploy_pilot import PILOT, Pilot
-from pilot_fixture import arrange
 
 
 class Containers(Pilot):
@@ -42,19 +41,21 @@ class Containers(Pilot):
     def compose(self, *args):
         self.env['PILOT_ROOT'] = str(self.root)
         return self.docker('compose', '-p', self.project, '--env-file', str(self.tmp/'empty.env'),
-                           '-f', str(PILOT), '--profile', '*', *args)
+                           *self.files(), *args)
+
+    def files(self):
+        flags = ['-f', str(PILOT)]
+        if self.env.get('PILOT_PROCESS') == 'local':
+            flags += ['-f', str(PILOT.with_name('compose.pilot-model.yaml'))]
+        return flags
 
     def install(self, name):
         root = super().install(name)
-        arrange(root, options.uid, options.gid)
+        if os.getuid() == 0:
+            for path in root.rglob('*'):
+                os.chown(path, options.uid, options.gid)
         self.assertLess(len(os.fsencode(root/'sockets/reader/pilot.sock')), 108, 'Use a shorter scratch path')
         return root
-
-    def path(self, role):
-        return self.root/'sockets'/role/'pilot.sock'
-
-    def token(self, role):
-        return (self.root/'keys'/role).read_text().strip()
 
     def socket_mode(self, role):
         path = self.path(role)
@@ -62,31 +63,34 @@ class Containers(Pilot):
             self.assertTrue(path.is_socket())
             return stat.S_IMODE(path.stat().st_mode)
 
-    def probe(self, role):
-        return bool(self.compose('ps', '--status', 'running', '-q', role))
-
     @contextmanager
-    def service(self, role):
+    def service(self, *roles):
+        self.configure(*roles)
         self.started = True
         self.compose('up', '-d', '--no-build', '--pull', 'never', '--force-recreate',
-                     '--wait', '--wait-timeout', '60', role)
-        cid = self.compose('ps', '-q', role)
+                     '--wait', '--wait-timeout', '90', 'observatory')
+        cid = self.compose('ps', '-q')
+        self.assertEqual(len(cid.splitlines()), 1)
         self.assertEqual(self.docker('inspect', '--format', '{{.Image}}', cid), self.expected_image)
         self.assertFalse(self.docker('port', cid))
         self.assertEqual(self.docker('inspect', '--format', '{{.State.Health.Status}}', cid), 'healthy')
-        if role == 'worker':
+        if 'worker' in roles:
             self.assertEqual(self.docker('network', 'inspect', '--format', '{{.Internal}} {{len .Containers}}',
                                          self.project+'_models'), 'true 1')
         else:
             self.assertEqual(self.docker('inspect', '--format', '{{.HostConfig.NetworkMode}}', cid), 'none')
-            self.assertEqual(self.socket_mode(role), 0o600)
+        for role in ('web','reader','writer'):
+            self.assertEqual(self.socket_mode(role), 0o600 if role in roles else None)
         try:
             yield
         finally:
-            self.compose('stop', role)
+            self.compose('stop', 'observatory')
         self.assertEqual(self.docker('inspect', '--format', '{{.State.ExitCode}}', cid), '0')
-        if role != 'worker':
+        for role in ('web','reader','writer'):
             self.assertIsNone(self.socket_mode(role))
+        # Remove the optional private network before reverting to web alone.
+        if 'worker' in roles:
+            self.compose('down')
 
     def dispose(self):
         # If Docker can't confirm removal, retain the mounts for safe recovery.

@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Produce a private one-service source starter from the current clean commit."""
+from io import BytesIO
+from pathlib import Path
+import re
+import subprocess
+import sys
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT)
+
+
+def package():
+    if git('status', '--porcelain'):
+        raise SystemExit('Use a clean reviewed checkout')
+    revision = git('rev-parse','--verify','HEAD').decode().strip()
+    if not re.fullmatch('[0-9a-f]{64}', revision):
+        raise SystemExit('Expected the full SHA-256 source revision')
+    def blob(path):
+        return git('show', revision+':'+path)
+    def app(path):
+        return blob('apps/observatory/'+path)
+    base = re.search(rb'^base=python:3\.13-slim@sha256:[0-9a-f]{64}$',blob('scripts/pilot-ci'),re.M)[0]
+    builder = blob('scripts/pilot-build')
+    build_cmd = builder[builder.index(b'docker build '):]
+    if build_cmd.count(b'"$tmp"') != 1:
+        raise ValueError('Review the changed build recipe')
+    build = b'''#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+''' + base + b'\nrevision=' + revision.encode() + b'''
+image="resonance-observatory-pilot:$revision"
+existing=$(docker image ls -q --no-trunc --filter "reference=$image")
+if [[ -n $existing ]]; then echo 'Tag already exists. Verify the previous build; not overwriting.' >&2; exit 1; fi
+''' + build_cmd.replace(b'"$tmp"', b'"./build"')
+    files = {'compose.yaml': app('compose.pilot.yaml'), 'compose.pilot-model.yaml': app('compose.pilot-model.yaml'),
+             'pilot.env.example': app('deploy/pilot.env.example').replace(b'PILOT_REVISION=\n', b'PILOT_REVISION='+revision.encode()+b'\n'),
+             'build-image.sh': build, 'setup.sh': app('deploy/setup.sh'), 'README.md': app('deploy/unraid.md'),
+             'operator-guide.md': blob('docs/pilot-deployment.md'), 'maintenance.md': blob('docs/notebook-maintenance.md'),
+             'build/observatory/_pilot.py': app('deploy/pilot.py')}
+    for path in git('ls-tree','-r','--name-only',revision+':apps/observatory','observatory','Dockerfile','.dockerignore',
+                    'requirements.txt','LICENSE','LICENSE-CC-BY-SA-4.0','LICENSING.md').decode().splitlines():
+        if 'build/'+path in files:
+            raise ValueError('Unexpected launcher collision')
+        files['build/'+path] = app(path)
+    out = BytesIO()
+    with ZipFile(out,'w') as z:
+        for path, data in sorted(files.items()):
+            z.writestr(ZipInfo('observatory/'+path),data,compress_type=ZIP_DEFLATED)
+    return out.getvalue()
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2:
+        raise SystemExit('Usage: scripts/pilot-package NEW-OUTPUT.zip')
+    data = package()
+    with Path(sys.argv[1]).open('xb') as f:
+        f.write(data)

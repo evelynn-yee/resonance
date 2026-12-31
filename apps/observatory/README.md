@@ -26,7 +26,7 @@ demo; no private scoring policy, credentials or model weights are included.
 
 Startup never migrates a database. For a stopped schema 20 installation only,
 see the [offline upgrade and cold restore guide](../../docs/notebook-maintenance.md).
-For an isolated four-service rehearsal see the [pilot guide](../../docs/pilot-deployment.md). Preserve previous configuration and
+For an isolated single-container notebook rehearsal see the [pilot guide](../../docs/pilot-deployment.md). Preserve previous configuration and
 data directories as a stopped pair with their matching build. Use **new empty
 paths** for both mounts. Never erase old data or edit a schema number to make
 it load. Recreate and check links explicitly. FTS5 is required.

@@ -3,13 +3,16 @@
 **Unreleased schema 21. No live rollout implied.** Use invented accounts on a
 separate Linux host first. This is not the 0.5.1 scoring ZIP, the ordinary
 `compose.yaml`, or `deploy/compose.yaml`. Use the [standalone pilot file](../apps/observatory/compose.pilot.yaml)
-by itself. It publishes **no ports** and starts only the owner web service.
+by itself. It declares one `observatory` service with **no published ports**. The
+owner UI runs by default. Reader, writer and learning worker are supervised
+processes **in that same container**, enabled in one env file. For the private
+Unraid source starter see the [quick start](../apps/observatory/deploy/unraid.md).
 Nothing installs a plugin, connects a Gateway, enables collection, schedules
 inference or changes existing host memory. Do not use a production profile.
 
 ## What to pin and test
 
-Use Linux x86-64, a local Docker Engine with Compose v2 (2.24+), and a clean,
+Use Linux x86-64, a local Docker Engine with Compose v2 (2.24.4+), and a clean,
 reviewed source commit. Record privately: full lowercase Git commit (64 hex here
 or 40 hex for SHA-1 repositories), base image digest,
 resulting image ID, Engine/Compose versions, schema, deployment settings and
@@ -44,8 +47,8 @@ imports, SQLite FTS5 and sqlite-vec in a disposable networkless container.
 The build can fetch the pinned base and exact-version Python wheels; approve
 sources before building. This does not guarantee byte-identical rebuilds.
 Keep the tested image, compare its `docker image inspect --format '{{.Id}}'`
-result before every cutover and retain its matching checkout. All four roles
-use `resonance-observatory-pilot:<full commit>`, never pull, and reject a
+result before every cutover and retain its matching checkout. The single service
+uses `resonance-observatory-pilot:<full commit>`, never pulls, and rejects a
 mismatched embedded revision. A local tag alone is not proof of provenance.
 Transfer the reviewed image privately if building off-host. Do not auto-update
 or let Unraid auto-start old containers.
@@ -75,10 +78,9 @@ The job's paths need not exist on the daemon. A one-shot helper creates a
 random empty `/tmp/obs-smoke-…` directory **on the disposable daemon** with
 only `CHOWN` added back to set ownership. Further probes run as 1000:1000
 with no network, capabilities or Docker socket. They use the same built
-image, synthetic keys and local Unix requests. The controller runs the
-original Compose file, checks image, health, ports, network and revocation,
-recreates the services on two mount pairs and switches back. It stops the
-services, backs up, validates and restores the original pair, then reopens
+image, synthetic keys and local Unix requests. The controller checks a single running container, image, aggregate health,
+ports, network and revocation, recreates that container with different roles
+and on two mount pairs and switches back. It stops the container, backs up, validates and restores the original pair, then reopens
 the restored notebook with fresh keys. The original receipt must still be
 pending, capture and recall off, processing paused. There is no inference.
 
@@ -105,9 +107,9 @@ scripts/pilot-containers "$REVISION" "$IMAGE_ID" \
 
 This is deliberately **not** part of the default tests. It uses a random
 Compose project, fresh keys and two disposable pairs. It checks the local
-image ID, starts the real services in stages, tests all four together with the
-notebook paused, checks the private network has only the worker and no ports
-are published, stops them, recreates web on the other pair and switches back.
+image ID, recreates the one service in stages, tests all four roles together with the
+notebook paused, checks the private network has only Observatory and no ports
+are published, stops it, reopens web on the other pair and switches back.
 No model, plugin, provider call, image pull, host port or production profile
 is needed. This is a same-build mount rollback, not a cross-version migration.
 It runs `down` for its own project before deleting scratch data. On interruption
@@ -129,31 +131,36 @@ nothing about host SDK compatibility, provider quality or a real cold restore.
    `PILOT_INSTANCE` (e.g. `studio-a`). No passwords or tokens in this file.
    Keep each test host's project name, root, keys, account namespace, sockets,
    model network and plugin state distinct. Never mount another host's stores.
-3. Create real directories as that UID, mode `0700`, under the root:
-   `config/`, `data/`, `keys/`, `sockets/web/` and, only when needed,
-   `sockets/reader/`, `sockets/writer/`. Start with **both** stores empty or
-   a separately verified matched restore. Bind mounts refuse missing paths;
-   a wrong *empty* pair can still initialize a different notebook.
-4. Provision separate single-line files `keys/web` (unique random ASCII owner
-   password, 16–512 printable non-space characters), `keys/reader` and
-   `keys/writer` (each 32 independent random bytes encoded as 64 lowercase
-   hex digits), `keys/worker` (dedicated local endpoint bearer, same printable
-   limits as web). Provision only roles in use. Use owner UID and `0400` or
-   `0600`; one final LF is allowed. Never reuse credentials. Each process sees
-   only its own file; the launcher doesn't compare files across roles. Keep
-   keys, profiles and private settings out of source, logs and data backups.
-   Recreate affected containers after rotation; a replaced bind file can leave
-   an old inode mounted. Rotate the matching isolated client too.
+3. Create real directories under the root as that UID, mode `0700`: `config/`,
+   `data/`, `keys/`, `sockets/`. The app creates its private socket subdirectories.
+   Use **both** stores empty or a verified matched restore. Missing bind paths
+   are refused. A wrong *empty* pair can still initialize a different notebook.
+4. Put a unique 16–512 printable non-space ASCII password in `keys/web`.
+   Optional `keys/reader` and `keys/writer` must each be independent random
+   32-byte tokens encoded as 64 lowercase hex digits. Use a dedicated local
+   endpoint bearer in `keys/worker` (same printable limits as web). Keep all
+   keys and `keys/profile.json` owned by the service UID, mode `0400` or `0600`.
+   A single final LF is allowed. Do not put secrets in env, source or backups.
+   Only enabled roles need keys. Rotate matching clients and recreate on change.
 
-From `apps/observatory`, define a shell helper for **this** project and file:
+**Replacing a four-container test:** stop all old roles using the old file and
+verify shutdown first. Retain the old paired build and verified cold backup.
+Do not use `--remove-orphans` to paper over a running old stack. Prefer a fresh
+synthetic installation. For a reviewed offline copy of the same schema keep
+config/data paired, check modes on both parent directories `keys/` and
+`sockets/`, provision fresh credentials and put the optional model profile in
+`keys/profile.json`, not the old root. Begin with a fresh env and all switches
+off. No database format change. Never start both builds against the same files.
+
+From `apps/observatory`, with a distinct unused project name:
 
 ```sh
 PILOT_ENV=/mnt/cache/appdata/observatory-pilot-a/pilot.env
 pc() { docker compose -p pilot-a --env-file "$PILOT_ENV" -f compose.pilot.yaml "$@"; }
-pc --profile '*' config -q
-pc config --services                 # web only
-pc up -d --wait web
-pc --profile '*' ps -a
+pc config -q
+pc config --services                 # exactly observatory
+pc up -d --wait
+pc ps -a
 ```
 
 Check web via `curl --unix-socket /mnt/cache/appdata/observatory-pilot-a/sockets/web/pilot.sock http://localhost/health/ready`
@@ -170,107 +177,87 @@ listener. Create one test space and link exact agent and human accounts.
 Record its 32-hex ID as `PILOT_SPACE` in the private settings file. Keep
 capture off. Web's separate scoring queue is not the notebook worker.
 
-## Stage the optional roles independently
+## Enable functions in one settings file
 
-**Read first.** `pc --profile read up -d --wait reader`. This is unified
-lookup only, with word matching and standing cards, no embedder or network.
-Follow the [connector setup](../plugins/openclaw-observatory/README.md) on a
-disposable, isolated OpenClaw installation on the **same kernel**. Bind only
-`sockets/reader/` read-only into that client (not just the socket inode, which
-changes on restart). Match the numeric UID inside the isolated client, set
-`OBSERVATORY_LINK_SOCKET` to its absolute path ending in `/pilot.sock`,
-privately supply `OBSERVATORY_LINK_TOKEN` from `keys/reader`, and select
-`{"mode":"unified","instance":"studio-a"}` with the matching instance.
-No owner key, notebook mount, writer setting, production session or shared
-Gateway. Keep Discord and reviewed-profile projection off. Verify a linked
-pair, unknown sender, correction, withdrawal and hidden recall on the actual
-outgoing request copy. Stop on any wrong audience or attribution.
+Recreate after any settings change: `pc up -d --force-recreate --wait`.
+`restart` does not reload the env. The web process initializes the store,
+then the supervisor starts any enabled reader, writer and finally worker.
+The aggregate health check requires web readiness, denial of unauthenticated
+requests at each enabled connector socket and the worker lock if enabled.
+This is liveness, not proof of recall quality or model availability. If an
+enabled process exits the unit stops with an error. No automatic restart.
+All processes share the same UID, writable database and config mounts,
+read-only key directory and network namespace. Separate child environments
+and credentials are **not** an isolation boundary inside this application.
 
-**Read-only refers to the API, not filesystem isolation.** The app opens
-SQLite in `mode=rw` and maintains live WAL sidecars. The reader and writer
-have read-only config but writable data; web and worker require writable
-config too. All four roles must be trusted with the installation. The sockets
-are `0600`, each under its own `0700` parent, not TCP or a cross-host bridge.
-A compromised host or same-UID process with access to the mounts is not
-contained by these controls. The client must be isolated from the host
-filesystem. No role restarts automatically; after a reboot recheck mounts and
-start only approved roles. An explicit service name can activate its profile.
+**Read first.** Set `PILOT_READER=on` and a unique `PILOT_INSTANCE`. Keep
+`PILOT_CAPTURE_SCOPE=off` and `PILOT_PROCESS=off`. Recreate. The reader uses
+unified lookup with word matching and standing cards, no network or embedder.
+Follow the [connector setup](../plugins/openclaw-observatory/README.md) only
+on a disposable OpenClaw installation on the same kernel. Give it a read-only
+bind of `sockets/reader/` (not the replaceable inode), the same numeric UID,
+`OBSERVATORY_LINK_SOCKET` ending in `/pilot.sock`, `OBSERVATORY_LINK_TOKEN`
+from `keys/reader` and `{"mode":"unified","instance":"studio-a"}` with matching
+instance. Never mount the socket parent, owner keys, worker credentials or
+stores into the client. No production session or shared Gateway. Keep Discord
+and reviewed-profile projection off. Verify linked/unlinked pairs, correction,
+withdrawal and hidden recall on the actual outgoing copy. Stop on misattribution.
 
-**Writer, only after a separate decision.** For invented traffic set
-`PILOT_CAPTURE_SCOPE=synthetic` and `PILOT_CAPTURE_MODE=human`; then
-`pc --profile capture up -d --wait writer`. Only this space is allowlisted.
-Give the client the separate read-only `sockets/writer/` directory,
-`OBSERVATORY_CAPTURE_SOCKET` and its own `OBSERVATORY_CAPTURE_TOKEN` from
-`keys/writer`. Enable plugin `capture` only after verifying all eligible
-traffic is authorized; allow capture in the notebook **last**. No worker is
-needed for a receipt. Check one accepted event stays pending. Scope is an
-origin label, not consent detection. `personal` requires separate approval;
-never mix it into a synthetic store. [Episodes](memory-first.md#conversation-episodes)
-require stopping capture first, writer `episodes` mode, plugin `episodes:true`
-and the notebook's separate episode permission. This pilot does **not**
-implement a write-without-projection shadow mode.
+**Capture** requires a reader binding. Only after separate authorization, set
+`PILOT_SPACE` to the 32-hex notebook ID, `PILOT_CAPTURE_SCOPE=synthetic` and
+`PILOT_CAPTURE_MODE=human`. Recreate. Use a separate read-only `sockets/writer/`
+bind, `OBSERVATORY_CAPTURE_SOCKET` and `OBSERVATORY_CAPTURE_TOKEN` from
+`keys/writer`. Verify eligible traffic before enabling plugin `capture` and
+allow capture in the notebook **last**. Verify one invented receipt stays
+pending. Scope labels origin, not consent. `personal` requires separate
+approval and a separate installation. For [episodes](memory-first.md#conversation-episodes)
+stop capture first, use `episodes` mode, plugin `episodes:true` and the
+notebook's separate episode permission. No write-only shadow mode.
 
-**Worker, only after a separate processing decision.** Pause the notebook
-first. Review all pending data, existing requests and downstream retention.
-Use exactly one worker for the selected space. This stack supports one
-pre-authorized, authenticated, local llama-compatible router serving both
-`/v1/chat/completions` and `/v1/embeddings` on `http://pilot-model:8080`.
-It must not forward externally. Use a dedicated container on the private
-internal bridge only; no published ports, other networks or shared model
-service. HTTP is plaintext within that trust boundary. Verify membership,
-firewall and isolation on the target host; `internal: true` does not protect
-against the host or other attached containers. Do not start if unavailable.
+**Processing** requires separate approval. Pause the notebook, review pending
+work and keep capture off. The worker can process an existing queue without
+running a reader or writer. The optional override adds only a dedicated
+internal network to the same container; it does not deploy a model server.
+Only use a separately managed local llama-compatible endpoint serving both
+`/v1/chat/completions` and `/v1/embeddings` at `http://pilot-model:8080`.
+No external forwarding, other networks, published ports or shared endpoint.
+HTTP is plaintext. All Observatory processes can reach the bridge. Check
+firewall, host and attached containers separately. Don't start if unavailable.
 
-- Place `profile.json` under the root (same ownership/mode as keys), e.g.
-  `{"url":"http://pilot-model:8080","model":"fixture-model"}`. Use the
-  actual approved model ID. Optional `context`, `tokens` and `timeout` apply
-  to the local profile. The same model handles interpretation and review;
-  no Gateway, cloud fallback or ambient provider credentials.
-- Set `PILOT_PROCESS=local`, `PILOT_EMBED_MODEL`, `PILOT_EMBED_REVISION`
-  (stable artifact label), and `PILOT_REFLECTION_LIMIT` (1–100000 new
-  reflection generations per hybrid dream, **not** intake, scoring, embedding,
-  time or money). Leave `PILOT_DREAM_SECONDS` empty for no periodic dreams;
-  an explicit notebook request still counts. If approved set an elapsed
-  interval of 1–31536000 seconds; a due cycle may start immediately on resume.
-- `pc --profile process create worker` creates the private `pilot-a_models`
-  network without running the worker. Attach the approved local model service
-  with alias `pilot-model` on that network, check its readiness separately,
-  then `pc --profile process start worker`. Check `pc --profile '*' ps -a`.
-  Worker health checks the per-space lock, **not** model quality or progress.
-  Socket health checks readiness or expected unauthenticated denial, not a
-  successful authorized turn. Review the notebook and explicitly resume only
-  after approval. Resuming does not restore capture.
+- `keys/profile.json`: `{"url":"http://pilot-model:8080","model":"fixture-model"}`
+  with the approved model ID. Optional `context`, `tokens` and `timeout`.
+- Set `PILOT_PROCESS=local`, `PILOT_SPACE`, `PILOT_EMBED_MODEL`,
+  `PILOT_EMBED_REVISION` (stable artifact label), `PILOT_REFLECTION_LIMIT`
+  (1–100000 new reflection generations per hybrid dream, not money, intake,
+  scoring or embedding). Leave `PILOT_DREAM_SECONDS` empty unless explicitly
+  scheduling 1–31536000 seconds. An explicit request still counts; a due
+  cycle may start immediately on resume.
+- Stop the existing container. Use `pm() { pc -f compose.pilot-model.yaml "$@"; }`
+  and `pm create --force-recreate observatory`. Attach the approved endpoint
+  on `pilot-a_models` with alias `pilot-model` and check its readiness.
+  Then `pm start observatory` and `pm ps -a`. For the starter replace `pm`
+  with `docker compose -f compose.yaml -f compose.pilot-model.yaml` and use
+  `observatory-pilot_models`. Use the same file combination until stopped.
+  Resume only after verification. Resuming does not restore capture.
 
 ## Disable, stop and roll back
 
-- **Immediate isolation:** stop the optional services, even if the web UI is
-  unavailable: `pc --profile '*' stop writer reader worker`. Allow the worker
-  to finish shutdown (four-minute grace; a forced stop is not a clean backup).
-  Disable the isolated plugin and remove its socket mounts and credentials.
-  In the notebook stop capture, pause processing and hide recall. These are
-  distinct: pause alone leaves recall; stopping capture does not drain or
-  erase the queue. Set scope and processing back to `off` in `pilot.env`.
-  Remove stopped optional containers with `pc --profile '*' rm -f writer reader worker`
-  after verifying shutdown; `start` otherwise reuses their old configuration.
-  Disconnect the separately managed local model from the bridge. Confirm
-  sockets no longer answer and no host request uses the connector. Already
-  delivered data and in-flight model calls cannot be recalled.
-- **Cold stop:** close tunnels, `pc --profile '*' stop`, and verify all roles
-  exited with `pc --profile '*' ps -a`. Preserve a [verified cold backup](notebook-maintenance.md) of
-  both mounts and the matching build. Never delete WAL files, edit schema
-  numbers, reuse a running mount, or treat `down` as backup. A version change
-  belongs on a verified offline copy, never in a service startup command.
-- **Cutover rehearsal:** on disposable mounts, save a distinctive notebook
-  and an invented receipt. Recreate web and reader, verify the same space and
-  receipt, repeat disablement and test a cold restore. Repeat on the intended
-  Unraid pool and isolated host with the pinned images; confirm modes, bridge
-  membership, no published ports, restart behavior and revoked access. Do not
-  infer readiness from the process tests alone.
-- **Rollback:** stop the candidate and its client. Preserve that pair for
-  investigation. Switch back to the previous checkout, image ID, settings,
-  plugin and matching untouched or cold-restored config **and** data pair,
-  never just an older binary. Check permissions, links and grant state; a
-  backup can resurrect stale grants or previously withdrawn material. Rotate
-  credentials, reconcile withdrawals and review pending work with web alone.
-  Re-test read-only before any further opt-in. Changes since the snapshot are
-  not automatically replayed. Leave all optional services off on uncertainty.
+- For immediate isolation stop the single service (`pc stop`, or `pm stop`
+  for the network override). Disable and disconnect the isolated connector.
+  A forced shutdown is not a clean backup. Verify exit status with `ps -a`.
+  Disconnect any model endpoint and bring down the matching project. Set
+  reader, capture scope and processing to `off`; recreate web alone with
+  the base file. In the UI stop capture, pause processing and hide recall.
+  These are distinct. Stopping a role does not revoke persisted permissions,
+  erase a queue or recall previously delivered data. Recheck before enabling.
+- For backup stop all access, close tunnels and verify clean exit before a
+  [cold backup](notebook-maintenance.md) of both mounts and the matching build.
+  Never delete WAL files, edit schema numbers or treat `down` as backup.
+- Rehearse on disposable mounts with one invented receipt. Recreate, verify
+  persistence, disable, restore and test revocation on the intended Unraid
+  pool. Check modes, private sockets, no published ports and bridge membership.
+- Roll back offline. Preserve the candidate pair. Switch back to the previous
+  checkout, exact image, settings, plugin and matched original or restored
+  config **and** data. Backups can resurrect old grants or withdrawn data.
+  Rotate keys, reconcile withdrawals and review pending work with web only.
+  Test read-only before further opt-in. Newer changes are not replayed.

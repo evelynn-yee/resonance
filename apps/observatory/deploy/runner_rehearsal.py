@@ -24,11 +24,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 
 class Fixture(PilotIO, unittest.TestCase):
-    def path(self, role):
-        return self.root/'sockets'/role/'pilot.sock'
-
-    def token(self, role):
-        return (self.root/'keys'/role).read_text().strip()
+    pass
 
 
 def operation(base, action, pair, args):
@@ -46,7 +42,7 @@ def operation(base, action, pair, args):
     f = Fixture()
     f.tmp, f.root = base, base/pair
     if action == 'install':
-        arrange(f.install(pair), 1000, 1000)
+        f.install(pair)
     elif action == 'mode':
         p = f.path(args[0])
         if p.exists():
@@ -66,8 +62,7 @@ def operation(base, action, pair, args):
             maintenance.main(['restore', '--backup', str(backup), '--output', str(dst), *common])
         # Never restore the old service keys. Use fresh credentials and sockets.
         fresh = f.install('fresh')
-        arrange(fresh, 1000, 1000)
-        for file in ('keys', 'sockets', 'profile.json'):
+        for file in ('keys', 'sockets'):
             (fresh/file).rename(dst/file)
     elif action == 'clear':
         for item in base.iterdir():
@@ -156,13 +151,10 @@ class Runner(host.Containers):
     def socket_mode(self, role):
         return self.helper('mode', role)
 
-    def writer_socket_exists(self):
-        return self.socket_mode('writer') is not None
-
     def compose(self, *args):
         self.env['PILOT_ROOT'] = str(self.root)
         return self.docker('compose','-p',self.project,'--env-file',str(self.local/'empty.env'),
-                           '-f',str(host.PILOT),'--profile','*',*args)
+                           *self.files(),*args)
 
     def test_runner(self):
         self.test_read_capture_disable_and_switch_back()

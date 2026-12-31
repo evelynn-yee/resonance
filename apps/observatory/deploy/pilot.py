@@ -1,6 +1,7 @@
-"""Private Compose entry point. One role, credential and (for HTTP) Unix socket."""
+"""Private Compose entry point. One Linux supervisor, separate credentials and Unix sockets."""
 import fcntl
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import re
@@ -8,6 +9,8 @@ import signal
 import socket
 import stat
 import sys
+import time
+from contextlib import ExitStack
 
 
 ORIGIN = 'http://pilot-model:8080'
@@ -83,8 +86,8 @@ def serve(role, path):
         os.close(fd)
 
 
-def worker(settings, profile, key):
-    from observatory import llama, memory_worker
+def worker_config(settings, profile):
+    from observatory import llama
     from observatory.policy import _unique
     require(settings.get('PILOT_PROCESS') == 'local', 'Processing not authorized')
     private(profile)
@@ -98,61 +101,182 @@ def worker(settings, profile, key):
     require(re.fullmatch(r'[\w.:/+-]{1,180}', revision), 'Set an embedding revision')
     limit = int(settings['PILOT_REFLECTION_LIMIT'])
     require(1 <= limit <= 100000, 'Set a per-dream call limit')
-    os.environ.update(LLAMA_ORIGIN=ORIGIN, LLAMA_KEY_ORIGIN=ORIGIN, LLAMA_KEY=key,
-                      OBSERVATORY_EMBED_URL=ORIGIN, OBSERVATORY_EMBED_MODEL=embed,
-                      OBSERVATORY_EMBED_REVISION=revision)
-    sys.argv = ['observatory.memory_worker', settings['PILOT_SPACE'], 'run', '--hybrid',
-                '--interpreter', 'llama/' + local.model, '--profile', str(profile),
-                '--reflection-limit', str(limit)]
+    argv = ['observatory.memory_worker', settings['PILOT_SPACE'], 'run', '--hybrid',
+            '--interpreter', 'llama/' + local.model, '--profile', str(profile),
+            '--reflection-limit', str(limit)]
     if seconds := settings.get('PILOT_DREAM_SECONDS'):
         require(1 <= int(seconds) <= 31536000, 'Invalid dream interval')
-        sys.argv += ['--dream-seconds', str(int(seconds))]
-    memory_worker.main()
+        argv += ['--dream-seconds', str(int(seconds))]
+    return argv, dict(LLAMA_ORIGIN=ORIGIN, LLAMA_KEY_ORIGIN=ORIGIN,
+                      OBSERVATORY_EMBED_URL=ORIGIN, OBSERVATORY_EMBED_MODEL=embed,
+                      OBSERVATORY_EMBED_REVISION=revision)
+
+
+def enabled(settings):
+    reader = settings.get('PILOT_READER', 'off')
+    capture = settings.get('PILOT_CAPTURE_SCOPE', 'off')
+    process = settings.get('PILOT_PROCESS', 'off')
+    require(reader in ('off', 'on'), 'Invalid reader switch')
+    require(capture in ('off', 'synthetic', 'personal'), 'Invalid capture scope')
+    require(process in ('off', 'local'), 'Invalid processing switch')
+    roles = ['web']
+    if reader == 'on':
+        require(re.fullmatch('[a-zA-Z0-9._:-]{1,80}', settings.get('PILOT_INSTANCE', '')),
+                'Set the isolated instance name')
+        roles.append('reader')
+    if capture != 'off':
+        require(reader == 'on', 'Capture requires a reader binding')
+        require(settings.get('PILOT_CAPTURE_MODE', 'human') in ('human', 'episodes'), 'Invalid capture mode')
+        roles.append('writer')
+    if process == 'local':
+        require(settings.get('PILOT_MODEL_NETWORK') == 'internal', 'Missing private model override')
+        roles.append('worker')
+    if capture != 'off' or process != 'off':
+        require(re.fullmatch('[0-9a-f]{32}', settings.get('PILOT_SPACE', '')), 'Set one notebook ID')
+    return roles
+
+
+def plan(settings, roles, keys, config, data):
+    # Validate the complete configuration before opening any endpoint. Only put
+    # per-process settings into that child's environment, never into argv/logs.
+    jobs = {}
+    seen = set()
+    for role in roles:
+        key = credential(keys/role)
+        require(key not in seen, 'Use separate credentials')
+        seen.add(key)
+        env = dict(OBSERVATORY_CONFIG=str(config), OBSERVATORY_DATA=str(data))
+        argv = None
+        if role == 'web':
+            env.update(OBSERVATORY_PASSWORD=key)
+        elif role == 'worker':
+            argv, extra = worker_config(settings, keys/'profile.json')
+            env.update(extra, LLAMA_KEY=key)
+        else:
+            require(re.fullmatch('[0-9a-f]{64}', key), 'Expected a 32-byte lowercase hex token')
+            env.update(OBSERVATORY_INSTANCE=settings['PILOT_INSTANCE'])
+            if role == 'reader':
+                env.update(OBSERVATORY_RECALL='unified', OBSERVATORY_LINK_TOKEN=key)
+            else:
+                env.update(OBSERVATORY_CAPTURE_TOKEN=key, OBSERVATORY_CAPTURE_SCOPE=settings['PILOT_CAPTURE_SCOPE'],
+                           OBSERVATORY_CAPTURE_MODE=settings.get('PILOT_CAPTURE_MODE', 'human'),
+                           OBSERVATORY_CAPTURE_SPACES=settings['PILOT_SPACE'])
+        jobs[role] = env, argv
+    return jobs
+
+
+def child(role, path, env, argv):
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    os.environ.update(env)
+    try:
+        if role == 'worker':
+            from observatory import memory_worker
+            sys.argv = argv
+            memory_worker.main()
+        else:
+            serve(role, path)
+    except Exception as exc:
+        print(f'{role} failed ({type(exc).__name__})', file=sys.stderr, flush=True)
+        raise SystemExit(1) from None
+
+
+def supervise(jobs, paths, data, settings):
+    # The single-threaded Linux parent never runs an ASGI server or opens a
+    # database. Fork before starting any child threads; inherit the mount locks.
+    ctx = multiprocessing.get_context('fork')
+    children = []
+    stopping = False
+
+    def stop(*_):
+        nonlocal stopping
+        stopping = True
+
+    def running():
+        for proc in children:
+            if proc.exitcode is not None:
+                print(f'{proc.name} exited unexpectedly; stopping Observatory', file=sys.stderr, flush=True)
+                raise RuntimeError('Required process exited')
+        return not stopping
+
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+    try:
+        for role, (env, argv) in jobs.items():
+            if not running():
+                break
+            proc = ctx.Process(name=role, target=child, args=(role, paths.get(role), env, argv))
+            proc.start()
+            children.append(proc)
+            # Initialize the store before opening dependent routes. Start the
+            # worker last; no processing if any earlier role fails to start.
+            deadline = time.monotonic() + 45
+            while running():
+                try:
+                    check(role, paths.get(role), data, settings)
+                    break
+                except Exception:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(f'{role} readiness timed out') from None
+                    time.sleep(.1)
+        while running():
+            time.sleep(.1)
+    finally:
+        for proc in reversed(children):
+            if proc.is_alive():
+                proc.terminate()
+        deadline = time.monotonic() + 220
+        for proc in children:
+            proc.join(max(0, deadline - time.monotonic()))
+        for proc in children:
+            if proc.is_alive():
+                proc.kill()
+            proc.join()
+        if stopping and any(p.exitcode != 0 for p in children):
+            raise RuntimeError('Unclean shutdown')
 
 
 def main(args, *, app=Path('/app'), run=Path('/run'), config=Path('/config'), data=Path('/data')):
     os.umask(0o077)
     settings = {k: v for k, v in os.environ.items() if k.startswith('PILOT_')}
-    os.environ.clear()  # no ambient provider keys, proxies, sandbox intake or Gateway
+    os.environ.clear()
     require(os.getuid() and os.getgid(), 'Use a dedicated non-root UID and GID')
     revision = settings['PILOT_REVISION']
     require(re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', revision) and (app/'REVISION').read_text().strip() == revision,
             'Image revision mismatch')
-    role = args[-1]
-    require(role in (*ROUTES, 'worker'), 'Unknown role')
-    if role in ('worker', 'writer'):
-        require(re.fullmatch('[0-9a-f]{32}', settings['PILOT_SPACE']), 'Set one notebook ID')
-    path = run/'private'/'pilot.sock'
-    if args == ['check', role]:
-        return check(role, path, data, settings)
-    require(args == [role], 'Expected a single role')
-    private(config, directory=True)
-    private(data, directory=True)
-    key = credential(run/'credential')
-    os.environ.update(OBSERVATORY_CONFIG=str(config), OBSERVATORY_DATA=str(data))
-    if role == 'worker':
-        return worker(settings, run/'profile.json', key)
-    if role == 'web':
-        os.environ['OBSERVATORY_PASSWORD'] = key
-    else:
-        instance = settings['PILOT_INSTANCE']
-        require(re.fullmatch('[a-zA-Z0-9._:-]{1,80}', instance), 'Set the isolated instance name')
-        require(re.fullmatch('[0-9a-f]{64}', key), 'Expected a 32-byte lowercase hex token')
-        os.environ['OBSERVATORY_INSTANCE'] = instance
-        if role == 'reader':
-            os.environ.update(OBSERVATORY_RECALL='unified', OBSERVATORY_LINK_TOKEN=key)
-        else:
-            scope = settings.get('PILOT_CAPTURE_SCOPE')
-            require(scope in ('synthetic', 'personal'), 'Capture not authorized')
-            os.environ.update(OBSERVATORY_CAPTURE_TOKEN=key, OBSERVATORY_CAPTURE_SCOPE=scope,
-                              OBSERVATORY_CAPTURE_MODE=settings.get('PILOT_CAPTURE_MODE', 'human'),
-                              OBSERVATORY_CAPTURE_SPACES=settings['PILOT_SPACE'])
-    serve(role, path)
+    roles = enabled(settings)
+    sockets, keys = run/'sockets', run/'keys'
+    paths = {role: sockets/role/'pilot.sock' for role in ROUTES}
+    if args == ['check']:
+        for role in roles:
+            check(role, paths.get(role), data, settings)
+        return
+    require(args == ['run'], 'Expected run or check')
+    with ExitStack() as stack:
+        for folder in (config, data, keys, sockets):
+            private(folder, directory=True)
+            if folder in (data, sockets):
+                fd = os.open(folder, os.O_DIRECTORY | os.O_RDONLY)
+                stack.callback(os.close, fd)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        jobs = plan(settings, roles, keys, config, data)
+        for role, path in paths.items():
+            if role in roles:
+                path.parent.mkdir(mode=0o700, exist_ok=True)
+            if path.parent.exists():
+                private(path.parent, directory=True)
+                if role not in roles and path.is_socket() and not path.is_symlink():
+                    # Only remove a disabled role's stale socket under its own
+                    # lock. Never unlink a live endpoint of the old launcher.
+                    fd = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
+                    stack.callback(os.close, fd)
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    path.unlink()
+        supervise(jobs, paths, data, settings)
 
 
 if __name__ == '__main__':
     try:
         main(sys.argv[1:])
     except Exception as exc:
-        # Do not log validation inputs, endpoint responses or filesystem paths.
         sys.exit(f'Pilot startup/check failed ({type(exc).__name__}); verify revision, mounts and role settings')
