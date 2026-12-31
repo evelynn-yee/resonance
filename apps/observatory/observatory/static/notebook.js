@@ -76,7 +76,7 @@ function overview() {
     $('stats').append(card);
   }
   $('status').replaceChildren(chip(data.scope || 'No reports yet'), chip(c.paused ? 'Paused' : 'Processing permitted'),
-    chip(c.capture ? 'Capture allowed' : 'Capture off'), chip(c.recall ? 'Recall allowed' : 'Recall off'),
+    chip(c.episodes ? 'Episode capture allowed' : c.capture ? 'Capture allowed' : 'Capture off'), chip(c.recall ? 'Recall allowed' : 'Recall off'),
     chip(`${data.vectors} vectors`));
   $('clock').textContent = 'Last successful dream: ' + (c.last_success ? new Date(c.last_success*1000).toLocaleString() : 'none') +
     (c.requested ? ' · Dream requested' : '') + ' · Permissions are not service health checks.';
@@ -91,7 +91,10 @@ function overview() {
   if (c.paused) control('Resume processing','resume','Resume queued work and any configured schedule? Capture stays off.');
   else control('Pause intake & processing','pause');
   if (c.capture) control('Stop capture','stop');
-  else if (!c.paused && c.recall) control('Allow capture','allow','Permit eligible linked human messages to be collected and processed? This stores the original wording.');
+  else if (!c.paused && c.recall) {
+    control('Allow capture','allow','Store eligible linked human messages only? This stores the original wording.');
+    control('Allow episodes','allow_episodes','Store eligible linked human messages AND final assistant replies? Both may go to the configured models. Episodes can affect all three cards.');
+  }
   if (c.recall) control('Disable recall','hide');
   else control('Allow recall','show','Allow the unified reader to return context to linked conversations?');
   if (c.requested) control('Cancel dream','cancel');
@@ -166,7 +169,7 @@ function refs(parent, label, ids) {
 }
 function resolve(record, action) {
   const message = action === 'retry' ? 'Retry this processing error using the configured models?' :
-    'Withdraw this report and retire all dependent records? This cannot be undone and is not secure erasure.';
+    'Withdraw this report and retire all dependent records? For a conversation this clears the entire episode across all three perspectives. This cannot be undone and is not secure erasure.';
   if (!confirm(`${data.observer} · ${record.subject}: ${message}`)) return;
   task(async () => { await book('/resolve', {event:record.event,action}); await load(); });
 }
@@ -174,7 +177,13 @@ function experience(a,r) {
   const actions = row();
   // A missing source key means a list, not erasure. Only the owner detail
   // response distinguishes original wording from a cleared report.
-  if (Object.hasOwn(r,'source')) a.append(el('p', r.source ?? 'Original text cleared.'));
+  if (r.exchanges) {
+    a.append(el('small', 'Conversation · correction or withdrawal retires the whole episode. A correction adds one manual report.'));
+    for (const turn of r.exchanges) {
+      a.append(el('strong', `Exchange #${turn.id}`), el('p', `Partner: ${turn.human ?? '[cleared]'}`),
+        el('p', `Observer: ${turn.assistant ?? '[cleared]'}`));
+    }
+  } else if (Object.hasOwn(r,'source')) a.append(el('p', r.source ?? 'Original text cleared.'));
   else actions.append(link('event',r.id,`Open report ${r.id}`));
   a.append(el('small',`Receipt ${r.event} · ${r.scope}`));
   if (r.reading) actions.append(link('memory',r.reading,`Interpretation #${r.reading}`));
@@ -183,7 +192,12 @@ function experience(a,r) {
   if (r.state !== 'withdrawn') {
     if (!data.controls.paused) {
       if (r.state==='review' && r.reason && r.attempts>=3 && !r.reading) actions.append(button('Retry error',()=>resolve(r,'retry')));
-      actions.append(button('Correct',()=>edit(r)));
+      actions.append(button('Correct',()=>{
+        if (r.exchanges || ['grouped','abstained'].includes(r.state) || r.event.startsWith('episode:')) {
+          if (!confirm('Submitting a correction retires this entire episode, including the other perspectives, and replaces it with one manual report. Continue?')) return;
+        }
+        edit(r);
+      }));
     }
     actions.append(button('Withdraw',()=>resolve(r,'withdraw'),true));
   }
@@ -201,6 +215,19 @@ function memory(a,r) {
       a.append(section);
     }
     if (unknown.length) a.append(el('small','Unknown: '+unknown.join(', ')));
+    if (r.body.journal) {
+      const journal = el('details');
+      journal.append(el('summary',`Private reflection journal · ${r.body.journal.length}`));
+      journal.append(el('small','Not sent to chat. Themed entries above are reviewed separately.'));
+      const slots = new Map(Object.entries(r.body.themes).map(([slot,id])=>[id,slot]));
+      r.body.journal.forEach((note,i)=>{
+        const section = el('div',null,'field');
+        section.append(el('small',`#${i+1} · ${note.verdict} · ${slots.get(i+1) || 'journal only'}`),el('p',note.value));
+        refs(section,'Cited interpretations',note.citations);
+        journal.append(section);
+      });
+      a.append(journal);
+    }
   } else {
     a.append(el('p',r.body,'interpretation'),el('span',`Salience ${r.salience}/100${r.assessed?'':' · awaiting assessment'}`,'chip score'));
   }

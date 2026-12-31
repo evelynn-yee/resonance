@@ -118,3 +118,25 @@ test('unified Discord capture needs a proven external human; native message ID s
     assert.notEqual(writes[0].event, writes[1].event);
   }
 });
+
+test('Discord episodes require the same verified human message, not merely a linked speaker', async () => {
+  const { unifiedHooks } = await import('../linked.js');
+  const writes = [];
+  const hooks = unifiedHooks('studio', ({ observer, sender }) => ({ scope: { observer, sender },
+    expiresAt: Date.now() + 900, cards: null, memories: [], mentions: [], binding: 'd'.repeat(64) }),
+  { capture: true, episodes: true, discord: 'direct', observe(data) { writes.push(data); return { accepted: true }; } });
+  for (const change of ['unknown', 'missing', 'different', 'first', 'retry', 'next']) {
+    const t = turn();
+    t.ctx.runId = change;
+    if (change !== 'missing') t.user.provenance = { kind: 'external_user' };
+    if (change !== 'unknown') t.identity.senderKind = 'human';
+    if (change === 'next') t.meta.transport.messageId = '666666666666666666';
+    Object.assign(t.event, { runtime: 'embedded', payload: { messages: [{ role: 'user', content: t.user.content }] } });
+    hooks.check({}, t.ctx); await hooks.attach(t.event, t.ctx);
+    if (change === 'different') t.meta.transport.messageId = '777777777777777777';
+    await hooks.end({ success: true, messages: [t.user, { role: 'assistant', content: change }] }, t.ctx);
+  }
+  assert.deepEqual(writes.map(w => w.reply), ['first', 'next']);
+  assert.equal(writes[0].thread, writes[1].thread);
+  assert.notEqual(writes[0].event, writes[1].event);
+});

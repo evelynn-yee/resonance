@@ -5,8 +5,9 @@ import sqlite3
 import time
 import unicodedata
 
+from .memory_text import GRANT
 from . import memory_store as ms, search, spaces
-from .fields import PROJECTED
+from .fields import PROJECTED, HYBRID_PROJECTED
 from .linked import words
 
 # Reserve 3 KiB for scope (two printable 200-code-point IDs at <=4 bytes
@@ -52,14 +53,41 @@ def named(directory, cues, exclude):
     return found, False
 
 
+def _held(db, subject, view):
+    # A missing correction is not confirmation of a previous grant. Use only
+    # receipt state, never send a held claim to a reviewer or infer its topic.
+    # A queued / failed exchange has no views yet and can affect either side.
+    return db.execute("""SELECT 1 FROM experiences e
+        WHERE e.state IN ('pending','review') AND e.subject=? AND (
+            (e.perspective=? AND EXISTS (SELECT 1 FROM episode_views v WHERE v.event=e.event))
+            OR (? IN ('person','relationship') AND EXISTS (
+                SELECT 1 FROM exchanges x WHERE x.event=e.event AND x.episode IS NULL))) LIMIT 1""",
+        (subject, view, view)).fetchone() is not None
+
+
+def _stale(db, subject, view, card_id):
+    # A new accepted episode cannot have been considered by an older card.
+    # IDs here measure publication order only, never event chronology.
+    return db.execute("""SELECT 1 FROM memories m JOIN episode_views v ON v.event=m.event
+        WHERE m.subject=? AND m.perspective=? AND m.state='current' AND m.kind='interpretation'
+        AND m.id>? LIMIT 1""", (subject,view,card_id)).fetchone() is not None
+
+
 def card(db, subject, kind):
     view = 'self' if kind == 'soul' else kind
-    row = db.execute("""SELECT body FROM memories WHERE kind='card' AND state='current'
-                        AND subject=? AND perspective=?""", (subject, view)).fetchone()
-    if not row:
+    if view != 'self' and _held(db,subject,view):
         return {}
-    return {field: [{'tentative': text}] for field, text in json.loads(row[0])['fields'].items()
-            if text and field in PROJECTED[kind]}
+    row = db.execute("""SELECT body,id FROM memories WHERE kind='card' AND state='current'
+                        AND subject=? AND perspective=?""", (subject, view)).fetchone()
+    if not row or _stale(db,subject,view,row[1]):
+        return {}
+    body = json.loads(row[0])
+    allowed = HYBRID_PROJECTED if 'journal' in body else PROJECTED
+    return {field: [{'tentative': text}] for field, text in body['fields'].items()
+            if text and field in allowed[kind]
+            # Self is shared across partners. Suppress grant-like prose, not
+            # unrelated first-person discoveries for the entire observer.
+            and not (view == 'self' and GRANT.search(text))}
 
 
 def snapshot(db, match):
@@ -75,8 +103,13 @@ def described(db, vector, match):
     for row in db.execute("""SELECT id,subject,perspective,body FROM memories
             WHERE kind='card' AND state='current' AND perspective IN ('person','relationship')
             AND subject != ?""", (match.observer,)):
-        populated = {k for k, v in json.loads(row['body'])['fields'].items() if v}
-        if populated and populated.issubset(PROJECTED[row['perspective']]):
+        if (_held(db,row['subject'],row['perspective']) or
+                _stale(db,row['subject'],row['perspective'],row['id'])):
+            continue
+        body = json.loads(row['body'])
+        allowed = HYBRID_PROJECTED if 'journal' in body else PROJECTED
+        populated = {k for k, v in body['fields'].items() if v}
+        if populated and populated.issubset(allowed[row['perspective']]):
             candidates[row['id']] = row['subject']
     try:
         ranks = search.rerank(db, vector, candidates)
@@ -134,6 +167,9 @@ def details(db, row, cue, terms):
 
 def memories(db, match, cards, cue, terms, vector, deadline):
     scopes = [(match.subject,'person'), (match.subject,'relationship'), (match.observer,'self')]
+    scopes = [(subject,view) for subject,view in scopes if view == 'self' or not _held(db,subject,view)]
+    if not scopes:
+        return []
     present = {fold(v['tentative']) for values in (cards or {}).values()
                for field in values.values() for v in field}
     result = []
@@ -142,7 +178,7 @@ def memories(db, match, cards, cue, terms, vector, deadline):
         if row['kind'] != 'interpretation':
             return
         text = fold(row['body'])
-        if any(text in value for value in present):
+        if GRANT.search(text) or any(text in value for value in present):
             return
         prefix = {'person':'About the speaker: ', 'relationship':'Your side of this relationship: ',
                   'self':'About yourself: '}[row['view']]

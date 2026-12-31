@@ -84,7 +84,7 @@ function turnFrame(event, continued) {
   const tail = history.slice(i + 1);
   if (tail.length && (!continued || !['toolResult', 'tool'].includes(tail.at(-1).role) ||
       tail.some(m => !['assistant', 'toolResult', 'tool'].includes(m.role)))) return;
-  return { ...event, messages: history.slice(0, i + 1), toolFollowup: !!tail.length };
+  return { ...event, messages: history.slice(0, i + 1), toolFollowup: !!tail.length, toolTail: tail };
 }
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -154,12 +154,141 @@ function observation(source, ctx, origin, pair) {
   return { text: value, event: digest(JSON.stringify([pair, channel, sessionKey, sessionId, ...key])) };
 }
 
+// An episode never falls back to a human-only write. Accept only literal,
+// printable text, not host controls, private model channels or delivery tags.
+const privateTag = /<\s*\/?\s*(?:think(?:ing)?|redacted_thinking|analysis|reasoning|reflection|scratchpad|internal|hidden|private|context|openclaw|assistant|system|developer|final|refusal|tool(?:call|result|use|response)?s?|function_call|active_memory_plugin)(?:\b|_)|<\||\|>/iu;
+const control = /\[\[(?:reply_to|audio_as_voice|openclaw)|^\s*(?:(?:Reasoning|Thinking|Analysis|Tool (?:output|result)|MEDIA):|NO_REPLY\b|HEARTBEAT_OK\b|REPLY_SKIP\b|ANNOUNCE_SKIP\b)/imu;
+function episodeText(value) {
+  return !privateTag.test(value) && !control.test(value) && !/[\p{C}\p{Z}]/u.test(value.replace(/[ \n\r\t]/g, ''));
+}
+
+function plainUser(item) {
+  // The caller already checked the role, text type and single-block shape.
+  return Object.keys(item).every(k => ['role', 'content', 'timestamp', 'id', 'idempotencyKey', 'provenance', '__openclaw', 'type'].includes(k)) &&
+    (item.type === undefined || item.type === 'message') &&
+    (typeof item.content === 'string' || exact(item.content[0], ['type', 'text']));
+}
+
+// Bind the tool history actually present at dispatch. Only a continuation
+// may extend it; retries cannot replace earlier messages. Retain no tool data.
+function episodeProof(history, tail, previous) {
+  if (!plainUser(history.at(-1))) return;
+  const users = history.filter(m => m.role === 'user' && !m.runtimeContextCarrier).length;
+  if (previous && (users !== previous.users || tail.length < previous.length ||
+      digest(JSON.stringify(tail.slice(0, previous.length))) !== previous.digest)) return;
+  if (tail.length === previous?.length) return previous;
+  let needResult = false;
+  for (const [i, m] of tail.entries()) {
+    if (m.role === 'assistant') {
+      if (needResult || (m.stopReason !== undefined && m.stopReason !== 'toolUse') ||
+          (m.content !== undefined && !(Array.isArray(m.content) && m.content.some(c => c?.type === 'toolCall')) &&
+            !m.tool_calls?.length && !m.function_call)) return;
+      needResult = true;
+    } else if (!i || !['toolResult', 'tool'].includes(m.role)) return;
+    else needResult = false;
+  }
+  if (!needResult) return { users, length: tail.length, digest: digest(JSON.stringify(tail)) };
+}
+
+// Reject ambiguous projections rather than selecting plausible text from
+// mixed blocks. In the pinned SDK even a text block can be commentary.
+const replyKeys = new Set(['role', 'content', 'id', 'api', 'provider', 'model', 'responseId', 'responseModel',
+  'usage', 'timestamp', 'phase', 'stopReason', 'status', 'finish_reason', 'finishReason']);
+function finalReply(message, lock, runId) {
+  if (message?.__openclaw !== undefined) {
+    if (!runId || !exact(message.__openclaw, ['runId']) || message.__openclaw.runId !== runId) return;
+    const { __openclaw, ...plain } = message;
+    message = plain;
+  }
+  if (message?.role !== 'assistant' || Object.keys(message).some(k => !replyKeys.has(k)) ||
+      (message.provider !== undefined && message.provider !== lock.provider) ||
+      (message.model !== undefined && message.model !== lock.model) ||
+      (message.phase !== undefined && message.phase !== 'final_answer') ||
+      (message.status !== undefined && message.status !== 'completed') ||
+      [message.stopReason, message.finish_reason, message.finishReason].some(v => v !== undefined && v !== 'stop')) return;
+  let value = message.content;
+  if (Array.isArray(value) && value.length === 1) {
+    const [block] = value;
+    if (!['text', 'output_text'].includes(block?.type)) return;
+    if (exact(block, ['type', 'text', 'textSignature'])) {
+      if (typeof block.textSignature !== 'string') return;
+      const signature = JSON.parse(block.textSignature);
+      if (signature?.v !== 1 || signature.phase !== 'final_answer' ||
+          Object.keys(signature).some(k => !['v', 'id', 'phase'].includes(k))) return;
+    } else if (!exact(block, ['type', 'text'])) return;
+    value = block.text;
+  }
+  if (typeof value === 'string' && value.length <= 4000 && [...value].length <= 2000 &&
+      cleanText(value, 'assistant') && episodeText(value)) return value;
+}
+
+// The pinned host strips punctuation from tool IDs for model dispatch,
+// then restores the transcript IDs and non-model tool details at agent_end.
+// Try that projection only on host-bound, complete, collision-free pairs.
+function restoredTools(tail, runId) {
+  const ids = new Set(), outstanding = new Map(), projected = [];
+  for (const m of tail) {
+    if (!runId || !exact(m.__openclaw, ['runId']) || m.__openclaw.runId !== runId) return;
+    if (m.role === 'assistant' && m.stopReason === 'toolUse' && Array.isArray(m.content)) {
+      if (outstanding.size) return;
+      const content = [];
+      for (const block of m.content) {
+        if (block.type !== 'toolCall' || typeof block.id !== 'string') return;
+        const id = block.id.replace(/[^A-Za-z0-9]/g, '');
+        if (!id || ids.has(id)) return;
+        ids.add(id);
+        outstanding.set(block.id, { id, name: block.name });
+        content.push({ ...block, id });
+      }
+      projected.push({ ...m, content });
+    } else if (m.role === 'toolResult') {
+      const call = outstanding.get(m.toolCallId);
+      if (!call || call.name !== m.toolName) return;
+      outstanding.delete(m.toolCallId);
+      const { details, ...wire } = m;
+      projected.push({ ...wire, toolCallId: call.id });
+    } else return;
+  }
+  if (!outstanding.size) return projected;
+}
+
+function episode(source, ctx, lock, data, { event, index, replay, proof }) {
+  const raw = text(source.content);
+  // At agent_end the pinned WebChat host restores its hidden runtime
+  // record *after* the replayed user. Never skip arbitrary custom records.
+  const carrier = event.messages[index + 1];
+  let start = index + 1;
+  if (ctx.channel === 'webchat' && replay && carrier?.role === 'custom' &&
+      carrier.customType === 'openclaw.runtime-context' && carrier.display === false &&
+      carrier.details?.source === 'openclaw-runtime-context' && carrier.details.runtimeContextCarrier === true &&
+      typeof source.idempotencyKey === 'string' && source.idempotencyKey &&
+      carrier.details.beforeUserIdempotencyKey === source.idempotencyKey) start++;
+  if ((event.runId !== undefined && event.runId !== ctx.runId) || !proof || !episodeText(data.text) || (replay ? raw !== data.text : digest(raw) !== lock.digest) ||
+      event.messages.length !== start + proof.length + 1 || event.partial || event.refusal || event.truncated ||
+      event.incomplete || event.final === false ||
+      [event.stopReason, event.finish_reason, event.finishReason].some(v => v !== undefined && v !== 'stop') ||
+      (event.status !== undefined && event.status !== 'completed')) return;
+  const history = event.messages.slice(0, index + 1), tail = event.messages.slice(start, -1);
+  if (!episodeProof(history, tail, proof)) {
+    const projected = restoredTools(tail, ctx.runId);
+    if (!projected || !episodeProof(history, projected, proof)) return;
+  }
+  const reply = finalReply(event.messages.at(-1), lock, ctx.runId);
+  if (!reply) return;
+  const { channel, sessionKey, sessionId, accountId, chatId } = ctx;
+  const scope = [lock.pair, channel, sessionKey, sessionId];
+  if (channel === 'discord') scope.push(accountId, chatId);
+  return { thread: digest(JSON.stringify(scope)), reply };
+}
+
 export function unifiedHooks(instance, post, options = {}) {
-  const capture = options.capture === true && typeof options.observe === 'function';
+  const episodes = options.episodes === true;
+  const capture = options.capture === true && typeof options.observe === 'function' &&
+    (options.episodes === undefined || typeof options.episodes === 'boolean');
   const sent = new Set(), sending = new Set(), unconfirmed = new Map();
   return boundHooks(instance, {
     frame: turnFrame, lock: turnLock,
-    current(event, ctx, origin, pair) {
+    current(event, ctx, origin, pair, previous) {
       const peer = pair.sender.kind === 'agent';
       const input = currentInput(event, ctx);
       if (input) {
@@ -171,6 +300,10 @@ export function unifiedHooks(instance, post, options = {}) {
           if (record) {
             input.observation = record.event;
             input.cleanDigest = digest(record.text);
+            if (episodes && plainUser(event.payload[input.key][input.index]) && episodeText(record.text)) {
+              try { input.captureProof = episodeProof(event.messages, event.toolTail, previous); }
+              catch { /* Unsupported tool history disables capture, not recall. */ }
+            }
           }
         }
       }
@@ -182,19 +315,23 @@ export function unifiedHooks(instance, post, options = {}) {
       if (input.mentionCue) request.mentionCue = input.mentionCue;
       return post(request);
     },
-    async observe(source, ctx, lock, origin, binding) {
+    async observe(source, ctx, lock, origin, binding, end) {
       const data = observation(source, ctx, origin, lock.pair);
       if (!capture || !data || digest(data.text) !== lock.cleanDigest || data.event !== lock.observation ||
           sent.has(data.event) || sending.has(data.event) || sending.size >= 64) return;
-      // Retry after a missing receipt only for the same original mapping and
-      // text. Do not retain the binding or the source outside the turn.
-      const attempt = digest(binding + lock.cleanDigest);
+      const extra = episodes ? episode(source, ctx, lock, data, end) : undefined;
+      if (episodes && !extra) return;
+      const payload = { ...lock.pair, ...data, binding, ...extra };
+      const body = JSON.stringify(payload);
+      if (Buffer.byteLength(body) > 16384) return;
+      // A missing receipt allows replay of the identical observation only.
+      const attempt = digest(body);
       if (unconfirmed.has(data.event) && unconfirmed.get(data.event) !== attempt) return;
       unconfirmed.set(data.event, attempt);
       if (unconfirmed.size > 256) unconfirmed.delete(unconfirmed.keys().next().value);
       sending.add(data.event);
       try {
-        const receipt = await options.observe({ ...lock.pair, ...data, binding });
+        const receipt = await options.observe(payload);
         if (!exact(receipt, ['accepted']) || receipt.accepted !== true) return;
         unconfirmed.delete(data.event);
         sent.add(data.event);
@@ -204,7 +341,7 @@ export function unifiedHooks(instance, post, options = {}) {
     finish(reply, event, input) {
       const block = formatUnified(reply, visible(event.payload, input.key));
       if (block === undefined) return;
-      const captureBinding = capture ? reply.binding : undefined;
+      const captureBinding = capture && (!episodes || input.captureProof) ? reply.binding : undefined;
       if (!block) return { captureBinding };
       const items = event.payload[input.key].slice(), last = items[input.index];
       const value = block + '\n\n' + input.value;

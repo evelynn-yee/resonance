@@ -23,7 +23,7 @@ class Cutover(unittest.TestCase):
         return storage.Store(self.path / name / 'config', self.path / name / 'data')
 
     def test_refuse_existing_data_without_mutating_records(self):
-        for v in [*range(20),21]:
+        for v in [*range(21),22]:
             with self.subTest(version=v):
                 root = self.store(str(v))
                 root.data.mkdir(parents=True)

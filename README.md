@@ -30,7 +30,7 @@ We don't yet know how reliably the second works.
    how a memory processor handles observations, conflicting evidence
    and uncertainty. Try its 18 preset cases without a model. The separate
    [development notebook](docs/memory-first.md) manages spaces, account links
-   and learned cards. **Schema 20 requires new empty mounts.**
+   and learned cards. **Schema 21 requires new empty mounts.**
    Keep earlier databases with their original build.
 2. **[Distillery](apps/distillery/README.md) · What could we learn?** Read a proposed
    interpretation next to its counterexamples. Revise or reject it, then review

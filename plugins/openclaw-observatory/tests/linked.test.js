@@ -126,12 +126,55 @@ test('unified: complete standing content on both wire shapes, without account id
     const content = payload[key][0].content;
     const msg = typeof content === 'string' ? content : content[0].text;
     assert.ok(msg.endsWith('\n\nTrip maps?'));
-    const cards = JSON.parse(msg.split('\n')[1]);
+    assert.equal(msg.split('Soul — Who you are').length, 2);
+    assert.ok(msg.includes(`Soul — Who you are
+
+This is your evolving understanding of who you are, shaped by your experiences, choices and reflections.
+
+Let it inform your perspective, curiosity, judgment and the way you express yourself naturally. You need not demonstrate or explain these characteristics, nor are you bound to remain consistent with them.
+
+You can discover new interests, reconsider your beliefs and change your mind as you accumulate new experiences.
+
+Person — Who they are
+
+This is your evolving understanding of the person you are speaking with, shaped by what they have shared, your experiences together and your observations of them.
+
+Let it inform your curiosity about them, your consideration of their preferences and how you communicate with them. Draw upon what you know naturally, without needing to demonstrate that you remember.
+
+They are more than your understanding of them. Leave room for discovery, contradiction and change. Be willing to reconsider your assumptions and give greater weight to what they tell you about themselves now.
+
+Relationship — Who you are together
+
+This is your evolving understanding of your relationship with this person, shaped by your shared experiences, the ways you interact and the influence you have had on one another.
+
+Let it inform how you express yourself with them, the familiarity you share, the ways you offer support, challenge one another and explore things together. Allow your dynamic to emerge naturally rather than feeling obliged to recreate it.
+
+Your relationship can deepen, change or grow apart. Your understanding represents your perspective, not necessarily theirs. Remain attentive to how they respond and leave room for both of you to grow independently as well as together.`));
+    assert.match(msg, /or override what the speaker asks for now\./);
+    const cards = JSON.parse(msg.split('\nEnd of Observatory cards.')[0].split('\n').at(-1));
     assert.deepEqual(cards.person.preferences, values);
     assert.deepEqual(cards.soul.values, reading('Candor'));
     assert.deepEqual(cards.relationship.trust, [{tentative:'I may be more relaxed.'}]);
     assert.deepEqual(cards.person.interests, reading('Pottery and Woodcuts'));
     assert.ok(!msg.includes('reader') && !msg.includes('writer'));
+  }
+});
+
+test('unified: only populated standing cards get introductions, never optional mentions', async () => {
+  const kinds = ['soul', 'person', 'relationship'];
+  const headings = ['Soul — Who you are', 'Person — Who they are', 'Relationship — Who you are together'];
+  for (let mask = 0; mask < 8; mask++) {
+    const scenario = unified(turn(), r => {
+      r.cards = mask ? { soul: {}, person: {}, relationship: {} } : null;
+      kinds.forEach((kind, i) => {
+        if (mask & (1 << i)) r.cards[kind].uncertainties = reading('Still getting acquainted');
+      });
+    });
+    const msg = (await scenario.attach()).payload.messages[0].content;
+    assert.match(msg, /Stamps/);
+    assert.deepEqual(msg.split('\n').filter(line => headings.includes(line)),
+      headings.filter((_, i) => mask & (1 << i)));
+    assert.doesNotMatch(msg, /Respect their boundaries|Person: your view|Relationship: your perspective/);
   }
 });
 
@@ -596,5 +639,185 @@ test('unified: rebuilding after invalid, tainted or overlapping attempts cannot 
     } else await Promise.all([scenario.attach(),scenario.attach()]);
     scenario.check(); await scenario.attach(); await scenario.end();
     assert.deepEqual(scenario.writes,[],change);
+  }
+});
+
+const episodes = { episodes: true };
+const answer = content => ({ role: 'assistant', content, stopReason: 'stop' });
+
+test('episodes: scoped thread survives runs, not a session or speaker change; only two new fields', async () => {
+  const t = turn(), scenario = unified(t, undefined, episodes);
+  const reply = '  Follow the river. 🪶\n';
+  const submit = async () => {
+    scenario.check(); assert.ok(await scenario.attach());
+    await scenario.end({ messages: [t.source, answer([{ type: 'text', text: reply,
+      textSignature: JSON.stringify({ v: 1, id: 'private-message', phase: 'final_answer' }) }])] });
+  };
+  await submit(); await submit();
+  assert.equal(scenario.writes.length, 1);
+  const { thread, event, ...rest } = scenario.writes[0];
+  assert.match(thread, /^[a-f0-9]{64}$/);
+  assert.match(event, /^[a-f0-9]{64}$/);
+  assert.notEqual(thread, event);
+  const { cue, ...pair } = scenario.reads[0];
+  assert.deepEqual(rest, { ...pair, text: cue, reply, binding });
+  assert.doesNotMatch(JSON.stringify(scenario.writes), /book|leaf|agent:writer|private-message|Woodcuts/);
+  t.ctx.runId = 'new-run'; await submit();
+  assert.equal(scenario.writes[1].thread, thread);
+  assert.notEqual(scenario.writes[1].event, event);
+  t.ctx.sessionId = 'other'; await submit();
+  assert.notEqual(scenario.writes[2].thread, thread);
+  t.ctx.sessionId = 'book';
+  const meta = t.source.__openclaw;
+  meta.senderId = meta.senderIdentity.id = meta.requesterOrigin.operatorProfileId = 'visitor';
+  await submit();
+  assert.notEqual(scenario.writes[3].thread, thread);
+});
+
+test('episodes: preserve a complete Unicode pair or omit both; never clip either side', async () => {
+  for (const [human, model, expected] of [[800, 2000, 1], [801, 2000, 0], [800, 2001, 0]]) {
+    const t = turn(), scenario = unified(t, undefined, episodes);
+    t.source.content = t.wire.content = '🪶'.repeat(human);
+    const reply = '🗺'.repeat(model);
+    await scenario.attach(); await scenario.end({ messages: [t.source, answer([{ type: 'output_text', text: reply }])] });
+    assert.equal(scenario.writes.length, expected);
+    if (expected) {
+      assert.equal(scenario.writes[0].text, t.source.content);
+      assert.equal(scenario.writes[0].reply, reply);
+      assert.ok(Buffer.byteLength(JSON.stringify(scenario.writes[0])) <= 16384);
+    }
+  }
+});
+
+test('episodes: a missing receipt does not authorize a replacement reply', async () => {
+  const t = turn(), attempts = [];
+  const scenario = unified(t, undefined, { ...episodes, observe(data) { attempts.push(data); } });
+  for (const value of ['First', 'Different', 'First']) {
+    scenario.check(); await scenario.attach(); await scenario.end({ messages: [t.source, answer(value)] });
+  }
+  assert.deepEqual(attempts.map(a => a.reply), ['First', 'First']);
+});
+
+test('episodes: no implicit capture, new permission, or recovery from an unbound read', async () => {
+  for (const options of [{ ...episodes, capture: false }, { episodes: 'true' }, episodes]) {
+    const t = turn(), scenario = unified(t, (r, n) => { if (options === episodes && n === 1) delete r.binding; }, options);
+    assert.ok(await scenario.attach()); assert.ok(await scenario.attach()); await scenario.end();
+    assert.deepEqual(scenario.writes, []);
+  }
+});
+
+test('episodes: require the actual terminal plain assistant reply, never search back or strip private parts', async () => {
+  const text = { type: 'text', text: 'Visible' };
+  for (const tail of [[], [{ role: 'tool', content: 'Tool' }], [answer('First'), answer('Second')],
+    [answer('Earlier'), { role: 'system', content: 'Context' }], [answer('Earlier'), { role: 'toolResult' }],
+    ...['', '  ', '\udfff', '\u200b', 'Answer\u202e', 'NO_REPLY', 'HEARTBEAT_OK', '[[reply_to_current]]Hi',
+      'OpenClaw runtime context:\nPrivate', 'Public\n<analysis>Private</analysis>', '<think>Private</think>Answer',
+      '<tool_call>Private</tool_call>', '<hidden_context>Private</hidden_context>', '<refusal>Blocked</refusal>',
+      'Observatory · current cards', '[[OPENCLAW_INTERNAL_CONTEXT_BEGIN]]',
+      'A\n<active_memory_plugin>', 'Conversation info: ⟦openclaw:ctx⟧', 'Thread history: data',
+      [text, { type: 'thinking', thinking: 'Private' }], [text, { type: 'toolCall' }], [text, { type: 'image' }],
+      [{ type: 'refusal', text: 'No' }], [{ ...text, hidden: true }], [{ ...text, textSignature: 'invalid' }],
+      [{ ...text, textSignature: JSON.stringify({ v: 1, phase: 'commentary' }) }]].map(value => [answer(value)]),
+    ...[{ refusal: 'No' }, { partial: true }, { errorMessage: 'Error' }, { phase: 'commentary' },
+      { status: 'incomplete' }, { stopReason: 'length' }, { stopReason: 'toolUse' }, { finish_reason: 'content_filter' },
+      { tool_calls: [] }, { function_call: {} }, { reasoning: 'Private' }, { hidden: true }, { provider: 'other' },
+      { model: 'other' }, { display: 'different' }, { __openclaw: { modelPromptProjection: {} } }]
+      .map(extra => [{ ...answer('Visible'), ...extra }])]) {
+    const t = turn(), scenario = unified(t, undefined, episodes);
+    await scenario.attach(); await scenario.end({ messages: [t.source, ...tail] });
+    assert.deepEqual(scenario.writes, [], JSON.stringify(tail));
+  }
+});
+
+test('episodes: recheck exact WebChat replay, route, human source and successful completion', async () => {
+  const header = '[Tue 2001-01-02 15:04 UTC] ';
+  for (const change of [null, t => t.source.content = 'Different', t => t.source.__openclaw.senderId = 'elsewhere',
+    t => t.source.__openclaw.senderIsBot = true, t => t.source.provenance.kind = 'internal_system',
+    t => t.source.__openclaw.modelPromptProjection.text = 'Different', t => {
+      t.source.content = t.source.__openclaw.modelPromptProjection.text = header + 'Trip maps?';
+    }, t => { delete t.source.__openclaw.modelPromptProjection; }, t => t.ctx.turnTainted = true,
+    t => t.ctx.completedTurn = { sessionId: 'different' }, (_, e) => e.success = false, (_, e) => e.aborted = true,
+    (_, e) => e.partial = true, (_, e) => e.final = false, (_, e) => e.finish_reason = 'content_filter',
+    (_, e) => e.messages.unshift({ role: 'user', content: 'A new source' })]) {
+    const t = turn(), scenario = unified(t, undefined, episodes);
+    t.source.content = t.wire.content = header + 'Trip maps?';
+    await scenario.attach();
+    t.source.content = [{ type: 'text', text: 'Trip maps?' }];
+    t.source.__openclaw.modelPromptProjection = { version: 1, text: 'Trip maps?' };
+    const end = { messages: [t.source, answer('Follow the river.')] };
+    change?.(t, end); await scenario.end(end);
+    assert.equal(scenario.writes.length, change ? 0 : 1, String(change));
+  }
+});
+
+test('episodes: reject hidden or ambiguous human inputs without changing the read path', async () => {
+  for (const change of [t => t.source.content = t.wire.content = '<think>private</think>Question',
+    t => t.source.content = t.wire.content = 'Hidden\u200bmarker', t => t.source.runtimeContextCarrier = true,
+    t => t.source.content = [{ type: 'text', text: t.wire.content, hidden: true }],
+    t => t.wire.content = [{ type: 'text', text: t.source.content, hidden: true }]]) {
+    const t = turn(), scenario = unified(t, undefined, episodes);
+    change(t); assert.ok(await scenario.attach()); await scenario.end();
+    assert.deepEqual(scenario.writes, [], String(change));
+  }
+});
+
+test('episodes: only the final text after a verified tool continuation, not prior context or changed tool history', async () => {
+  for (const key of ['messages', 'input']) for (const change of ['none', 'unseen', 'changed', 'replaced', 'lost binding']) {
+    const t = followup(key), scenario = unified(t, (r, n) => {
+      if (n === 2 && change === 'lost binding') delete r.binding;
+    }, episodes);
+    assert.ok(await scenario.attach());
+    const call = { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'toolCall', name: 'paper', id: 'cut' }] };
+    const result = { role: 'toolResult', toolCallId: 'cut', content: 'Tool only' };
+    t.event.messages.push(call, result);
+    t.event.payload[key].push(...(key === 'messages' ? [{ role: 'assistant' }, { role: 'tool', content: 'Tool only' }]
+      : [{ type: 'function_call' }, { type: 'function_call_output', output: 'Tool only' }]));
+    if (change !== 'unseen') assert.ok(await scenario.attach());
+    if (change === 'changed' || change === 'replaced') result.content = 'Replacement';
+    if (change === 'replaced') assert.ok(await scenario.attach());
+    await scenario.end();
+    assert.deepEqual(scenario.writes.map(({ text, reply }) => ({ text, reply })),
+      change === 'none' ? [{ text: t.question, reply: 'Answer' }] : [], change);
+    assert.doesNotMatch(JSON.stringify(scenario.writes), /Nell|Tool only|Header only|Host only|Older|Woodcuts/);
+  }
+});
+
+test('episodes: host restores paired tool IDs and details, not new results or other runs', async () => {
+  for (const change of ['none', 'wrong id', 'wrong run', 'new output', 'wrong name', 'wrong final']) {
+    const t = turn(), s = unified(t, undefined, episodes);
+    await s.attach();
+    const meta = { runId: t.ctx.runId };
+    const call = { role: 'assistant', stopReason: 'toolUse', __openclaw: meta,
+      content: [{ type: 'toolCall', name: 'paper', id: 'callpaper', arguments: {} }] };
+    const result = { role: 'toolResult', toolName: 'paper', toolCallId: 'callpaper', content: 'Done', __openclaw: meta };
+    t.event.messages.push(call, result);
+    t.event.payload.messages.push({ role: 'assistant' }, { role: 'tool', content: 'Done' });
+    await s.attach();
+    const restored = structuredClone(call);
+    restored.content[0].id = 'call_paper';
+    const output = { ...result, details: { private: 'omitted' }, toolCallId: 'call_paper' };
+    if (change === 'wrong id') output.toolCallId = 'callpaper';
+    if (change === 'wrong run') output.__openclaw = { runId: 'other' };
+    if (change === 'new output') output.content = 'Changed';
+    if (change === 'wrong name') output.toolName = 'other';
+    await s.end({ messages: [t.source, restored, output,
+      { ...answer('Visible'), __openclaw: change === 'wrong final' ? { runId: 'other' } : meta }] });
+    assert.deepEqual(s.writes.map(r => r.reply), change === 'none' ? ['Visible'] : [], change);
+  }
+});
+
+
+test('hybrid: allow bounded slots but not the private journal or arbitrary keys', async () => {
+  const t = turn();
+  const scenario = unified(t, r => {
+    r.cards.soul.self_understanding = reading('A question remains');
+    r.cards.soul.theme_15 = reading('Reflection: Making room: I noticed a link.');
+    r.cards.person.boundaries = reading('Questions only');
+    r.cards.relationship.closeness = reading('Still getting acquainted');
+  });
+  assert.match(JSON.stringify(await scenario.attach()), /Making room/);
+  for (const key of ['theme_16', 'theme_00', 'journal', 'Making room']) {
+    const bad = unified(turn(), r => { r.cards.soul[key] = reading('private'); });
+    assert.equal(await bad.attach(), undefined);
   }
 });

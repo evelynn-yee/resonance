@@ -111,4 +111,4 @@ class Reuse(unittest.TestCase):
         self.gen.reset_mock()
         self.assertEqual(self.reflect(field='observed_patterns'), 2)
         self.assertEqual(self.gen.call_args_list, expected)
-        self.assertEqual(len(expected), 4)
+        self.assertEqual(len(expected), 3)

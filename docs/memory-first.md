@@ -1,6 +1,6 @@
 # Reflective Observatory · isolated development workflow
 
-**Schema 20, unreleased.** A memory records what happened and the original
+**Schema 21, unreleased.** A memory records what happened and the original
 interpretation. Cards record what the observer thinks now. Generalization is
 intentional: a card can express a pattern not written in any single event. Do
 not reconstruct missing details from it, or count it as another witness.
@@ -35,6 +35,13 @@ on TCP. Use different credentials for owner, intake, reader and writer.
 
 ### Inference worker
 
+**Full dreams now default to [hybrid](#hybrid-dreaming).** Before restarting
+an existing worker, check authorization for the journal grouping and ranking
+steps, the matching connector and the cost of full rebuilds. To keep the
+previous field-based behavior on a classic notebook, add `--classic` to
+`dream` or `run`. An explicit `--incremental` policy still selects classic.
+No provider, reporting permission or schedule is enabled by this default.
+
 Authorize every destination before submitting reports. For `run`, `drain`,
 `dream` and `reindex`, set `OBSERVATORY_EMBED_URL`, `OBSERVATORY_EMBED_MODEL`
 and a stable `OBSERVATORY_EMBED_REVISION`. Use the same values on a reader
@@ -63,9 +70,11 @@ permission for each role **before** starting the worker.
   fit/safety check sees the report and its proposed reading on the local
   profile, or on the intake model if `--fit-with-interpreter` is set. That
   switch adds a raw-source call and is not an independent-model review. It
-  does not reopen held receipts or override safety and number checks.
+  does not reopen held receipts or override safety and number checks. In hybrid
+  dreams the interpreter also receives eligible journal prose for grouping.
 - `--reflector` receives scoped interpretations and source IDs, not raw
-  report rows, previous cards or recording timestamps. An interpretation
+  report rows, prior card fields or recording timestamps. Hybrid selection
+  also sees journal candidates and the new foundation. An interpretation
   can still quote an entire report. This role handles temporary reduction,
   eligibility, writing, evidence checks, omissions and distinct occasions.
   **Omitting this flag** preserves the existing split: the interpreter
@@ -89,15 +98,16 @@ python -m observatory.memory_worker "$SPACE" run --profile "$PROFILE" \
 ```
 
 Batching limits request size, **not total spend**. A full pass over 5,000 short
-readings incurs at least 157 first-pass requests per field (2,355 across
-15 Soul fields) before further reduction or review. Avoid unattended runs
+readings needs at least 157 batches per first pass (314 for open and
+foundation together in hybrid, 628 for classic Soul) before further reduction,
+review, grouping or selection. Avoid unattended runs
 until a budget and scheduling policy have been tested. See the offline
 [scale rehearsal](../apps/observatory/tests/dream_scale.py) and
 [role and scale results](experiments/role-routing.md).
 
 ### Incremental dreaming
 
-Development option, off by default. One worker, one notebook. For a scheduled
+Classic only, off by default. One worker, one notebook. For a scheduled
 `run` only, add all four flags below to the usual explicit model arguments.
 Choose the cadence and budget deliberately. The revision is a non-secret
 operator label for the actual model build, generation settings and transport;
@@ -117,7 +127,7 @@ python -m observatory.memory_worker "$SPACE" run --profile "$PROFILE" \
   relevance scoring has its own refresh cadence, independent of reflection.
 - At most 4,096 first-pass batches from one committed generation are retained
   in process memory. Excess entries are recomputed. Reuse requires the same
-  space, subject, perspective, field, route revision, model, generation settings,
+  space, subject, perspective, open pass or factual field, route revision, model, generation settings,
   question, schema and ordered source IDs and values. A change to an uncited
   member still invalidates that group. Removing an early item can shift every
   later group. There is no guarantee of savings for small or reordered decks.
@@ -136,7 +146,8 @@ python -m observatory.memory_worker "$SPACE" run --profile "$PROFILE" \
   Check the failed run and remedy its cause. Request a full dream in the
   notebook to resume, or restart the worker with corrected settings. A restart
   is cold and can immediately trigger a full dream if due. Remove all four flags
-  to revert to ordinary operation. Intake continues unless separately paused.
+  and use `--classic` to retain the comparison mode without caching. Dropping
+  them without `--classic` selects hybrid. Intake continues unless separately paused.
   At INFO level, successful incremental dreams log only full/reuse and call
   counters, never text. No database migration or new connector permission.
 
@@ -184,11 +195,120 @@ blocks future access through that pair; it is not a deletion request.
    capture for the selected observer on `/notebook`. It starts off for a new
    space. A validated human turn needs a successful bound read, even when no
    context was returned. Changes to either link or the control generation
-   invalidate the write. No bot, assistant, tool or peer result is a report.
+   invalidate the write. This default captures only human wording. Episode mode below is a separate opt-in.
    This is not consent detection. A timeout, full queue or stopped writer can
    lose a turn. Repeating the same accepted event is idempotent; a fresh WebChat
    run without a native message ID can look new. No permission for personal
    traffic is implied.
+
+### Conversation episodes
+
+**Development only.** Use fresh schema 21 directories and invented conversations.
+Do not repoint a schema 20 worker, writer or reader at them. These are three
+separate gates, all required in addition to the usual account and socket checks:
+
+1. Set `OBSERVATORY_CAPTURE_MODE=episodes` on the writer. The default is `human`.
+2. Set `"episodes":true` alongside `"capture":true` on the unified plugin.
+3. Choose **Allow episodes**, not **Allow capture**, in the observer's notebook.
+   Stop capture before changing modes. Pause, stop and hide clear both grants.
+   Turning off capture does not erase queued material or stop a worker.
+
+This variant stores the human text **and the final assistant reply**. A reply
+may echo private information from a prompt. A session digest links exchanges.
+The local embedding service sees candidate human messages as well as accepted
+readings; no raw exchange vector is persisted. The local classifier can see
+both sides. Ambiguous joins can go to the interpreter; it and the fit reviewer
+also see both sides for self and relationship readings. Check those routes
+before starting a worker. A syntactically valid assistant reply is not proof
+of delivery, sincerity, identity, an external action or a feeling.
+
+Run the normal worker with `--dream-seconds` for automatic card revisions.
+A window closes at eight queued exchanges, after 120 seconds of inactivity,
+on a notebook dream request, or immediately with CLI `drain`. `dream` alone
+works on already processed evidence. Embeddings shortlist potential returns
+across a detour; a continuation decision groups the same task, not every
+instance of the same behaviour. Different accounts, threads and grants stay
+separate. Membership is disjoint, bounded by the model context, and final:
+this version has no cross-session stitching or reopening. A failed episode
+never publishes half of its views. Ordinary model failures can still stall
+incremental dreaming; inspect the run before requesting a full rebuild.
+
+The notebook keeps original exchanges in owner-only event details. Each episode
+can produce one reading per view, or abstain. The Person reader sees only the
+human side. For Soul and Relationship the interpreter can describe the full
+exchange in short free prose. The fit reviewer checks speaker attribution,
+initiative and scope against the exchange, separately from the safety check.
+Interpretations describe the original exchange, not a subsequent reaction.
+
+### What a dream can add
+
+Accepted episode and manual readings share the same review rules, scoped by
+observer, subject and perspective. The default [hybrid dream](#hybrid-dreaming)
+checks open passages before naming themes. It reviews original evidence but
+has no separate occasion-counting pass. The following describes the **classic**
+36-field comparison path, also used by incremental workers. Unknown is valid.
+
+- One open pass per evidenced Soul or Relationship deck, **before** showing
+  any category choices. Neither drafts nor intermediate notes receive field
+  questions. The writer can return null or short, independently cited passages.
+  Neither prompt nor schema specifies a passage count. Ordinary response
+  size and call budgets still apply. Separate subjects and views
+  never share a draft. The writer does not see the old card.
+- In a fresh call the reviewer sees one finished passage and a choice of the
+  12 interpretive Soul or 9 interpretive Relationship fields, or `unfiled`.
+  It cannot supply replacement prose or references. Exact normalized duplicates
+  are skipped. First accepted passage per field wins. A rejected, unfiled or
+  empty passage never triggers field-by-field prompting. This trades coverage
+  for less prompting; the notebook does not store drafts or rejected passages.
+- The source audit sees only cited interpretations and the selected question.
+  It can accept a direct account, accept a reasonable present interpretation
+  or reject the draft. Mixed or new interpretations carry **Reflection:** in
+  the notebook and tentative recall. The label is part of the text, not a score.
+- For a proposed pattern the reviewer also receives a distinct-occasion estimate
+  derived from the citations without seeing the draft. A single event can
+  suggest something to watch; a retelling does not establish recurrence.
+- All Person fields, original assignments, history, interaction, shared history,
+  unresolved uncertainty and boundaries retain factual screening and support
+  review. Separate checks on uncited evidence can still veto omissions. No card
+  grants permission or changes a capture or recall setting.
+
+Only interpretations enter the next dream, never earlier card prose. The model
+can still misclassify a draft, overread an assignment, or miss a correction.
+Inspect sources. A reported or generated reaction is not proof of a felt state.
+### Corrections and held episode readings
+
+A task restriction is not an instruction to manipulate memory. The intake
+reviewer still checks the entire exchange for unsafe content. In linked recall,
+a pending or failed ungrouped exchange withholds Person and Relationship for
+that subject. A held Person or Relationship reading withholds its own perspective,
+including mentions and contextual snippets. As Soul spans all partners, its
+projection excludes grant-like text rather than hiding every discovery on a
+single Self hold. A newer accepted episode hides
+an older card in that view until it is rebuilt. Owner records remain available
+for inspection. Holds can suppress unrelated material; correct the source or
+withdraw the episode rather than approving a held reading. Withdrawing a
+correction may expose the previous record again.
+
+For recognized English withdrawal wording, Person preferences and Relationship
+boundaries use a separate source-selection check instead of free prose. The
+reviewer may select an original accepted restriction; a second check against
+all original batches can veto it. On ambiguity, return unknown. No restriction
+is synthesized from an unaccepted sibling. This can displace unrelated
+preferences in that field. Grant-like text is suppressed in other fields of
+that protected view and as standalone search snippets. Wording checks are
+conservative English heuristics; they may miss paraphrases or hide harmless
+text. These measures do **not** turn any memory into authority to act. Always
+check current instructions. No migration or automatic reprocessing of holds.
+
+The normal projection still hides owner-only fields. Recheck role permissions,
+reflection call limits and cost before testing; the worker can now make many
+more requests per episode dream. Do not mix earlier, action-only test notebooks
+with free-prose evaluation: the original interpretations are not rewritten.
+
+A correction withdraws the **whole
+episode** and creates one manual replacement, not an edited dialogue. This
+retires every dependent card, including those with uncited inputs. Not secure
+erasure. See [the local evaluation](experiments/episodes.md).
 
 ## Owner notebook and recovery
 
@@ -240,11 +360,11 @@ retaining even without a spontaneous explanation of its importance.
    `--similarity`, default 0.56). Above 384 inputs use approximate candidate
    windows, not full pairwise comparison. Rescore changed neighbourhoods and
    refresh all every 30 successful dreams. Redundancy is a separate judgement.
-2. Every dream asks every field of each evidenced Soul, Person and Relationship
-   card separately. All current readings for that direction count, including
+2. Each hybrid dream runs open drafting and foundation questions separately for each
+   evidenced card, with only factual observations for Person. All current readings for that direction count, including
    archived ones. No old card, raw experience or held item enters that prompt.
-   Batches produce temporary cited notes only. A field is unknown or one
-   paragraph up to 400 characters and 800 UTF-8 bytes with original references. Identical results
+   Reduction notes are temporary; hybrid keeps reviewed passages in the journal.
+   A field is unknown or one paragraph up to 800 UTF-8 bytes with original references. Identical results
    do not create a revision. References are validated; their meaning cannot be
    verified by ID checks alone. Cost grows with history and number of fields.
 3. Only after reflection, optional compaction replaces no text: it hides
@@ -258,11 +378,47 @@ retaining even without a spontaneous explanation of its importance.
    Concurrent writes during inference abort that plan. Cancellation stops
    future calls, not an in-flight request. Repeated aborts can starve busy spaces.
 
-See [the prompt design](experiments/reflection-prompts.md) and [decisions
-017–018](decisions/README.md) for the reasoning behind these choices.
+See [the earlier prompt design](experiments/reflection-prompts.md) and
+[decisions 017–018 and 025–026](decisions/README.md) for the reasoning behind these choices.
 
 ## Verification
 
 See [the synthetic lifecycle protocol](experiments/memory-lifecycle.md) for paired replay, a scale sweep and a separate opt-in local-model trial.
 
 Run `scripts/test observatory` and `TEST_UNIFIED=1 OPENCLAW_ROOT=/path/to/openclaw LOSSLESS_ROOT=/path/to/lossless-claw scripts/test-openclaw`. Tests use local invented data and dummy providers. The SDK exercise verifies WebChat end-hook capture, Discord SDK read routing and an actual tool continuation. It does not establish native app-server support, real Discord capture or provider deletion. Do not use a production profile to run these checks.
+
+## Hybrid dreaming
+
+The default for `dream` and non-incremental `run` in this development build.
+`--hybrid` remains an explicit spelling and cannot be combined with `--classic`
+or `--incremental`. On a compatible schema-21 classic notebook the first
+successful full hybrid rebuild retires the prior card as owner history. The
+journal starts from current interpretations, not old field text. No automatic
+conversion at startup. Use separate synthetic spaces for comparisons.
+Once a current hybrid revision exists, rebuilding with the classic path is
+refused rather than silently dropping the journal. Stop the worker and return
+to a separate baseline store or restore a consistent pre-trial backup for
+rollback. No storage migration, scheduling or model access is implied.
+
+- Soul: identity, designed role, values, aspirations, self-understanding.
+- Person: identity, preferred name, preferences, context, boundaries.
+- Relationship: nature, closeness, understanding, boundaries, interaction.
+
+Each foundation field may stay unknown. Open discovery precedes these directed
+questions. The **Private reflection journal** under Cards contains cited,
+verified passages, including those not displayed on a card. Privacy here means
+owner-only inspection: configured processing models still receive relevant
+material. The interpreter gets eligible journal entries for grouping. The
+reflector gets the candidates and new foundation values for selection. With
+an explicit reflector it also reviews source fit for dream outputs. Authorize
+both routes accordingly. No journal entries are independent evidence. Historic
+entries can be superseded; their original verdict is not a current endorsement.
+Only separately reviewed titled selections, never the journal itself, may
+appear in linked recall. An entry may leave the card and later return.
+
+The card has at most 15 ranked theme slots. Selection may abstain. A title is
+not a permanent trait identifier. Owners can follow the entry's original
+citations. All considered readings remain dependencies, even if not cited.
+Retiring a revision withdraws its active journal too; older owner revisions
+are not erased. Review the [implementation decisions](decisions/README.md)
+before adopting. No content on a card grants authority to perform an action.

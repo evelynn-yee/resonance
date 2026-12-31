@@ -58,6 +58,12 @@ if [ "${TEST_UNIFIED:-}" = 1 ]; then
       "${OBSERVATORY_PYTHON:-.venv/bin/python}" "tests/${channel}_rehearsal.py")
   done
 fi
+if [ "${TEST_EPISODES:-}" = 1 ]; then
+  mkdir -m 700 "$tmp/episode-webchat"
+  (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/episode-webchat" PROBE_ROOT="$tmp" \
+    TEST_UNIFIED=1 TEST_EPISODES=1 OPENCLAW_ROOT="$sdk" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. \
+    "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/webchat_rehearsal.py)
+fi
 if [ "${TEST_EMBEDDED:-}" = 1 ]; then
   mkdir -m 700 "$tmp/embedded"
   (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/embedded" PROBE_ROOT="$tmp" \

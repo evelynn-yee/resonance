@@ -150,6 +150,10 @@ const assert = require('node:assert/strict');
     await directory.click();
     console.log('Notebook: space isolation, identity revisions, aliases, exact links, stale edits, mobile');
     await page.locator('#controls summary').click();
+    await click('Allow episodes');
+    await page.getByText('Episode capture allowed',{exact:true}).waitFor();
+    await click('Stop capture');
+    await page.getByText('Capture off',{exact:true}).waitFor();
     await click('Allow capture');
     await page.getByText('Capture allowed',{exact:true}).waitFor();
     await click('Pause intake & processing');
@@ -199,7 +203,8 @@ const assert = require('node:assert/strict');
     const common = {perspective:'person',subject:'kit',state:'current',created:'2026-01-02T03:04:05+00:00'};
     const reading = {...common,id:11,kind:'interpretation',receipt:2,body:'Prefers paper.',salience:0,assessed:true,dependents:[15]};
     const card = {...common,id:15,kind:'card',body:{fields:{preferences:'Paper works best.',interests:'Folding.',values:null},
-      citations:{preferences:[11],interests:[12]},inputs:[11,12,13]}};
+      citations:{preferences:[11],interests:[12]},inputs:[11,12,13],themes:{},
+      journal:[{value:'An unfiled thought about paper.',citations:[11],verdict:'supported'}]}};
     await page.route(url => url.pathname===root+'/records' && url.searchParams.get('view')==='cards',
       route => route.fulfill({json:{items:[card],before:null}}));
     await page.route(url => url.pathname===root+'/memory/11',route => route.fulfill({json:reading}));
@@ -209,6 +214,11 @@ const assert = require('node:assert/strict');
     assert.deepEqual(await fields.nth(0).locator('button').allTextContents(),['#11']);
     assert.deepEqual(await fields.nth(1).locator('button').allTextContents(),['#12']);
     await ready.getByText('Unknown: values').waitFor();
+    await ready.getByText('Private reflection journal · 1').click();
+    await ready.getByText('An unfiled thought about paper.').waitFor();
+    await ready.getByText('#1 · supported · journal only').waitFor();
+    assert.deepEqual(await ready.locator('#records details .field button').allTextContents(),['#11']);
+    await fits();
     await ready.getByRole('button',{name:'#13',exact:true}).waitFor();
     await fields.nth(0).getByRole('button').click();
     await ready.getByText('Prefers paper.',{exact:true}).waitFor();

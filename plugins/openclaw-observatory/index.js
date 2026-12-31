@@ -8,7 +8,7 @@ import { unifiedHooks } from "./linked.js";
 import { captureSocket, unifiedSocket, activeSocket, identitySocket, socketReader } from "./transport.js";
 import { makeHooks } from "./reader.js";
 
-const schema = buildJsonPluginConfigSchema(manifest.configSchema, { cacheKey: "observatory:pilot11" });
+const schema = buildJsonPluginConfigSchema(manifest.configSchema, { cacheKey: "observatory:episodes1" });
 
 export default definePluginEntry({
   id: manifest.id,
@@ -18,9 +18,9 @@ export default definePluginEntry({
   register(api) {
     const config = schema.safeParse(api.pluginConfig ?? {});
     if (!config.success || !config.data.mode || config.data.mode === "off") return;
-    const { mode, instance, discord } = config.data;
+    const { mode, instance, discord, capture, episodes } = config.data;
     const unified = mode === "unified";
-    if (config.data.capture === true && !unified) return;
+    if ((capture === true && !unified) || (episodes === true && capture !== true)) return;
     const mapped = mode === "synthetic-identity" || unified;
     if (mapped !== (instance !== undefined) || (discord !== undefined && !mapped)) return;
     // A missing recall socket must not bring previously filtered claims back.
@@ -32,7 +32,7 @@ export default definePluginEntry({
     const path = process.env[prefix + "_SOCKET"], token = process.env[prefix + "_TOKEN"];
     if (!path || !token) return;
     let observe;
-    if (unified && config.data.capture === true) {
+    if (unified && capture === true) {
       const socket = process.env.OBSERVATORY_CAPTURE_SOCKET, secret = process.env.OBSERVATORY_CAPTURE_TOKEN;
       if (socket && secret && socket !== path && secret !== token) {
         try { observe = captureSocket(socket, secret); } catch { /* Invalid writer settings disable only capture. */ }
@@ -42,7 +42,7 @@ export default definePluginEntry({
     if (unified) {
       const readTimeoutMs = config.data.readTimeoutMs ?? manifest.configSchema.properties.readTimeoutMs.default;
       requestTimeoutMs = readTimeoutMs + 200; // Leave time to validate and project after the socket deadline.
-      hooks = unifiedHooks(instance, unifiedSocket(path, token, readTimeoutMs), { discord, capture: config.data.capture, observe });
+      hooks = unifiedHooks(instance, unifiedSocket(path, token, readTimeoutMs), { discord, capture, episodes, observe });
     } else if (mode === "synthetic-identity") {
       hooks = identityHooks(instance, identitySocket(path, token), match =>
         api.logger?.debug?.(match ? "Observatory identity linked" : "Observatory identity unlinked"), { discord });

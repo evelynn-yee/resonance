@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import sys
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -37,16 +38,28 @@ class Replies:
             self.counts['score'] += 1
             return '{"salience":25,"redundant":false}'
         assert role.model == 'dream'
-        if 'citations' in keys:
+        if 'citations' in keys or 'passages' in keys:
             group = payload.get('items', payload.get('notes'))
-            if mm.REDUCE_FIELD in prompt:
-                self.counts['merge' if 'notes' in payload else 'leaf'] += 1
-                ids = mm._ids(group)
-                # Preserve the very first and very last witnesses through each layer.
-                return json.dumps(dict(value='Working note.', citations=sorted({min(ids), max(ids)})))
-            self.counts['draft'] += 1
             ids = mm._ids(group)
-            return json.dumps(dict(value='I walked, but also cycled.', citations=[min(ids), max(ids)]))
+            if 'passages' in keys:
+                self.counts['draft'] += 1
+                return json.dumps(dict(passages=[dict(value='I walked, but also cycled.',
+                                                      citations=[min(ids), max(ids)])]))
+            assert mm.REDUCE_FIELD in prompt or mm.OPEN_REDUCE in prompt
+            self.counts['merge' if 'notes' in payload else 'leaf'] += 1
+            return json.dumps(dict(value='Working note.', citations=sorted({min(ids), max(ids)})))
+        if 'questions' in payload:
+            self.counts['foundation'] += 1
+            return json.dumps(dict.fromkeys(keys))
+        if 'groups' in keys:
+            self.counts['organize'] += 1
+            return '{"groups":[{"title":"Travel choices","members":[1]}]}'
+        if 'selected' in keys:
+            self.counts['select'] += 1
+            return '{"selected":[1]}'
+        if 'field' in keys:
+            self.counts['file'] += 1
+            return '{"field":"observed_patterns"}'
         if 'evidence' in keys:
             self.counts['screen'] += 1
             if keys['evidence']['type'] == 'boolean':
@@ -56,7 +69,7 @@ class Replies:
             self.counts['events'] += 1
             return '{"events":"multiple"}'
         assert 'verdict' in keys
-        if mm.VERIFY_FIELD in prompt:
+        if mm.VERIFY_INSIGHT in prompt:
             self.counts['audit'] += 1
             a, b = payload['items']
             assert 'walked' in a['value'] and 'cycled' in b['value']
@@ -65,7 +78,7 @@ class Replies:
         return '{"verdict":"supported"}'
 
 
-def exercise(base, n):
+def exercise(base, n, *, hybrid=False):
     root = storage.Store(base/'cfg', base/'data')
     root.start()
     sid = spaces.create(root, 'willow')['id']
@@ -89,6 +102,7 @@ def exercise(base, n):
     role = mi.Interpreter(provider='llama', model='dream')
     profile = llama.Profile(url=os.environ['LLAMA_ORIGIN'], model='score')
     models = mm.Models(role, profile, reflector=role, generate=replies)
+    models.hybrid = hybrid
     worker = learning.Worker(store, models, Vectors())
     start = time.monotonic()
     assert dreaming.consolidate(worker) == 1
@@ -101,8 +115,11 @@ def exercise(base, n):
     with reopened.connection() as db:
         card = json.loads(db.execute("SELECT body FROM memories WHERE kind='card' AND state='current'").fetchone()[0])
         assert card['inputs'] == list(range(1, n+1))
-        assert card['citations'] == {'observed_patterns': [1,n]}
-        assert recall.card(db, 'willow', 'soul')['observed_patterns'][0]['tentative'] == card['fields']['observed_patterns']
+        slot = 'theme_01' if hybrid else 'observed_patterns'
+        assert card['citations'] == {slot: [1,n]}
+        if hybrid:
+            assert card['journal'][0]['citations']==[1,n] and card['themes']=={slot:1}
+        assert recall.card(db, 'willow', 'soul')[slot][0]['tentative'] == card['fields'][slot]
     # Even an uncited middle item must still be a dependency.
     ms.withdraw(reopened, f'walk-{n//2}')
     with reopened.connection() as db:
@@ -117,4 +134,4 @@ if __name__ == '__main__':
     with patch.dict(os.environ, LLAMA_ORIGIN='http://localhost:8080', clear=True):
         for size in (32, 33, 100, 500, 1000, 5000):
             with tempfile.TemporaryDirectory() as directory:
-                exercise(Path(directory), size)
+                exercise(Path(directory), size, hybrid='--hybrid' in sys.argv)

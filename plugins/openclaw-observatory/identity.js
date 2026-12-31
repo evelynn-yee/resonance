@@ -173,7 +173,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       const pair = conversation(instance, frame, ctx, origin, discord);
       if (!pair) return;
       const messageId = binding.discord && frame.messages.at(-1).__openclaw.transport.messageId;
-      const input = handler.current(frame, ctx, origin, pair);
+      const input = handler.current(frame, ctx, origin, pair, item.captureProof);
       if (input) return { pair, messageId, input };
     };
     try {
@@ -200,6 +200,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
           item.captureBinding = undefined;
         }
         item.lock = lock;
+        item.captureProof = input.captureProof;
         item.until = now() + 300000;
         item.used = false;
       }
@@ -224,7 +225,8 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       if (ctx.memoryAudience) ctx.assertMemoryAudienceCurrent();
       // Never search prior turns for a match. Re-authorize only the latest
       // user, matching the source actually validated at model dispatch.
-      let source = event.messages.findLast(m => m.role === "user");
+      const index = event.messages.findLastIndex(m => m.role === "user");
+      let source = event.messages[index];
       const replay = source?.__openclaw?.modelPromptProjection;
       if (replay !== undefined) {
         const raw = source.content;
@@ -236,7 +238,8 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       }
       const pair = conversation(instance, { requestKind: "turn", messages: [source] }, ctx, item.origin, discord);
       if (!equal(pair, item.lock.pair)) return;
-      await handler.observe(source, ctx, item.lock, item.origin, item.captureBinding);
+      await handler.observe(source, ctx, item.lock, item.origin, item.captureBinding,
+        { event, index, replay, proof: item.captureProof });
     } catch { /* No retry, logging of user material or effect on delivery. */ }
   }
   return handler.lock ? { check, attach, end } : { check, attach };

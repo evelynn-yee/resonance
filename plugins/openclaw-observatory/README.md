@@ -117,7 +117,7 @@ same subject invalidates an outstanding binding.
 
 A successful `agent_end` must match the validated embedded request, session,
 route, pair and latest user source. The adapter retains a short-lived binding
-and digests, not a copy of the message. It sends `POST /local/v1/observe`
+and digests, not a copy of the message. By default capture sends `POST /local/v1/observe`
 with exactly `{observer,sender,event,text,binding}`: only the current user text
 after removing the recognized envelope, up to 800 Unicode characters (skip,
 never truncate). No prior exchange, assistant reply, tool data or injected
@@ -126,7 +126,7 @@ session and native message ID or run ID. No automatic retry or durable client
 queue. Concurrent duplicates and the last 256 positively acknowledged events
 are suppressed locally; the receiver deduplicates across restarts. Only
 `{"accepted":true}` confirms queue receipt, not retention. A false, missing or
-malformed receipt permits a later host retry with the same text and binding.
+malformed receipt permits a later host retry with the identical observation.
 The adapter remembers only digests for up to 256 unconfirmed events. This
 in-process check cannot survive eviction or restart. Capture failures do not
 affect the reply.
@@ -139,6 +139,39 @@ with the saved plain text and the digest of the human text verified at dispatch.
 Other projections are rejected. Account identity does **not** prove a human was at the keyboard;
 `agent_end` success does not prove delivery. Do not enable capture for shared
 or automated accounts. The adapter cannot detect all human-pasted echoes.
+
+#### Optional conversation episodes
+
+Only enable this if you also have permission to store and process **assistant
+replies** and correlate turns within a conversation. Use a compatible writer
+with `OBSERVATORY_CAPTURE_MODE=episodes` and select **Allow episodes** in the notebook. Ordinary **Allow capture** does not authorize replies. The plugin rejects `episodes:true` unless
+`mode` is `unified` and `capture` is explicitly `true`:
+
+```json
+{"mode":"unified","instance":"studio","capture":true,"episodes":true}
+```
+
+The read is unchanged. The same observation POST adds exactly two fields:
+
+- `thread`: a 64-character lowercase SHA-256 digest of the account pair,
+  channel and session key and ID, plus the receiving account and chat for
+  Discord. Stable across runs in that session, not across session resets.
+  It is correlation data, not an anonymous identifier. No raw session ID,
+  session key or run ID is sent.
+- `reply`: the final assistant text from the successful `agent_end`, 1–2,000
+  Unicode code points. Only a plain string or one unambiguous text block is
+  eligible. A tool continuation must match the verified dispatch history;
+  intermediate messages and tool data are not sent.
+
+The original human limit remains 1–800 Unicode code points. The **whole**
+JSON request must fit in 16,384 UTF-8 bytes. Missing, mixed, hidden, partial,
+refusal-marked, projected or otherwise ambiguous replies, changed replay or
+overlong inputs skip the entire observation. No clipping, second request or
+fallback to human-only capture. A retry after a lost receipt must also match
+the original thread and reply. This checks host message structure, not the
+meaning of the text or proof of delivery. Visible replies can repeat sensitive
+information from context. Omit `episodes` or set it to `false` to keep the
+five-field human-only format.
 
 ## Offline controls (test only)
 

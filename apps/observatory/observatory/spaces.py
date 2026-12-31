@@ -65,7 +65,7 @@ def require_current(root):
     def check(store):
         with store.connection() as db:
             if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
-                raise RuntimeError('Choose fresh schema 20 stores before starting notebook services')
+                raise RuntimeError('Choose fresh schema 21 stores before starting notebook services')
 
     check(root)
     for row in registry(root):

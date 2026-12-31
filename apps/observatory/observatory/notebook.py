@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 from pydantic import Field
 
-from . import compaction, memory_store as ms, spaces
+from . import compaction, episodes, memory_store as ms, spaces
 from .identities import Exact
 from .policy import Identifier
 from .memory_text import valid_source
@@ -17,7 +17,7 @@ from .processor import Reject
 
 class Control(Exact):
     generation: int = Field(ge=0)
-    action: Literal['pause', 'resume', 'allow', 'stop', 'show', 'hide', 'dream', 'cancel']
+    action: Literal['pause', 'resume', 'allow', 'allow_episodes', 'stop', 'show', 'hide', 'dream', 'cancel']
 
 
 class CompactionSettings(Exact):
@@ -63,7 +63,7 @@ class Resolve(Exact):
 
 
 def controls(db):
-    row = db.execute('''SELECT capture,recall,generation,dream_request IS NOT NULL requested,
+    row = db.execute('''SELECT capture,episodes,recall,generation,dream_request IS NOT NULL requested,
                         paused,last_success FROM notebook,runtime,reflection_clock''').fetchone()
     return dict(row)
 
@@ -73,21 +73,21 @@ def change(db, item):
     action = item.action
     if state['generation'] != item.generation:
         raise Reject(409, 'Controls changed. Refresh before continuing.')
-    if action in ('allow', 'dream') and state['paused']:
+    if action in ('allow', 'allow_episodes', 'dream') and state['paused']:
         raise Reject(409, 'Resume this notebook first.')
     if action == 'pause':
         db.execute("UPDATE runtime SET paused='operator' WHERE paused IS NULL")
-        db.execute('UPDATE notebook SET capture=0,dream_request=NULL')
+        db.execute('UPDATE notebook SET capture=0,episodes=0,dream_request=NULL')
     elif action == 'resume':
         if state['paused'] != 'operator':
             raise Reject(409, 'No operator pause to release.')
         db.execute('UPDATE runtime SET paused=NULL')
-    elif action in ('allow', 'stop'):
-        if action == 'allow' and not state['recall']:
+    elif action in ('allow', 'allow_episodes', 'stop'):
+        if action != 'stop' and not state['recall']:
             raise Reject(409, 'Capture requires a validated unified lookup.')
-        db.execute('UPDATE notebook SET capture=?', (action == 'allow',))
+        db.execute('UPDATE notebook SET capture=?,episodes=?', (action != 'stop',action == 'allow_episodes'))
     elif action in ('show', 'hide'):
-        db.execute('UPDATE notebook SET recall=?,capture=0', (action == 'show',))
+        db.execute('UPDATE notebook SET recall=?,capture=0,episodes=0', (action == 'show',))
     else:
         if state['requested'] == (action == 'dream'):
             raise Reject(409, 'Dream request changed. Refresh first.')
@@ -138,6 +138,10 @@ def expand(db, row):
     elif 'trigger' in record:
         record['cards'] = [r[0] for r in db.execute('SELECT memory FROM dream_cards WHERE run=?', (row['id'],))]
     else:
+        if 'source' in record:
+            turns = episodes.details(db,record['event'])
+            if turns:
+                record['exchanges'] = turns
         record['links'] = [dict(r) for r in db.execute('''SELECT rowid id,event FROM experiences
                            WHERE replaces=? OR event=?''', (row['event'],row['replaces']))]
     return record

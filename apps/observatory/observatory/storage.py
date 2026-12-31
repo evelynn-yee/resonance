@@ -29,7 +29,7 @@ def mock_score() -> dict:
 FIXTURE = "Could a pause in a melody sound like a question?"
 # Breaking development baseline. Do not replay the retired manual-card schema or
 # silently initialize over unversioned data. The caller chooses new mounts.
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 BASELINE = (
     "CREATE TABLE checks (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, "
     "created_utc TEXT NOT NULL, fixture TEXT NOT NULL, output TEXT NOT NULL)",

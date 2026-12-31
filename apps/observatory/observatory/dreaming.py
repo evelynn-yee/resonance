@@ -3,8 +3,10 @@ import json
 import time
 import logging
 
-from . import compaction, incremental, memory_store as ms, retention
-from .fields import FIELDS
+from . import compaction, hybrid, incremental, memory_store as ms, retention
+from .fields import FIELDS, REFLECTIVE
+from .memory_text import GRANT
+from .memory_models import limit_field
 from .processor import now
 
 
@@ -24,15 +26,30 @@ def _fields(models, kind, items, checkpoint):
     fields = dict.fromkeys(FIELDS[kind])
     citations = {}
     evidence = list(items.values())
+    # Production models draft once; legacy scripted adapters only implement
+    # single-field answers. A null or rejected passage never triggers a retry.
+    open_fields = REFLECTIVE.get(kind, ()) if hasattr(models, 'discover') else ()
+    discovered = models.discover(kind, evidence, checkpoint=checkpoint) if open_fields else {}
+    if not isinstance(discovered, dict) or not set(discovered).issubset(open_fields):
+        raise ValueError('Unexpected reflection field')
+    protected = limit_field(kind, evidence) if hasattr(models,'current_limit') else None
+    limit = models.current_limit(evidence, checkpoint=checkpoint) if protected else None
     for name in fields:
         checkpoint()
-        answer = models.reflect(kind, name, evidence, checkpoint=checkpoint)
+        if name == protected:
+            answer = limit
+        elif name in open_fields:
+            answer = discovered.get(name)
+        else:
+            answer = models.reflect(kind, name, evidence, checkpoint=checkpoint)
         if answer is None:
             continue  # Unknown is a real answer. Invalid output is not.
         text, refs = answer
         if (not isinstance(refs,list) or not refs or any(type(k) is not int or k not in items for k in refs)
                 or len(set(refs)) != len(refs)):
             raise ValueError('Invalid consolidation support')
+        if protected and name != protected and GRANT.search(text):
+            continue  # Do not resurrect a withdrawn grant through another field.
         fields[name], citations[name] = ms.check_text(text), refs
     return json.dumps(dict(fields=fields,citations=citations,inputs=list(items)),
                       ensure_ascii=False,sort_keys=True,separators=(',',':'))
@@ -90,10 +107,16 @@ def _commit(worker, clock, trigger, request, *, cache=None):
             kind = 'soul' if view == 'self' else view
             if cache is not None:
                 cache.select(subject)
-            body = _fields(worker.models,kind,items,checkpoint)
-            checkpoint()
             previous = ms.active(db,subject,view,('card',))
-            # Reconsider every field every cycle. Only deduplicate the resulting
+            prior = json.loads(next(iter(previous.values()))['body']) if previous else {}
+            if getattr(worker.models, 'hybrid', False) is True:
+                body = hybrid.build(worker.models, kind, items, prior, checkpoint)
+            elif 'journal' in prior:
+                raise ValueError('Use a full hybrid dream without --classic or --incremental to preserve this notebook journal')
+            else:
+                body = _fields(worker.models,kind,items,checkpoint)
+            checkpoint()
+            # Reconsider every deck every cycle. Only deduplicate the resulting
             # revision, never skip reflection based on an unchanged input list.
             if previous and next(iter(previous.values()))['body'] == body:
                 continue

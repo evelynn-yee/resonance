@@ -1,5 +1,21 @@
 # Research journal
 
+- [Describing Soul](soul-framing.md) — six framings, open answers versus explicit job choices and the mixed-history switch.
+
+- [Identity presentation](identity-presentation.md) — four ways to present the same cards, 324 responses and blinded first-move scoring.
+
+- [Three histories](three-histories.md) — 60 default hybrid dreams, delayed themes and 48 shuffled reply probes.
+
+- [Hybrid dreaming](hybrid-dream.md) — open journal, stable questions and ranked themes on 13 matched checkpoints.
+
+- [Open discovery](open-discovery.md) — what survived filing in 13 Sol/Astra snapshots without a passage count.
+- [Write before naming](open-dream.md) — field-blind drafts and a local permission-withdrawal replay.
+- [New reflections](episode-reflection.md) — what changed when a dream could add a present interpretation.
+
+- [Free-form episodes](episode-evidence.md) — Sol and Astra with and without evidence checks.
+
+- [Conversation episodes](episodes.md) — paired card evolution, attribution errors and transfer limits.
+
 - [Incremental dreaming](incremental-dreaming.md) — paired reflection costs, quality checks and failure cases.
 
 ## 2026-12-29 · [Can repeated interpretations become policy?](feedback.md)

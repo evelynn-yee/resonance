@@ -7,7 +7,6 @@ import re
 import time
 
 from . import llama, memory_inference, memory_models as mm
-from .fields import FIELDS
 
 
 class DreamBudgetExceeded(ValueError):
@@ -29,6 +28,7 @@ class Policy:
 
 class Models(mm.Models):
     """Single worker, one immutable route per process. No disk or shared cache."""
+    hybrid = False  # Only classic has a matching preflight and cache policy.
     LIMIT = 4096
     TTL = 7 * 86400
 
@@ -109,13 +109,13 @@ class Models(mm.Models):
         for (subject, view), readings in decks.items():
             kind = 'soul' if view == 'self' else view
             items = [dict(id=x['id'], value=x['value']) for x in readings.values()]
-            for field in FIELDS[kind]:
+            if mm.limit_field(kind, items):
+                minimum += 1  # At least one original-source selection, never cached.
+            for scope, final, prompt in mm.passes(kind, items):
                 checkpoint()
-                scope = dict(kind=kind, field=field)
-                _, final, prompt = mm.field_prompts(kind, field)
                 groups = self._groups(scope, 'items', items, final, prompt)
                 if len(groups) == 1:
-                    minimum += 1  # eligibility
+                    minimum += 1  # factual screen or first-person draft
                 else:
                     for group in groups:
                         key = self._key(subject, self.reflector, prompt, dict(scope, items=group), group)
