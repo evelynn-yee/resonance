@@ -45,10 +45,11 @@ def words(text):
 
 
 class LinkedReader:
-    def __init__(self, root, instance, token, semantic=None, *, unified):
+    def __init__(self, root, instance, token, semantic=None, *, unified, semantic_space=None):
         if unified is not True:
             raise ValueError('Explicit unified recall required')
         self.semantic = semantic
+        self.semantic_space = semantic_space
         if not re.fullmatch('[0-9a-f]{64}', token) or not re.fullmatch('[a-zA-Z0-9._:-]{1,80}', instance):
             raise ValueError('Set a local reader token and instance')
         self.root, self.instance, self.token = root, instance, token
@@ -79,7 +80,8 @@ class LinkedReader:
                 return None
             enabled, capture, generation = before
             if enabled:
-                response = recall.project(store, match, item, self.semantic, deadline)
+                model = self.semantic if self.semantic_space in (None, match.space) else None
+                response = recall.project(store, match, item, model, deadline)
                 if response is None or before != controls(store):
                     return None  # Policy changed during the optional embedding request.
             if capture and b.kind == 'human':
@@ -96,12 +98,34 @@ def reader(grant):
     return private_reader(grant, '/local/v1/linked', 16384)
 
 
+def cue_model():
+    from . import model_routes, semantic
+    if not (folder := os.getenv('OBSERVATORY_CUE_KEYS')):
+        return semantic.configured(), None
+    space = os.environ['OBSERVATORY_CUE_SPACE']
+    if not re.fullmatch('[0-9a-f]{32}', space):
+        raise ValueError('Set a specific notebook for semantic recall')
+    approved = os.environ['OBSERVATORY_CUE_OPENAI'] == 'yes'
+    routes = model_routes.Routes(Path(folder), allow_openai=approved, embedding_only=True,
+                                llama_origin=os.environ['OBSERVATORY_LLAMA_ORIGIN'],
+                                reserved=(os.environ['OBSERVATORY_LINK_TOKEN'],))
+    if routes.external != approved:
+        raise ValueError('Check cue provider')
+    revision = os.environ['OBSERVATORY_EMBED_REVISION']
+    model = routes.embedder(revision, budget_ms=int(os.environ['OBSERVATORY_EMBED_MS']))
+    if os.getenv('OBSERVATORY_CUE_LEGACY') == 'yes':
+        if approved or routes.llama_origin != model_routes.LOCAL:
+            raise ValueError('Local legacy index required')
+        model.revision = revision  # Pre-role worker stores the unprefixed revision.
+    return model, space
+
+
 def factory():
     if os.getenv('OBSERVATORY_RECALL') != 'unified':
         raise ValueError('Set OBSERVATORY_RECALL=unified')
     # Attach to an existing owner-managed installation. Never initialize or migrate here.
     root = Store(Path(os.environ['OBSERVATORY_CONFIG']), Path(os.environ['OBSERVATORY_DATA']))
     spaces.require_current(root)
-    from .semantic import configured
+    model, space = cue_model()
     return reader(LinkedReader(root, os.environ['OBSERVATORY_INSTANCE'], os.environ['OBSERVATORY_LINK_TOKEN'],
-                               configured(), unified=True))
+                               model, unified=True, semantic_space=space))

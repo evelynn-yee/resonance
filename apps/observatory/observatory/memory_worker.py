@@ -57,7 +57,9 @@ def models(profile, interpreter, reflector=None, *, use_gateway=False, fit_with_
 
 def routed_models(routes, *, policy=None, hybrid=None, reflection_limit=None):
     # Budget template only: no local server/profile or local model discovery required.
-    profile = llama.Profile(url=model_routes.LOCAL, model='budget', context=16384, tokens=1024, timeout=100)
+    if 'interpretation' not in routes.roles:
+        raise ValueError('Worker requires complete role bindings')
+    profile = llama.Profile(url=routes.llama_origin, model='budget', context=16384, tokens=1024, timeout=100)
     options = dict(interpreter=routes.roles['interpretation'], profile=profile, routes=routes)
     if hybrid is None:
         hybrid = policy is None
@@ -150,7 +152,8 @@ def main():
         return
     if args.model_keys:
         try:
-            routes = model_routes.Routes(args.model_keys, allow_openai=args.allow_openai)
+            routes = model_routes.Routes(args.model_keys, allow_openai=args.allow_openai,
+                                         llama_origin=os.getenv('OBSERVATORY_LLAMA_ORIGIN', model_routes.LOCAL))
             model = routes.embedder(os.getenv('OBSERVATORY_EMBED_REVISION'))
         except (ValueError, OSError):
             p.error('Check model bindings, authorization and embedding revision')

@@ -92,44 +92,79 @@ def sync(r,page):
     r.put('setting',s|dict(instance=page.instance,cursor=s['cursor']+len(page.changes),lastPage=signature))
     return {'applied':len(page.changes)}
 
+# Mirror Forge's import limits without requiring Forge at runtime. The sibling
+# round-trip tests exercise both validators against the same examples.
+MAX_ZIP = 16 * 1024**2
+_JSONL_ESCAPES = str.maketrans({'\x85':r'\u0085','\u2028':r'\u2028','\u2029':r'\u2029'})
+
+def _message_line(x,prompts):
+    messages=[]
+    for role in ('user','assistant'):
+        text=x.get(role)
+        check(type(text) is str and 0<len(text.strip())<=32000,'Supply 1–32000 characters per message')
+        check(not re.search(r'<\||\|>|<think>|</think>',text),'Remove control tokens')
+        messages.append(dict(role=role,content=text))
+    prompt=' '.join(x['user'].casefold().split())
+    check(prompt not in prompts,'Repeated prompt; select one example per prompt')
+    prompts.add(prompt)
+    # Forge reads JSONL with str.splitlines(), which also splits on NEL, LS and PS.
+    return (dump({'messages':messages}).translate(_JSONL_ESCAPES)+'\n').encode()
+
+def _check_size(files):
+    check(sum(map(len,files.values()))<=MAX_ZIP,'Dataset exceeds 16 MiB; select fewer examples')
+
 def bundle(r,ids):
-    check(0<len(ids)<=500 and len(set(ids))==len(ids),'Select 1–500 distinct examples')
-    files={'train.jsonl':'','eval.jsonl':''}
+    check(type(ids) is list and 0<len(ids)<=500 and all(type(i) is str and i for i in ids)
+          and len(set(ids))==len(ids),'Select 1–500 distinct examples')
+    files={'train.jsonl':bytearray(),'eval.jsonl':bytearray()}
     manifest=[]
     synthetic=True
     normalized=[]
+    prompts=set()
     voices=set()
-    families={}
+    splits={}
     for i in sorted(ids):
         x=r.get('example',i)
         parent=r.get('job',x['parent'])
         check(x['decision']=='Approved' and parent['decision']=='Approved' and parent['state']=='done','Unapproved example or stale parent')
+        check(type(x.get('units')) is list and x['units'],'Missing source references')
         refs=[]
+        split=None
         for u in x['units']:
             unit=r.get('unit',u)
             src=r.get('source',unit['source'])
-            check(not src['withdrawn'] and src['export'],'Missing export grant')
-            check(type(src['synthetic']) is bool,'Missing source origin')
+            check(not unit.get('withdrawn') and not src['withdrawn'] and src['export'],'Missing export grant')
+            check(type(src.get('synthetic')) is bool,'Missing source origin')
             synthetic = synthetic and src['synthetic']
             voices.add(src['voice'])
-            split=src['split']
-            check(families.setdefault(src['family'],split)==split,'Split leakage')
+            if split is None:
+                split=src.get('split')
+                check(split in ('train','eval'),'Expected train or eval split')
+            check(src.get('split')==split and unit.get('split',split)==split,'Mixed source splits in example')
+            for field in ('family','id','sha256'):
+                value=src.get(field)
+                check(type(value) is str and value,'Missing source lineage')
+                check(splits.setdefault((field,value),split)==split,'Source leakage across splits')
             refs.append({'source':src['id'],'unit':u,'digest':src['sha256']})
         check(len(voices)==1,'Mixed voices')
+        files[split+'.jsonl'].extend(_message_line(x,prompts))
+        _check_size(files)
         content=x['user']+' '+x['assistant']
-        check(not re.search(r'(?i)(sk-[\w-]{12}|password\s*[:=]|[\w.+-]+@[\w.-]+\.\w+|https?://)',content),'Possible private detail; review')
-        key=' '.join(content.lower().split())
-        for other in normalized:
+        check(not re.search(r'(?i)(sk-[\w-]{12}|password\s*[:=]|(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+|https?://)',content),'Possible private detail; review')
+        normalized.append(' '.join(content.lower().split()))
+        manifest.append(dict(example=i,revision=len(x.get('history',[])),split=split,reading=parent['id'],profile=parent['rev'],generator=r.get('job',x['generation'])['rev'],refs=refs))
+    check(files['train.jsonl'],'Include at least one training example')
+    meta=dict(synthetic=synthetic,rows=manifest,checksums={k:hashlib.sha256(v).hexdigest() for k,v in files.items()})
+    files['lineage.local.json']=dump(meta).encode()
+    _check_size(files)
+    for index,key in enumerate(normalized):
+        for other in normalized[:index]:
             matcher=SequenceMatcher(None,key,other)
             check(matcher.quick_ratio()<.91 or matcher.ratio()<.91,'Near duplicate; revise selection')
-        normalized.append(key)
-        files[split+'.jsonl']+=dump({'messages':[{'role':'user','content':x['user']},{'role':'assistant','content':x['assistant']}]})+'\n'
-        manifest.append(dict(example=i,revision=len(x.get('history',[])),split=split,reading=parent['id'],profile=parent['rev'],generator=r.get('job',x['generation'])['rev'],refs=refs))
-    meta=dict(synthetic=synthetic,rows=manifest,checksums={k:hashlib.sha256(v.encode()).hexdigest() for k,v in files.items()})
-    files['lineage.local.json']=dump(meta)
     buf=io.BytesIO()
     with zipfile.ZipFile(buf,'w') as z:
-        for k,v in files.items():z.writestr(zipfile.ZipInfo(k),v.encode())
-    ident=digest(meta)
+        for k,v in files.items():z.writestr(zipfile.ZipInfo(k),v)
+    check(buf.tell()<=MAX_ZIP,'ZIP exceeds 16 MiB; select fewer examples')
+    ident=hashlib.sha256(files['lineage.local.json']).hexdigest()
     r.put('bundle',dict(id=ident,examples=sorted(ids),valid=True,synthetic=synthetic))
     return buf.getvalue()

@@ -11,7 +11,7 @@ class Assignment(unittest.TestCase):
     def setUp(self):
         self.model = object.__new__(mm.Models)
         self.model.fit_reviewer = self.model.reviewer = None
-        self.model._budget = lambda prompt: 8192
+        self.model._budget = lambda prompt, role: 8192
 
     def test_requested_form_versus_voluntary_detail_after_source_and_safety_review(self):
         example = ('Could you use a diagram to explain this?', 'Here is a diagram with triangles.')

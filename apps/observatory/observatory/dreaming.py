@@ -155,7 +155,9 @@ def _commit(worker, clock, trigger, request, *, cache=None):
                 card = matches.get((subject,kind),{})
                 if cache is not None:
                     cache.select(subject)
-                dispositions[subject,kind] = theme_match.authored(worker,kind,state,card,checkpoint)
+                view = 'self' if kind=='soul' else kind
+                dispositions[subject,kind] = theme_match.authored(
+                    worker,kind,state,card,checkpoint,decks.get((subject,view),{}))
         db.execute('BEGIN IMMEDIATE')
         checkpoint()
         run = _record(db, trigger, request, revised=len(pending))

@@ -14,7 +14,7 @@ class Chronology(unittest.TestCase):
     def setUp(self):
         self.model = object.__new__(mm.Models)
         self.model.reviewer = self.model.fit_reviewer = None
-        self.model._budget = lambda prompt: 8192
+        self.model._budget = lambda prompt, role: 8192
 
     def test_lost_forward_scope_and_temporary_limit_are_not_accepted(self):
         for source, summary, expected in [
@@ -167,3 +167,152 @@ class Expansion(LinkedSetup):
             db.execute('INSERT INTO compact_members VALUES(?,?)', (member,key))
         self.assertEqual([r['value'] for r in self.read('birds swallow sketch')['memories']],
                          ['About the speaker: Sketches of birds'])
+
+
+class Manual(LinkedSetup):
+    prior = 'They prefer lengthy written critiques of every draft.'
+    changed = 'They now prefer short questions instead of critiques.'
+    rule = 'From now on, never rewrite their drafts. Questions only.'
+    ordinary = 'They keep a sketchbook of swallows.'
+
+    def setUp(self):
+        super().setUp()
+        from observatory import learning
+        from test_memory_first import DreamScript
+        self.worker = learning.Worker(self.store, DreamScript(), self.model)
+
+    def accept(self, event, text, **kwargs):
+        self.assertTrue(self.put(event, text, **kwargs))
+        self.assertTrue(self.worker.step())
+
+    def test_pending_held_and_withdrawn_non_episode_hold_is_scoped(self):
+        self.accept('a', self.prior)
+        self.accept('b', self.ordinary, perspective='relationship',origin='self')
+        dreaming.consolidate(self.worker)
+        self.assertIn(self.prior, str(self.read()['cards']))
+        self.assertTrue(self.put('c', 'unsure canary'))
+        for _ in range(2):
+            reply = self.read('lengthy critiques canary')
+            self.assertNotIn('canary', str(reply))
+            self.assertNotIn(self.prior, str(reply))
+            self.assertIn(self.ordinary, str(reply['cards']))
+            self.worker.step()
+            dreaming.consolidate(self.worker)
+        ms.withdraw(self.store, 'c')
+        self.assertIn(self.prior, str(self.read()['cards']))
+        verify.verify(self.root)
+
+    def test_freshness_all_views_and_named_or_descriptive_mentions(self):
+        from observatory import spaces
+        with self.store.connection() as db:
+            spaces.identify(db, spaces.Identity(subject='jay', label='Jay',previous=0))
+        views = [dict(subject='jay'), dict(subject='fern',origin='self',perspective='relationship'),
+                 dict(subject='kite',origin='self',perspective='self')]
+        for i,kwargs in enumerate(views):
+            self.accept(f'old{i}', self.prior, **kwargs)
+        dreaming.consolidate(self.worker)
+        self.assertIn(self.prior, str(self.read('Jay?')['mentions']))
+        for i,kwargs in enumerate(views):
+            self.accept(f'new{i}', self.changed, **kwargs)
+        self.reader.semantic = self.model
+        for cue in ('Jay?', 'Who prefers lengthy critiques?'):
+            reply = self.read(cue)
+            self.assertIsNone(reply['cards'])
+            self.assertFalse(reply['mentions'])
+            self.assertNotIn(self.prior, str(reply))
+        dreaming.consolidate(self.worker)
+        reply = self.read('Jay?')
+        self.assertIn(self.changed, str(reply['mentions']))
+        self.assertIn(self.changed, str(reply['cards']))
+        self.assertNotIn(self.prior, str(reply))
+        verify.verify(self.root)
+
+    def test_correction_vetoes_old_hit_and_expansion_not_ordinary_recall(self):
+        self.accept('a', self.prior)
+        self.accept('b', self.ordinary)
+        dreaming.consolidate(self.worker)
+        self.accept('c', self.changed)
+        self.reader.semantic = self.model
+        for expanded in (False,True):
+            if expanded:
+                with self.store.connection() as db:
+                    db.execute('INSERT INTO compact_members VALUES(1,2)')
+            reply = self.read('swallows lengthy written critiques')
+            self.assertIsNone(reply['cards'])
+            self.assertIn(self.ordinary, str(reply['memories']))
+            self.assertIn(self.changed, str(reply['memories']))
+            self.assertNotIn(self.prior, str(reply))
+        dreaming.consolidate(self.worker)
+        reply = self.read('swallows lengthy written critiques')
+        self.assertIn(self.changed, str(reply['cards']))
+        self.assertNotIn(self.prior, str(reply))
+        self.assertIn(self.ordinary, str(reply['memories']))
+
+    def test_explicit_accepted_limit_before_dream_does_not_depend_on_search(self):
+        from observatory import linked, search
+        self.accept('old', 'They gave permission to rewrite the draft once.')
+        dreaming.consolidate(self.worker)
+        self.accept('new', self.rule)
+        def check():
+            reply = self.read('Is it sunny?')
+            self.assertIsNone(reply['cards'])
+            self.assertEqual(reply['memories'], [dict(kind='interpretation',
+                value='About the speaker: Impression: '+self.rule)])
+        check()
+        with patch.object(linked, 'OPTIONAL_SECONDS', -1):
+            check()
+        with patch.object(search, 'ranked', side_effect=TimeoutError):
+            check()
+        self.assertEqual(len(self.read('draft questions')['memories']),1)
+        dreaming.consolidate(self.worker)
+        self.assertIn(self.rule, str(self.read()['cards']))
+        self.assertFalse(self.read('draft questions')['memories'])
+        verify.verify(self.root)
+
+    def test_unreviewed_or_unclear_restrictions_cannot_be_promoted(self):
+        for i, text in enumerate(['They no longer prefer tea.', 'They used to ask for questions only.',
+                                  'Today only, do not share their drafts.',
+                                  'Never edit their work, but you may publish it.',
+                                  'They wondered whether to stop editing drafts?']):
+            self.accept(f'x{i}',text)
+            self.assertFalse(self.read('weather')['memories'])
+            ms.withdraw(self.store,f'x{i}')
+        self.accept('a', self.rule)
+        for i, text in enumerate(['You can now rewrite the drafts.', 'Never share their address.', 'unsure canary']):
+            self.accept(f'conflict{i}',text)
+            self.assertFalse(self.read('weather')['memories'])
+            ms.withdraw(self.store,f'conflict{i}')
+        with patch.object(self.worker.models,'reflect',return_value=None):
+            dreaming.consolidate(self.worker)
+        self.assertFalse(self.read('weather')['memories'])
+
+    def test_competing_undated_preferences_do_not_pick_a_winner_by_id(self):
+        self.accept('tea', 'They prefer tea with breakfast.')
+        dreaming.consolidate(self.worker)
+        self.accept('coffee', 'They prefer coffee with breakfast.')
+        self.accept('birds', self.ordinary)
+        reply = self.read('breakfast tea coffee sketchbook')
+        self.assertIsNone(reply['cards'])
+        self.assertEqual(reply['memories'], [dict(kind='interpretation',
+            value='About the speaker: Impression: '+self.ordinary)])
+
+    def test_linked_human_only_capture_cannot_replay_old_name_between_dreams(self):
+        from observatory import learning
+        with self.store.connection() as db:
+            db.execute('UPDATE notebook SET capture=1')
+        writer = learning.Capture(self.root,'stage','b'*64,[self.sid],'synthetic')
+        self.accept('old','They go by Hazel.')
+        dreaming.consolidate(self.worker)
+        before = self.read('Hazel')
+        self.assertIn('Hazel',str(before['cards']))
+        event = 'f'*64
+        receipt = dict(self.pair,event=event,text='They now go by Rowan.',binding=before['binding'])
+        self.assertEqual(writer.project(receipt),dict(accepted=True))
+        self.assertNotIn('Hazel',str(self.read('Hazel')))
+        self.assertTrue(self.worker.step())
+        self.assertIsNone(self.read('Hazel')['cards'])
+        self.assertNotIn('Hazel',str(self.read('Hazel')))
+        self.assertIn('Rowan',str(self.read('Rowan')['memories']))
+        ms.withdraw(self.store,event)
+        self.assertIn('Hazel',str(self.read('Hazel')['cards']))
+        verify.verify(self.root)

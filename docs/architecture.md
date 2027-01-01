@@ -48,15 +48,15 @@ The notebook is not a training dataset.
 
 [Decision 007](decisions/README.md#007--carry-context-across-channels) separates
 continuity from delivery. Exact linked accounts select the observer and partner,
-not a room or display name. The [OpenClaw connector](openclaw-connector.md)
+not a room or display name. The [OpenClaw connector](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector)
 uses `unified` only; the reader requires `OBSERVATORY_RECALL=unified`.
 One private lookup can supply current cards and optional contextual memories.
 The separate writer can queue an eligible bound human report, or an explicitly
-authorized [exchange](memory-first.md#conversation-episodes) including the final
+authorized [exchange](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes) including the final
 plain assistant reply, only after a validated turn. Reading does not grant write access. Neither socket nor the
 worker starts with Compose. Synthetic modes are offline test controls only.
 
-[Schema 22](memory-first.md#cutover-and-rollback) starts with fresh mounts or an [offline copy of schema 20 or 21](notebook-maintenance.md).
+[Schema 22](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#cutover-and-rollback) starts with fresh mounts or an [offline copy of schema 20 or 21](notebook-maintenance.md).
 Ingest once, retain the original reading, score in context, reflect on every
 field and compact last. Both scores and card text may change. The evidence
 does not. Archive links target real observations, not generated summaries.
@@ -82,7 +82,7 @@ A new model is never promoted into a running assistant by this pipeline.
 See [contracts](../contracts/README.md) for the precise handoffs and
 [deployment](../deploy/README.md) for the separate data paths.
 
-The default full [hybrid dream](memory-first.md#hybrid-dreaming) adds an
+The default full [hybrid dream](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#hybrid-dreaming) adds an
 owner-only journal to a card revision, not another evidence store. Discovery
 and the foundation questions read current interpretations only. Organization
 and ranking reconsider journal candidates, then separately verify each chosen

@@ -6,7 +6,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from . import corrections, memory_store as ms, spaces
-from .fields import FOUNDATIONS, THEMES
+from .fields import FOUNDATIONS, HYBRID_PROJECTED, PROJECTED, THEMES
+from .memory_text import WITHDRAWAL
 from .identities import Exact
 from .policy import Identifier
 from .processor import Reject, now
@@ -31,10 +32,16 @@ class Theme(Exact):
         return self.label + ': ' + self.value
 
 
+class Starting(Exact):
+    fields: dict[str, str] = Field(default_factory=dict, max_length=5)
+    themes: list[Theme] = Field(default_factory=list, max_length=len(THEMES))
+
+
 class Edit(Exact):
     subject: Identifier
     kind: Kind
     previous: int = Field(ge=0, lt=2**53)
+    card: int | None = Field(default=None, ge=0, lt=2**53)
     fields: dict[str, str] = Field(max_length=5)
     themes: list[Theme] = Field(max_length=len(THEMES))
 
@@ -53,6 +60,29 @@ class Edit(Exact):
             if len(text) > 600 or corrections.risky(ms.check_text(text)):
                 raise ValueError('Use short descriptions, not authorizations')
         return self
+
+
+class Adjustment(Exact):
+    subject: Identifier
+    kind: Kind
+    previous: int = Field(ge=0, lt=2**53)
+    card: int = Field(ge=0, lt=2**53)
+    source: Literal['authored', 'learned']
+    field: str = Field(min_length=1, max_length=2048)
+    action: Literal['tweak', 'clear', 'reset']
+    value: str | None = Field(default=None, min_length=1, max_length=600)
+
+    @model_validator(mode='after')
+    def validate_action(self):
+        if (self.action == 'tweak') != (self.value is not None):
+            raise ValueError('Only a tweak takes a description')
+        return self
+
+
+class Overrides(Exact):
+    card: int = Field(ge=0, lt=2**53)
+    learned: dict[str, str | None]
+    authored: dict[str, str | None]
 
 
 def check_scope(db, subject, kind):
@@ -79,33 +109,20 @@ def _title(text):
 
 
 def _displace(state, fields):
+    # Only a stable field has an unambiguous successor. Theme slots are ranks,
+    # and even identical labels need not identify the same interest.
     retired = state['retired']
     start = retired.copy()
     for name in state['fields']:
         if fields.get(name):
             retired.setdefault(name,'developed')
-    learned = {_title(fields[slot]) for slot in THEMES if fields.get(slot)}
-    free = sum(not fields.get(slot) for slot in THEMES)
-    for item in state['themes']:
-        name = theme_key(item['label'])
-        if name in retired and retired[name]!='duplicate':
-            continue
-        if name in learned:
-            retired[name] = 'developed'
-        elif name in retired:
-            continue
-        elif free:
-            free -= 1
-        else:
-            retired[name] = 'displaced'
     return retired != start
 
 
 def held(db,subject,kind):
     from . import recall
     view = 'self' if kind=='soul' else kind
-    return recall._held(db,subject,view) or db.execute("""SELECT 1 FROM experiences WHERE subject=?
-            AND perspective=? AND state IN ('pending','review') LIMIT 1""",(subject,view)).fetchone() is not None
+    return recall._held(db,subject,view)
 
 
 def _permanent(state):
@@ -117,10 +134,16 @@ def apply(db,subject,kind,fields,dream,decisions):
     if not version:
         return
     before = state['retired'].copy()
+    prior = state.get('overrides')
+    if prior and prior['learned']:
+        # A newly published card may reuse every slot for a different claim.
+        # End the old adjustments here; a withdrawal also invalidates them on
+        # read, even before another publication or owner edit.
+        _store(state,_overrides(state,_card(db,subject,kind)))
     if decisions is not None:
         state['retired'] = _permanent(state) | decisions
     _displace(state,fields)
-    if state['retired']!=before:
+    if state['retired']!=before or state.get('overrides')!=prior:
         _append(db,subject,kind,state,dream)
 
 
@@ -130,71 +153,199 @@ def published(db, subject, view, body, dream, decisions=None):
     apply(db,subject,kind,json.loads(body)['fields'],dream,decisions)
 
 
+def _card(db, subject, kind, *, fields=False):
+    view = 'self' if kind == 'soul' else kind
+    columns = 'id,body' if fields else 'id'
+    row = db.execute(f"""SELECT {columns} FROM memories WHERE subject=? AND perspective=?
+                        AND kind='card' AND state='current'""", (subject,view)).fetchone()
+    if fields:
+        return (row[0],json.loads(row[1])['fields']) if row else (0,{})
+    return row[0] if row else 0
+
+
+def _seeds(state):
+    return state['fields'] | {theme_key(t['label']): Theme(**t).text for t in state['themes']}
+
+
+def _overrides(state, card):
+    prior = state.get('overrides', {})
+    return dict(card=card, learned=prior['learned'].copy() if prior.get('card')==card else {},
+                authored=prior.get('authored',{}).copy())
+
+
+def _store(state, edits):
+    if not edits['learned']:
+        edits['card'] = 0
+    if edits['learned'] or edits['authored']:
+        state['overrides'] = edits
+    else:
+        state.pop('overrides',None)
+
+
 def save(db, item):
     check_scope(db, item.subject, item.kind)
     version, _, _, old = latest(db, item.subject, item.kind)
-    if version != item.previous:
-        raise Reject(409, 'The foundation changed. Reopen it before editing.')
+    card, fields = _card(db,item.subject,item.kind,fields=True)
+    if version != item.previous or (item.card is not None and item.card != card):
+        raise Reject(409, 'The card changed. Reopen it before editing.')
     state = item.model_dump(include={'fields','themes'})
     state['retired'] = old['retired'].copy() if state['themes']==old['themes'] else _permanent(old)
-    # Removing a value is an explicit owner withdrawal; no automatic fallback
-    # to an earlier revision. Changing a different slot never reactivates it.
-    view = 'self' if item.kind == 'soul' else item.kind
-    row = db.execute("""SELECT body FROM memories WHERE subject=? AND perspective=?
-                     AND kind='card' AND state='current'""", (item.subject,view)).fetchone()
-    if row:
-        _displace(state,json.loads(row[0])['fields'])
+    _displace(state,fields)
+    # Editing or removing a starting value ends its adjustment; editing an
+    # unrelated value never reactivates a cleared one.
+    edits = _overrides(old,card)
+    before, after = _seeds(old), _seeds(state)
+    edits['authored'] = {k:v for k,v in edits['authored'].items() if before[k]==after.get(k)}
+    _store(state,edits)
     if state != old:
         _append(db, item.subject, item.kind, state)
 
 
+def _editable(text):
+    return bool(text) and not corrections.risky(text) and not WITHDRAWAL.search(text)
+
+
+def _validate(original, value):
+    if not _editable(original) or (value is not None and
+            (len(value)>600 or not _editable(ms.check_text(value)))):
+        raise ValueError('Use a short description, not a permission or withdrawal')
+
+
+def _size(result):
+    return len(json.dumps(result,ensure_ascii=False,separators=(',',':')).encode())
+
+
+def _project(db, subject, kind, current, state, card):
+    from . import recall
+    view = 'self' if kind == 'soul' else kind
+    if held(db,subject,kind) or recall._stale(db,subject,view,card):
+        return current, [], True
+    result, reserved, entries = current.copy(), current.copy(), []
+    seeds, edits = _seeds(state), _overrides(state,card)
+    retired = state['retired']
+    occupied = set()
+
+    def show(source, field, slot, original):
+        editable = _editable(original)
+        adjusted = field in edits[source] and editable
+        value = edits[source][field] if adjusted else original
+        if adjusted and value is not None and not _editable(value):
+            # A newer safety rule can invalidate previously accepted wording.
+            # Keep it hidden and allow the owner to reset it.
+            value = None
+        if adjusted or source=='authored':
+            # Reserve the longer version, even on Clear. Reset must always fit
+            # without clipping another field or evicting a later theme.
+            base = current.get(slot, [dict(foundation=original)])
+            changed = [dict(foundation=value)] if value is not None else []
+            reserved[slot] = max(base,changed,key=_size)
+            if _size(reserved)>20000:
+                del reserved[slot]
+                return
+            if changed:
+                result[slot] = changed
+            else:
+                result.pop(slot,None)
+        entries.append(dict(source=source, field=field, slot=slot, original=original,
+                            value=value, adjusted=adjusted, editable=editable))
+
+    for slot, (entry,) in current.items():
+        text = entry['tentative']
+        if slot in THEMES:
+            name = _title(text)
+            occupied.add(name)
+            if name in seeds and name not in retired and corrections.historical(text) and _editable(text):
+                del result[slot]
+                continue
+        show('learned',slot,slot,text)
+    # Even a cleared learned slot remains occupied. Never fill it with an older
+    # value or renumber other learned themes. Overflow shadows seeds only here.
+    free = iter(slot for slot in THEMES if slot not in current)
+    for field, text in seeds.items():
+        if field in retired or field in current or field in occupied or corrections.risky(text):
+            continue
+        slot = next(free,None) if field.startswith('theme:') else field
+        if slot is not None:
+            show('authored',field,slot,text)
+    return result, entries, False
+
+
 def compose(db, subject, kind, current):
-    """Enrich the direct pair only, after hold/staleness gates. No writes."""
-    version, _, _, state = latest(db, subject, kind)
+    """Direct pair only. The caller has already applied learned visibility gates."""
+    version, _, _, state = latest(db,subject,kind)
     if not version:
         return current
-    view = 'self' if kind == 'soul' else kind
-    # Withhold seeds while a potential correction is unreviewed or has not
-    # yet been considered by a dream. Never inspect held wording here.
-    if db.execute('''SELECT 1 FROM experiences WHERE subject=? AND perspective=?
-                     AND state IN ('pending','review') LIMIT 1''', (subject,view)).fetchone():
-        return current
-    if db.execute('''SELECT 1 FROM memories WHERE subject=? AND perspective=? AND kind='interpretation'
-            AND state='current' AND id>coalesce((SELECT id FROM memories WHERE subject=? AND perspective=?
-            AND kind='card' AND state='current'),0) LIMIT 1''', (subject,view,subject,view)).fetchone():
-        return current
-    result = current.copy()
-    retired = state['retired']
-    def add(slot, text):
-        if slot in result or corrections.risky(text):
-            return
-        result[slot] = [dict(foundation=text)]
-        # Stay inside the same per-card envelope as hybrid publication. Do
-        # not trim learned context or send partial sentences to fit a seed.
-        if len(json.dumps(result,ensure_ascii=False,separators=(',',':')).encode()) > 20000:
-            del result[slot]
-    for field in FOUNDATIONS[kind]:
-        if field in state['fields'] and field not in retired:
-            add(field,state['fields'][field])
-    free = iter(slot for slot in THEMES if slot not in current)
-    for item in state['themes']:
-        if theme_key(item['label']) not in retired:
-            slot = next(free,None)
-            if slot is None:
-                break
-            add(slot,Theme(**item).text)
-    return result
+    card = _card(db,subject,kind)
+    return _project(db,subject,kind,current,state,card)[0]
+
+
+def _owner(db,subject,kind,state):
+    from . import recall
+    card = _card(db,subject,kind)
+    learned = recall.card(db,subject,kind)
+    current, entries, blocked = _project(db,subject,kind,learned,state,card)
+    return dict(card=card,current=current,entries=entries,blocked=blocked)
+
+
+def adjust(db, item):
+    check_scope(db,item.subject,item.kind)
+    version, _, _, state = latest(db,item.subject,item.kind)
+    owner = _owner(db,item.subject,item.kind,state)
+    if version != item.previous or owner['card'] != item.card or owner['blocked']:
+        raise Reject(409, 'Card changed or under review. Reopen it before editing.')
+    entry = next((e for e in owner['entries'] if (e['source'],e['field'])==(item.source,item.field)),None)
+    if not entry or not entry['editable']:
+        raise Reject(409, 'This value is unavailable or protected.')
+    edits = _overrides(state,item.card)
+    values = edits[item.source]
+    if item.action=='reset':
+        if item.field not in values:
+            raise Reject(409, 'There is no adjustment to reset.')
+        del values[item.field]
+    else:
+        try:
+            _validate(entry['original'],item.value)
+        except ValueError:
+            raise Reject(422, 'Use a short description, not a permission or withdrawal.') from None
+        values[item.field] = item.value
+    _store(state,edits)
+    # Never let a longer adjustment silently evict a different visible value.
+    visible = {(e['source'],e['field']) for e in owner['entries']}
+    after = _owner(db,item.subject,item.kind,state)
+    if not visible <= {(e['source'],e['field']) for e in after['entries']}:
+        raise Reject(422, 'The card is full. Try shorter wording.')
+    _append(db,item.subject,item.kind,state)
 
 
 def describe(db, subject, kind, before=2**63-1):
-    from . import recall
     check_scope(db,subject,kind)
     version,created,dream,state = latest(db,subject,kind,before)
     older = db.execute('SELECT 1 FROM foundation_versions WHERE subject=? AND kind=? AND id<? LIMIT 1',
                        (subject,kind,version)).fetchone()
+    today = state if before==2**63-1 else latest(db,subject,kind)[3]
     return dict(subject=subject,kind=kind,version=version,created=created,dream=dream,older=bool(older),
                 theme_status=[state['retired'].get(theme_key(t['label'])) for t in state['themes']],
-                slots=FOUNDATIONS[kind],current=recall.card(db,subject,kind,seeded=True),**state)
+                slots=FOUNDATIONS[kind],**_owner(db,subject,kind,today),**state)
+
+
+def _verify_overrides(db, subject, kind, state, edits):
+    seeds = _seeds(state)
+    for field, value in edits.authored.items():
+        _validate(seeds[field],value)
+    if bool(edits.card) != bool(edits.learned):
+        raise ValueError('Unbound override')
+    if edits.learned:
+        view = 'self' if kind == 'soul' else kind
+        row = db.execute("""SELECT body FROM memories WHERE id=? AND subject=? AND perspective=?
+                            AND kind='card'""", (edits.card,subject,view)).fetchone()
+        if not row:
+            raise ValueError('Missing card')
+        body = json.loads(row[0])
+        allowed = HYBRID_PROJECTED if 'journal' in body else PROJECTED
+        if not edits.learned.keys() <= set(allowed[kind]):
+            raise ValueError('Unknown field')
+        for field,value in edits.learned.items():
+            _validate(body['fields'][field],value)
 
 
 def verify(db, *, root):
@@ -205,6 +356,11 @@ def verify(db, *, root):
             check_scope(db,subject,kind)
             state = json.loads(body)
             retired = state.pop('retired')
+            if 'overrides' in state:
+                edits = Overrides.model_validate(state.pop('overrides'))
+                _verify_overrides(db,subject,kind,state,edits)
+            if set(state) != {'fields','themes'}:
+                raise ValueError('Invalid foundation keys')
             edit = Edit(subject=subject,kind=kind,previous=0,**state)
             labels = {theme_key(t.label) for t in edit.themes}
             if not isinstance(retired,dict) or any(

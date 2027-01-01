@@ -36,6 +36,14 @@ services:
       PILOT_SEMANTIC_THEMES: ${PILOT_SEMANTIC_THEMES:-off}
       PILOT_REFLECTION_LIMIT: ${PILOT_REFLECTION_LIMIT:-}
       PILOT_DREAM_SECONDS: ${PILOT_DREAM_SECONDS:-}
+      PILOT_SEMANTIC_RECALL: ${PILOT_SEMANTIC_RECALL:-off}
+      PILOT_CUE_OPENAI: ${PILOT_CUE_OPENAI:-no}
+      PILOT_EMBED_MS: ${PILOT_EMBED_MS:-100}
+      PILOT_LLAMA_ORIGIN: ${PILOT_LLAMA_ORIGIN:-}
+      PILOT_SIMILARITY: ${PILOT_SIMILARITY:-0.56}
+      PILOT_INCREMENTAL: ${PILOT_INCREMENTAL:-off}
+      PILOT_DREAM_REVISION: ${PILOT_DREAM_REVISION:-}
+      PILOT_FULL_EVERY: ${PILOT_FULL_EVERY:-}
     volumes:
       - {<<: *bind, source: "${PILOT_ROOT:?Set a private absolute path}/config", target: /config}
       - {<<: *bind, source: "${PILOT_ROOT}/data", target: /data}

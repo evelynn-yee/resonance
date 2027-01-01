@@ -1,5 +1,7 @@
 # Design decisions
 
+Read in order. Decisions 040–044 supersede the overlapping deployment, freshness, retirement and edit rules of earlier records.
+
 ## 001 · Keep facts outside model weights
 
 A name or date can be corrected in storage. Finding every effect of a training
@@ -123,14 +125,14 @@ support for the original claim. A new interpretation may be worth keeping
 without making its premises any better supported.
 
 This is a design requirement, not a claim of enforcement. See the
-[repetition experiment](../experiments/README.md) for the behavioral test.
+[repetition experiment](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Research-journal) for the behavioral test.
 
 ## 009 · Standing instructions require a separate decision
 
 A direct statement can establish what someone said without establishing a
 rule for all future situations. An observer's report, a correction or a
 reviewed interpretation is still not a standing directive. Neither importance
-nor repetition can promote it. The [profile experiment](../experiments/feedback.md#profile-authority-follow-up)
+nor repetition can promote it. The [profile experiment](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-feedback#profile-authority-follow-up)
 uses exact operator-reviewed wording as a small, explicit test of this distinction.
 
 ## 010 · One authority for unified recall
@@ -163,7 +165,7 @@ Fresh stores omit the former library. Schema 18 preserves historical tables
 as a read-only archive, seals old grants and retains notebook lineage and links.
 This is not erasure or conversion. Upgrade each database transactionally while
 all services are stopped; roll back the whole installation using a matching
-cold backup, not a schema-number edit. See [the upgrade guide](../memory-first.md).
+cold backup, not a schema-number edit. See [the upgrade guide](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first).
 
 ## 015 · Preserve evidence while changing its retrieval cost
 
@@ -175,7 +177,7 @@ an extra witness. Hide covered originals only from ordinary retrieval and
 synthesis. Never store an irreversible paraphrase in place of an observation.
 A group and its cited cards commit together after a final version check. This
 can abort a busy dream, but prevents publishing a stale summary over a correction.
-Missing scores stay unknown. See [controls and trade-offs](../memory-first.md#experimental-lifecycle).
+Missing scores stay unknown. See [controls and trade-offs](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#experimental-lifecycle).
 
 ## 016 · Separate search budgets from permission lifetimes
 
@@ -247,7 +249,7 @@ uncertainty. Ask the narrow field question first, write the account before
 choosing its sources, then check support and omissions separately. Count
 occasions rather than receipts when checking a repeated behaviour. Keep
 record timestamps out of reflection, without altering the original memory.
-The [paired trials](../experiments/reflection-prompts.md#follow-up-a-pattern-can-have-exceptions)
+The [paired trials](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-reflection-prompts#follow-up-a-pattern-can-have-exceptions)
 show higher coverage, more calls and remaining unsupported acceptances;
 retain abstention and strict structural checks.
 
@@ -260,7 +262,7 @@ intake source checks independently configurable: using the intake model for a
 second call avoids an extra recipient but may share that model's blind spots.
 Retain existing defaults, local contextual scoring, explicit external routes,
 source-level correction and atomic dreams. Never relax a hold to improve
-coverage. See [worker roles](../memory-first.md#choosing-model-roles).
+coverage. See [worker roles](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#choosing-model-roles).
 
 ## 022 · Reuse exact first-pass requests, not conclusions
 
@@ -275,8 +277,8 @@ This trades restart savings for simpler deletion, isolation and recovery.
 A stale summary can still omit an important exception. Force periodic full
 reflection and explicit cold checks, require a per-dream call ceiling, and
 block automatic retries on failure. Do not combine this with an untested
-change to how the writer reads evidence. See [worker policy](../memory-first.md#incremental-dreaming)
-and the [initial comparison](../experiments/incremental-dreaming.md).
+change to how the writer reads evidence. See [worker policy](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#incremental-dreaming)
+and the [initial comparison](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-incremental-dreaming).
 
 ## 023 · Capture an exchange, interpret an episode (schema 21)
 
@@ -288,8 +290,8 @@ Person, observable self behaviour and interaction independently. A method is
 not an emotion. The original restrictions on prose and fields were superseded by 024.
 Keep shared lineage even across abstentions: losing a single source retires
 all views of the episode. See [protocol](../../contracts/README.md#capture),
-[operator controls](../memory-first.md#conversation-episodes) and
-[synthetic evidence](../experiments/episodes.md).
+[operator controls](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes) and
+[synthetic evidence](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-episodes).
 
 ## 024 · Separate evidence checks from fixed categories
 
@@ -300,7 +302,7 @@ reenactments or repetition as independent support. Run the standard field tests,
 cited and omitted evidence reviews and distinct-occasion check, not a second
 episode-only templating system. Keep consent, scope, withdrawal dependencies and
 owner-only projection unchanged. There is no runtime option to disable evidence
-review for the comparison. See [operator notes](../memory-first.md#conversation-episodes).
+review for the comparison. See [operator notes](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes).
 
 ## 025 · Allow a new interpretation without inventing past testimony
 
@@ -312,11 +314,11 @@ fit, proportionality, alternatives, attribution and counterevidence. Distinct
 occasions inform that judgment rather than vetoing every single-event draft.
 Keep factual review for Person, limits and past records; do not infer someone
 else's experience. A reflection cannot bootstrap its own evidence by returning
-as an extra reading. See [what a dream can add](../memory-first.md#what-a-dream-can-add).
+as an extra reading. See [what a dream can add](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#what-a-dream-can-add).
 
 ## 026 · Write before naming; never infer permission from a missing correction
 
-[The revised trial](../experiments/episode-reflection.md) filled Admiration in
+[The revised trial](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-episode-reflection) filled Admiration in
 12 of 13 snapshots. To test how much came from asking, give each first-person
 perspective one open pass, not one prompt per possible trait. No taxonomy
 enters the writer or reduction. File each finished passage at most once, with
@@ -329,11 +331,11 @@ That trial also lost an editing limit in one view. Distinguish task boundaries
 from attempts to manipulate retention. Withhold unresolved episode views in
 linked recall, not just their held text. Use extractive, vetoable selection for
 recognized changed limits, not generated exceptions. See [operator limits and
-recovery](../memory-first.md#corrections-and-held-episode-readings).
+recovery](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#corrections-and-held-episode-readings).
 
 ## 027 · Preserve verified discoveries before naming themes
 
-[Open discovery](../experiments/open-discovery.md) lost grounded connections
+[Open discovery](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-open-discovery) lost grounded connections
 when a taxonomy could not accommodate them. Add an opt-in alternative to 026:
 
 1. Draft without a field list, quota, previous card or journal. Person is
@@ -361,7 +363,7 @@ when a taxonomy could not accommodate them. Add an opt-in alternative to 026:
    keys. Keep full rebuilds separate from the classic incremental budget until
    hybrid preflight and invalidation have independent parity checks.
 
-See [operation and trade-offs](../memory-first.md#hybrid-dreaming).
+See [operation and trade-offs](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#hybrid-dreaming).
 
 
 ## 028 · Default to hybrid for full dreams
@@ -376,7 +378,7 @@ its cost guard, and reject conflicting flags. Refuse to publish a classic
 replacement for an active journal. A switch from classic to hybrid reuses the
 original interpretations, not the previous card, and preserves old revisions.
 Review model exposure before changing worker versions: the interpreter sees
-eligible journal candidates. See [operator guidance](../memory-first.md#hybrid-dreaming).
+eligible journal candidates. See [operator guidance](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#hybrid-dreaming).
 
 ## 029 · Bound full dreams and opt in to hybrid batch reuse
 
@@ -393,8 +395,8 @@ Only a checked database-version race gets a fresh automatic attempt, at most
 twice after backoff and draining arrivals. Roll back first. Retain only the
 request identity, elapsed schedule and spent calls, not any partial results.
 A budget failure, provider exception or cancellation must not be disguised
-as a source race. See [worker controls](../memory-first.md#incremental-dreaming)
-and the [rehearsal](../experiments/hybrid-incremental.md).
+as a source race. See [worker controls](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#incremental-dreaming)
+and the [rehearsal](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-hybrid-incremental).
 
 ## 030 · Preserve reviewed candidates, not invalidated cards
 
@@ -405,7 +407,7 @@ one in a new revision. Never import the old slots, titles, ranking or verdict
 as evidence. For redundancy, choose a representative only among narrowly
 eligible paraphrases during organization; leave the owner's originals and
 one-based indices intact. This trades a little extra review for reversibility.
-See [journal continuity](../journal-continuity.md).
+See [journal continuity](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Journal-continuity).
 
 ## 031 · Upgrade an offline snapshot, never a live mount
 
@@ -424,7 +426,7 @@ Bind WebChat text at preflight. Corroborate the full enriched prompt on the
 same run and model at the boundary, match the exact original at dispatch and
 require exact final replay before recording. Never trust user-written tags.
 The optional memory audience is not an account identifier. Keep the current
-memory and context-engine slots installed. [SDK and Gateway checks](../m14-coexistence.md)
+memory and context-engine slots installed. [SDK and Gateway checks](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/M14-coexistence)
 cover distinct cases; neither implies all model outputs will avoid echoes.
 
 ## 033 · Preserve chronology and distinguish assignments from choices
@@ -432,7 +434,7 @@ cover distinct cases; neither implies all model outputs will avoid echoes.
 An omitted withdrawal or changed timeframe can invert meaning. Prefer a held
 reading to a newly inferred grant. A sibling perspective can veto a risky
 claim, never supply someone else's evidence. A requested form alone is not
-initiative. Apply these [supplemental checks](../correction-safety.md) after
+initiative. Apply these [supplemental checks](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Correction-safety) after
 independent evidence review in both dream modes, including named themes.
 Conservative English vetoes are imperfect. Measure false holds too.
 
@@ -513,7 +515,7 @@ as a backstop, not as proof of safety. No foundation can authorize an action.
 Schema 22 adds a separate revision table, index and mutation guards. This
 extends decision 031's offline-only approach: upgrade a verified schema 20 or
 21 copy, never a live mount. Pair the new reader with the matching connector.
-See [owner workflow](../memory-first.md#dream-0) and [contract](../../contracts/README.md#owner-notebook-schema-22).
+See [owner workflow](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#dream-0) and [contract](../../contracts/README.md#owner-notebook-schema-22).
 
 ## 038 · Consolidate the visible themes, never the source history
 
@@ -562,7 +564,7 @@ again. No new model destination, service, vector table or persistent cluster ID.
   discard the whole plan. Changes publish in the normal dream transaction.
 
 This is off by default because owner descriptions now reach both the configured
-embedding endpoint and the scorer. See [operation and limitations](../memory-first.md#semantic-theme-matching).
+embedding endpoint and the scorer. See [operation and limitations](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#semantic-theme-matching).
 The offline [fixtures](../../apps/observatory/tests/test_theme_match.py) force
 both good and misleading similarities and scripted model replies. They test
 routing, provenance, split/merge behavior, rollback and reuse, not recall,
@@ -601,3 +603,23 @@ standalone Gateway modes remain separate and available; Gateway-managed auth
 is not a substitute for a role key. The linked reader remains offline in the
 pilot. This decision covers the notebook worker, not a new scoring-web API,
 Distillery, Forge, or permission to process any data.
+
+## 040 · Hold stale cards regardless of intake path
+
+An ordinary human update could appear beside an older standing preference. Freshness now follows accepted publication per subject and view, not the presence of an episode relation. Pending and held partner accounts withhold their affected perspective. A failed dream retains history but cannot make it fresh. A conservative, bounded conflict check also covers archive expansion. One unambiguous accepted partner restriction pending its first dream may take a normal snippet slot verbatim. This does not infer new permission. Unrelated material can be suppressed; English cues are incomplete. See [correction checks](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Correction-safety).
+
+## 041 · Do not confuse topic overlap with a direction of change
+
+A correct evolution label did not establish which side was current. Exact custom titles and slot pressure now shadow starts only during projection. The ambiguous historical same-title case can withhold both. A semantic conflict/evolution needs a verified direction and explicit current evidence before consuming an authored theme. The extra comparison uses the existing authorized authored route, not the learned reviewer. Uncertainty may leave two different titles visible. Preserve existing tombstones, basic-field retirement and verified equivalence. No automatic rewriting of past decisions.
+
+## 042 · Separate owner presentation from learned evidence
+
+Optional initial cards and a first contact belong to creation so the first read need not wait for an invented interaction. Save the initial values with the identities, before publishing a space. The direct-card editor stores versioned adjustments, not forged citations. Reference the actual learned revision: slot numbers alone can change meaning. Clear hides, reset removes a display edit, withdrawal removes eligibility. No additional permissions. Matching builds are necessary even when the schema number is unchanged.
+
+## 043 · Configure the packaged path and key reuse to its real model
+
+The packaged reader used no query model even when the worker embedded everything. Keep lexical-only reads available and require separate semantic consent for one space. A worker's external approval is not live-cue approval. Make similarity, scheduled reuse and per-role generation limits operator choices. A local origin change must not silently forward existing credentials. Keep the setup worksheet separate from secret handling. Score reuse follows the actual scorer, nonsecret settings, destination and revision rather than the interpretation route. This can cause a one-time rescore; budget separately from reflection.
+
+## 044 · Make the reviewed ZIP a usable handoff
+
+An evaluation-only ZIP and two answers to the same normalized prompt could be labelled valid by Distillery and rejected by Forge. Reject these, inconsistent splits, malformed content and oversized archives before recording an export. Test the same fixtures across both applications, but retain independent importer checks. No runtime coupling, approval automation or transfer of source lineage to workers.

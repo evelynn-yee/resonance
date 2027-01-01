@@ -365,6 +365,19 @@ def field_prompts(kind, field):
     return direction, prompt, direction + REDUCE_FIELD + CITE
 
 
+def route_identity(models, role):
+    """Cache only the selected model and its effective, nonsecret transport settings."""
+    provider = getattr(role, 'provider', None)
+    identity = [getattr(role, 'area', None), provider, getattr(role, 'model', None)]
+    routes = getattr(models, 'routes', None)
+    if routes is not None:
+        origin = memory_inference.OPENAI if provider == 'openai' else routes.llama_origin
+        return [*identity, origin, role.settings.model_dump()]
+    profile = getattr(models, 'profile', None)
+    return [*identity, *(getattr(profile, name, None) for name in
+                         ('url', 'context', 'tokens', 'temperature', 'timeout'))]
+
+
 class Models:
     # Full dreams use the journal unless an operator selects classic.
     hybrid = True
@@ -418,12 +431,19 @@ class Models:
         self.profile = profile
         self.generate = generate
 
-    def _budget(self, prompt):
-        # Match llama.generate's conservative UTF-8 budget, also for scripted transports.
-        return min(32 * 1024, self.profile.context - self.profile.tokens - 256 - len((COMMON + prompt).encode()))
+    def _budget(self, prompt, role=None):
+        # Use the same reservation for batch planning and actual dispatch, including
+        # OpenAI's own output limit. Never clip a source to fit a smaller reviewer.
+        settings = self.profile
+        if self.routes is not None:
+            if (role is None or getattr(role, 'area', None) == 'embedding'
+                    or self.routes.roles.get(getattr(role, 'area', None)) != role):
+                raise ValueError('Expected a configured generation role')
+            settings = role.settings
+        return min(32 * 1024, settings.context - settings.tokens - 256 - len((COMMON + prompt).encode()))
 
     def _call(self, role, prompt, payload, schema, checkpoint=None):
-        if _size(payload) > self._budget(prompt):
+        if _size(payload) > self._budget(prompt, role):
             raise llama.Failure('context-budget')
         if checkpoint is not None:
             checkpoint()
@@ -446,8 +466,11 @@ class Models:
         return _parse(raw, schema)
 
     def fits_episode(self, turns):
-        budget = min(self._budget(p) for p in (EPISODE_REVIEW,EPISODE_SAFETY,*(episode_prompt(v) for v in PERSPECTIVES)))
-        return _size({'turns':turns}) + 900 <= min(budget,self._budget(BOUNDARY))
+        budget = min(self._budget(BOUNDARY, self.classifier),
+                     self._budget(EPISODE_REVIEW, self.fit_reviewer),
+                     self._budget(EPISODE_SAFETY, self.fit_reviewer),
+                     *(self._budget(episode_prompt(v), self.role) for v in PERSPECTIVES))
+        return _size({'turns':turns}) + 900 <= budget
 
     def continues(self, discussion, candidate, checkpoint):
         payload = dict(discussion=discussion, candidate=candidate)
@@ -516,15 +539,15 @@ class Models:
     def _leaf(self, role, prompt, payload, group, checkpoint):
         return self._note(role, prompt, payload, group, checkpoint)
 
-    def _groups(self, scope, key, items, final, intermediate):
-        budget = min(self._budget(final), self._budget(intermediate))
+    def _groups(self, role, scope, key, items, final, intermediate):
+        budget = min(self._budget(final, role), self._budget(intermediate, role))
         return list(_batches(items, budget - _size({**scope, key: []})))
 
     def _reduce(self, role, scope, key, items, final, intermediate, checkpoint):
         """Map every batch, then reduce disjoint notes until a single call fits."""
         passes = 0
         while items:
-            groups = self._groups(scope, key, items, final, intermediate)
+            groups = self._groups(role, scope, key, items, final, intermediate)
             if len(groups) == 1:
                 break
             if passes >= MAX_REDUCTION_PASSES or len(groups) == len(items):
@@ -564,7 +587,7 @@ class Models:
         originals = [dict(id=i['id'], value=i['value']) for i in items]
         # Select among originals only, never a model-written reduction. A
         # second candidate across batches is ambiguous, not a tie to break.
-        budget = self._budget(SELECT_LIMIT) - _size(dict(items=[]))
+        budget = self._budget(SELECT_LIMIT, self.reviewer) - _size(dict(items=[]))
         choices = []
         for batch in _batches(originals, budget):
             if not any(WITHDRAWAL.search(i['value']) for i in batch):
@@ -587,7 +610,7 @@ class Models:
                for row in originals if row['id'] != source['id']):
             return None  # A possible re-grant is not an authorization to act.
         base = dict(candidate=source['value'])
-        budget = self._budget(CHECK_LIMIT) - _size(dict(base,items=[]))
+        budget = self._budget(CHECK_LIMIT, self.reviewer) - _size(dict(base,items=[]))
         for batch in _batches(originals,budget):
             result = self._call(self.reviewer, CHECK_LIMIT, dict(base,items=batch),
                                 _object(current=dict(type='boolean')),checkpoint)
@@ -691,7 +714,7 @@ class Models:
         if other:
             question = CHECK_OMISSION
             base = dict(answer=text, question=QUESTIONS[field])
-            for batch in _batches(other,self._budget(question)-_size(dict(base,items=[]))):
+            for batch in _batches(other,self._budget(question, self.reviewer)-_size(dict(base,items=[]))):
                 veto = self._call(self.reviewer,question,dict(base,items=batch),
                                   _object(verdict=_choice('unsupported','supported')),checkpoint)
                 if veto['verdict'] != 'supported':

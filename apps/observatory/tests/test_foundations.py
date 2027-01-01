@@ -91,7 +91,7 @@ class Foundations(Setup):
         active = True
         self.assertEqual(dreaming.due(worker,1),1)
         evolved = self.read()
-        self.assertEqual(evolved['retired'],{'preferences':'developed','theme:local art':'developed'})
+        self.assertEqual(evolved['retired'],{'preferences':'developed'})
         self.assertEqual(evolved['current']['preferences'],[dict(tentative='Pears')])
         self.assertEqual(evolved['current']['theme_02'],[dict(foundation='Books: Seed verse')])
         self.assertNotIn('Seed',str(self.rows('SELECT body FROM memories')))
@@ -104,7 +104,7 @@ class Foundations(Setup):
         self.assertFalse(self.read()['current'])
         intake.step()
         self.assertEqual(dreaming.consolidate(worker),1)
-        expected = {'context':[dict(foundation='Seed coast')], 'theme_01':[dict(foundation='Books: Seed verse')]}
+        expected = {'context':[dict(foundation='Seed coast')], 'theme_01':[dict(foundation='Local   Art: Seed canvas')], 'theme_02':[dict(foundation='Books: Seed verse')]}
         self.assertEqual(self.read()['current'],expected)
         memory_store.withdraw(self.store,'b')
         self.assertEqual(self.read()['current'],expected)
@@ -127,11 +127,15 @@ class Foundations(Setup):
 
     def test_full_theme_capacity_order_and_history(self):
         state = dict(fields={},retired={},themes=[dict(label='Topic '+str(i),value='Text') for i in range(15)])
-        self.assertTrue(foundations._displace(state,{'theme_01':'Reflection: TOPIC 2: New', 'theme_02':'Sport: Skiing'}))
-        self.assertEqual(state['retired'],{'theme:topic 2':'developed','theme:topic 14':'displaced'})
-        self.assertFalse(foundations._displace(state,{}))
-        self.assertTrue(foundations._displace(state,{slot:'Other: Entry' for slot in THEMES}))
-        self.assertEqual(len(state['retired']),15)
+        self.assertFalse(foundations._displace(state,{'theme_01':'Reflection: TOPIC 2: New', 'theme_02':'Sport: Skiing'}))
+        self.assertFalse(foundations._displace(state,{slot:'Other: Entry' for slot in THEMES}))
+        self.assertEqual(state['retired'],{})
+        with self.store.connection() as db:
+            full = {slot:[dict(tentative='Other: Entry')] for slot in THEMES}
+            self.assertEqual(foundations._project(db,'fern','person',full,state,0)[0],full)
+            restored = foundations._project(db,'fern','person',{},state,0)[0]
+            self.assertEqual(len(restored),15)
+            self.assertEqual(restored['theme_15'],[dict(foundation='Topic 14: Text')])
         first = self.save(fields={'preferred_name':'Fenn'})
         cleared = self.save(previous=first['version'])
         self.assertFalse(cleared['current'])

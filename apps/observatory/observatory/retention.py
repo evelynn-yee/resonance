@@ -9,6 +9,7 @@ import struct
 from bisect import bisect_left
 
 from . import memory_store as ms
+from .memory_models import route_identity
 
 
 NEIGHBOURS = 6
@@ -58,9 +59,9 @@ def plan(db, worker, subject, view, items, checkpoint, refresh):
         raise ValueError('Missing memory vector; reindex')
     cache = dict(db.execute('''SELECT memory,fingerprint FROM relevance JOIN memories ON id=memory
         WHERE subject=? AND perspective=?''',(subject,view)))
-    role = getattr(worker.models,'role',None)
-    identity = [RUBRIC, getattr(role,'provider',None), getattr(role,'model',None),
-                getattr(getattr(worker.models,'profile',None),'model',None),worker.similarity]
+    scorer = getattr(worker.models, 'scorer', None)
+    identity = [RUBRIC, route_identity(worker.models, scorer),
+                getattr(getattr(worker.models, 'policy', None), 'revision', None), worker.similarity]
     for key, candidates in _windows(vectors):
         checkpoint()
         model,revision,dims,blob = vectors[key]

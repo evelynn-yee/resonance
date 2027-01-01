@@ -9,7 +9,7 @@
 <script defer src="/static/notebook.js"></script>
 </head>
 <body>
-<header><div class="wrap bar"><a class="brand" href="/">✦ Observatory</a><a href="/">Dashboard ↗</a></div></header>
+<header><div class="wrap bar"><a class="brand" href="/">✦ Observatory</a><a href="/model-setup">Model setup</a><a href="/">Dashboard ↗</a></div></header>
 <main class="wrap">
 <div class="heading"><div><p class="eyebrow">Owner · Unified memory</p><h1>Memory notebook</h1></div>
 <div class="nb-row"><label>Observer <select id="space" disabled></select></label>
@@ -17,6 +17,8 @@
 <p id="notice" role="status">Opening notebook…</p>
 <section id="book" hidden>
 <div id="stats" class="stats"></div>
+<div class="nb-row" id="currentCards"><label>Current card <select id="chooseCard"></select></label>
+<button id="openCard">View &amp; edit card</button></div>
 <section class="desk"><div id="status" class="nb-row"></div>
 <small id="clock"></small>
 <details id="directory"><summary>Contacts, foundations &amp; linked accounts</summary>
@@ -48,11 +50,21 @@
 </section>
 <footer>Private owner view · Records, contacts and permissions belong to the selected observer.</footer>
 </main>
+<dialog id="cardDialog" aria-labelledby="cardTitle">
+<form id="cardForm" autocomplete="off">
+<div class="nb-row spread"><h2 id="cardTitle"></h2><button type="button" class="secondary cancel">Close</button></div>
+<small id="cardMeta"></small>
+<p>Changes here affect the direct card only. They never edit evidence, grant permission or remove a source from recall. Clear hides a value. Reset removes your override. A new learned revision ends overrides on learned values.</p>
+<div id="cardLinks" class="nb-row"></div>
+<p role="alert"></p><small id="cardStatus" role="status"></small>
+<div id="cardEntries"></div>
+</form></dialog>
 <dialog id="seedDialog" aria-labelledby="seedTitle">
 <form id="seedForm" autocomplete="off">
 <h2 id="seedTitle"></h2>
 <small id="seedMeta"></small>
-<p>Optional starting descriptions, not memories or permissions. Leave unknowns blank. Learned values take priority and do not revert. Clear a value to withdraw it. Private revisions are retained.</p>
+<p>Optional starting descriptions, not memories or permissions. Leave unknowns blank. Learned fields take priority. Matching titles and full theme slots can temporarily hide starting themes. Remove a value to withdraw it. Private revisions are retained.</p>
+<div id="seedOverrides"></div>
 <div id="seedFields"></div>
 <div class="nb-row spread"><h2>Custom themes</h2><button type="button" id="addTheme" class="secondary">+ Add theme</button></div>
 <small>Give independent interests their own labels so each can develop separately. Up to 15 themes share space with learned ones. If semantic matching is enabled, dreams compare these descriptions using the configured embedding service and local scorer.</small>
@@ -79,6 +91,15 @@
 <h2 id="spaceTitle">New agent space</h2>
 <label>Stable agent ID<input id="agent" required maxlength="80" pattern="[a-zA-Z0-9._:\-]+" autocapitalize="none" spellcheck="false" placeholder="rook" aria-describedby="agentHelp"></label>
 <small id="agentHelp">Use a permanent, case-sensitive ID: letters A–Z, digits, dots, underscores, colons or hyphens. Each observer gets a separate notebook. Capture starts off.</small>
+<small>Starting cards are optional. Describe what’s known, not permissions. Leave unknowns blank. No accounts are linked. If semantic matching is enabled, dreams can compare custom themes using the configured models.</small>
+<details id="startSoul"><summary>Soul · starting card</summary></details>
+<label><input type="checkbox" id="firstContact"> Add a first contact</label>
+<fieldset id="startContact" hidden disabled><legend>First contact</legend>
+<label>Stable contact ID<input id="firstId" required maxlength="80" pattern="[a-zA-Z0-9._:\-]+" autocapitalize="none" spellcheck="false"></label>
+<label>Display name<input id="firstName" required maxlength="64"></label>
+<details id="startPerson"><summary>Person · starting card</summary></details>
+<details id="startRelationship"><summary>Relationship · starting card</summary></details>
+</fieldset>
 <p role="alert"></p>
 <div class="nb-row"><button type="button" class="secondary cancel">Cancel</button><button>Create space</button></div>
 </form></dialog>

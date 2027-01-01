@@ -1,7 +1,7 @@
-"""English vetoes only. Never construct a restriction, grant or timeline here."""
+"""English safeguards. Never construct a restriction, grant or timeline here."""
 import re
 
-from .memory_text import GRANT, WITHDRAWAL
+from .memory_text import GRANT, RESUMPTION, WITHDRAWAL
 
 
 # 'No longer allow' and 'revoked permission' are not fresh grants. Remove
@@ -76,3 +76,60 @@ def unresolved(db, subject):
     rows = db.execute("""SELECT body FROM memories WHERE subject=? AND perspective IN ('person','relationship')
             AND state='current' AND kind='interpretation' LIMIT 129""", (subject,))
     return any(i == 128 or WITHDRAWAL.search(text) for i,(text,) in enumerate(rows))
+
+
+_PAST = re.compile(r'\b(?:used to|formerly|previously|in the past|back then|historical\w*|once|'
+                   r'at first|originally|earlier|before|stopped|no longer|last (?:year|month|week|time)|'
+                   r'at the time|preferred|enjoyed|liked|was|were)\b',re.I)
+_UNCERTAIN = re.compile(r'\?|\b(?:might|maybe|perhaps|unsure|unclear|wonder\w*|if|unless|except)\b', re.I)
+_CHANGE = re.compile(r'\b(?:instead|actually|correction|rather than|changed|switched|moved|'
+                     r"no more|any longer|not|don['’]t|doesn['’]t|now|currently|no longer)\b", re.I)
+# Coarse collision keys, not claims about what changed. An explicit correction
+# can have entirely different nouns from an older interpretation (e.g. names).
+_TOPICS = [re.compile(pattern, re.I) for pattern in (
+    r'\b(?:names?|called|call me|call them|address\w*|go(?:es)? by|pronouns?)\b',
+    r'\b(?:prefer\w*|likes?|enjoys?|wants?|favou?rites?|dislikes?)\b',
+    r'\b(?:live[sd]?|living|moved|reside[sd]?|based)\b',
+    r'\b(?:rewrit\w*|revis\w*|edit\w*|critiqu\w*|feedback|questions?)\b',
+    r'\b(?:shar(?:e[ds]?|ing)|send\w*|publish\w*|post(?:ed|ing|s)?)\b',
+)]
+
+
+def historical(text):
+    return bool(_PAST.search(text))
+
+
+def topics(text):
+    return {i for i, pattern in enumerate(_TOPICS) if pattern.search(text)}
+
+
+def revised(text):
+    return bool(_CHANGE.search(text) or WITHDRAWAL.search(text) or _FORWARD.search(text))
+
+
+# Two name or preference claims may compete even without change language.
+# Do not refuse *all* snippets just because a card has not been refreshed.
+_STANDING = re.compile(r'\b(?:prefer(?:s|red)?|favou?rite|name|called|go(?:es)? by|pronouns?)\b', re.I)
+
+
+def standing(text):
+    return bool(_STANDING.search(text))
+
+
+def pending_limit(rows):
+    """An unambiguous screened restriction, never a guess about precedence.
+
+    The caller checks holds, perspective, bounds and publication. A bare
+    'no longer' (including a preference change) is not a task restriction.
+    Never splice qualifying or permission language out of a mixed reading.
+    """
+    candidates = [r for r in rows if WITHDRAWAL.search(r['body'])]
+    if len(candidates) != 1 or any(risky(r['body']) and RESUMPTION.search(r['body']) for r in rows):
+        return None
+    row, = candidates
+    text = row['body']
+    if (risky(text) or historical(_REVOKED.sub('',text)) or _UNCERTAIN.search(text) or _TEMPORARY.search(text)
+            or not (_REVOKED.search(text) or WITHDRAWAL.search(re.sub(
+                r'\b(?:no longer|from now on|going forward)\b', '', text, flags=re.I)))):
+        return None
+    return row

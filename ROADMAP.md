@@ -2,7 +2,7 @@
 
 ## Observatory notebook: pre-pilot track
 
-**Checkpoint:** schema 22 with optional [Dream #0 foundations](docs/memory-first.md#dream-0). Implemented isolated observer
+**Checkpoint:** schema 22 with optional [Dream #0 foundations](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#dream-0). Implemented isolated observer
 spaces, linked accounts, hybrid lexical/semantic recall, optional attributed
 conversation episodes, original evidence review, reversible compaction, owner
 journal, default hybrid dreams, stable fields and dynamic themes, and conditional
@@ -20,15 +20,15 @@ with disposable accounts. The scoring pilot is not this notebook. No live rollou
   corrected evidence and withdrawal. Check active recall skip/trigger paths,
   real index search with deterministic vectors and Lossless compaction.
 - [x] Rehearse a disposable embedded Gateway with all three memory components,
-  verify the outgoing copy and actual SQLite receipts. [Protocol and limits](docs/m14-coexistence.md).
+  verify the outgoing copy and actual SQLite receipts. [Protocol and limits](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/M14-coexistence).
   These are synthetic integrations, not tests on a production account.
 
 ### M15 · operational readiness — local checks passed, host gate open
 
-- [x] [Correction and assignment safeguards](docs/correction-safety.md),
-  [journal paraphrase filtering and surviving-entry recovery](docs/journal-continuity.md).
+- [x] [Correction and assignment safeguards](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Correction-safety),
+  [journal paraphrase filtering and surviving-entry recovery](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Journal-continuity).
   These can abstain or miss a paraphrase; they do not grant authority.
-- [x] [Hybrid reuse and call ceilings](docs/experiments/hybrid-incremental.md),
+- [x] [Hybrid reuse and call ceilings](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-hybrid-incremental),
   bounded recovery from concurrent commits, failure and cancellation tests.
 - [x] [Offline migration, backup and cold rollback](docs/notebook-maintenance.md)
   on synthetic paired mounts, including the actual schema 20 predecessor.
@@ -48,6 +48,14 @@ with disposable accounts. The scoring pilot is not this notebook. No live rollou
   there. No live test until this passes. Host access and a reviewed base image
   are operator prerequisites, not things to infer from local test results.
 
+### M15.5 · architecture reconciliation
+
+- [x] Consistent freshness, explicit direction checks and reversible custom-theme shadowing.
+- [x] Create with foundations; inspect, adjust, hide and reset direct card values with revision checks.
+- [x] Scorer-aware invalidation, role limits and origin binding, packaged semantic query opt-in, similarity and scheduled incremental dreaming.
+- [x] Reviewed ZIP preflight against the independent importer. [Operator manual](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Home).
+- [ ] Validate model quality and costs on approved destinations; complete the target-host gates above.
+
 **Later, separate go/no-go:** M16 isolated read-only test with invented data,
 then separately approved shadow learning (requires a write-without-projection
 mode) and only then a supervised feedback loop. M17 is distinct developing agents.
@@ -55,11 +63,11 @@ Do not turn off existing memory, enable collection, or start a pilot by default.
 
 ## Local experiments and reproducible examples
 
-- Observatory: local scoring sandbox and a separate [memory notebook](docs/memory-first.md).
+- Observatory: local scoring sandbox and a separate [memory notebook](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first).
   Owner-managed identities, experience receipts, original interpretations,
   contextual salience, reflective cards and reversible compaction. Unified is the only operational reader;
   test-only synthetic grants are not an alternative production interface.
-  [Earlier study decks](docs/experiments/historical-decks/README.md) are historical.
+  [Earlier study decks](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Historical-decks) are historical.
 - Distillery: interpretation, counterexample review and manual dataset export.
 - Forge: controller/worker CPU rehearsal, bundle import and separate GGUF recovery.
 - The upstream change feed is simulated. There is no automatic pipeline.
@@ -75,7 +83,7 @@ hardware trials remain separate from the Observatory pilot.
 ## Research milestones
 
 Calibrate the scorer on held-out synthetic cases. Run the
-[conditional advice comparison](docs/experiments/README.md) against a simple
+[conditional advice comparison](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Research-journal) against a simple
 prompt baseline. Publish negative findings too. Neither milestone implies
 permission to collect private experiences or deploy a trained adapter.
 
@@ -92,7 +100,7 @@ No new card fields, routine context or extra retention for this experiment.
   Test unseen paraphrases, previous consent, conflicting accounts, time-limited
   exceptions and mixed feelings in longer histories. Measure false writes,
   missed holds, latency, timeout recovery and cost across approved model routes.
-- Re-evaluate [the actual episode rules](docs/memory-first.md#conversation-episodes)
+- Re-evaluate [the actual episode rules](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes)
   rather than treating earlier study-deck reporting windows as current defaults.
   Repeat the frozen synthetic histories with independent review before making
   claims about real model judgment, autonomous choices or personality changes.

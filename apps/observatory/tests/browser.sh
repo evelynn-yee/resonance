@@ -10,3 +10,5 @@ trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
 sleep 1
 kill -0 "$pid"
 node tests/browser.cjs
+node tests/browser_cards.cjs
+node tests/model_plan.cjs

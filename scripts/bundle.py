@@ -16,6 +16,8 @@ EXTRA = {
     "observatory": SERVICE | {
         "examples.jsonl", "observatory/index.html", "observatory/notebook.html",
         "observatory/fields.py", "observatory/memory_inference.py",
+        "observatory/models.html", "observatory/static/model-plan.js",
+        "tests/browser_cards.cjs", "tests/model_plan.cjs",
     },
     "distillery": SERVICE,
     "forge": {"env.example", "Dockerfile.training", "training.txt",

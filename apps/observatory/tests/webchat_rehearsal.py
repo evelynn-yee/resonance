@@ -227,13 +227,16 @@ def exercise(home, server, grant):
                 user = next(m['content'] for m in reversed(body['messages']) if m['role'] == 'user')
                 assert (tag == 'indigo') == ('Agent paper.' in user)
                 assert tag + ' candor' in user
-                pending = EPISODES and tag == 'amber' and 'Relay paper now.' in user
+                # A queued human-only report holds Person, not Relationship.
+                # An ungrouped exchange can change both partner views.
+                pending = tag == 'amber' and 'Relay paper now.' in user
                 assert wire.count(tag + ' candor') == 1
                 assert user.count('Soul — Who you are') == 1
-                for heading in ('Person — Who they are', 'Relationship — Who you are together'):
-                    assert user.count(heading) == int(not pending)
-                for value in ['paper cranes', 'terrariums', 'mutual candor is possible']:
+                assert user.count('Person — Who they are') == int(not pending)
+                assert user.count('Relationship — Who you are together') == int(not (pending and EPISODES))
+                for value in ['paper cranes', 'terrariums']:
                     assert wire.count(tag + ' ' + value) == int(not pending)
+                assert wire.count(tag + ' mutual candor is possible') == int(not (pending and EPISODES))
                 if tag == 'amber':
                     assert 'Prefer blue paper for the kite.' in wire
                     if COEXIST:

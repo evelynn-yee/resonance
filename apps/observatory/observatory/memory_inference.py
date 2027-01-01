@@ -48,15 +48,24 @@ def generate(role, prompt, payload, schema):
     return openai_generate(role, prompt, payload, schema, os.environ['OPENAI_API_KEY'])
 
 
-def openai_generate(role, prompt, payload, schema, key):
+def openai_generate(role, prompt, payload, schema, key, *, tokens=2048, timeout=60, context=None,
+                    temperature=None, top_p=None, reasoning_effort=None):
     if role.provider != 'openai' or not key:
         raise llama.Failure('provider-disabled')
     message = json.dumps(payload, ensure_ascii=False)
+    if context is not None and len(prompt.encode()) + len(message.encode()) + 256 + tokens > context:
+        raise llama.Failure('context-budget')
     body = dict(model=role.model, instructions=prompt, input=message, store=False,
-                max_output_tokens=2048, text={"format": dict(type="json_schema", name="card",
+                max_output_tokens=tokens, text={"format": dict(type="json_schema", name="card",
                                                              strict=True, schema=schema)})
+    if temperature is not None:
+        body['temperature'] = temperature
+    if top_p is not None:
+        body['top_p'] = top_p
+    if reasoning_effort is not None:
+        body['reasoning'] = {'effort': reasoning_effort}
     headers = {"Authorization": "Bearer " + key}
-    data = llama.request_json(OPENAI + "/v1/responses", headers, body, 60)
+    data = llama.request_json(OPENAI + "/v1/responses", headers, body, timeout)
     try:
         if (data["status"] != "completed" or data.get("error")
                 or not re.fullmatch(re.escape(role.model) + r"(-\d{4}-\d{2}-\d{2})?", data["model"])):

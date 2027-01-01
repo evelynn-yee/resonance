@@ -105,9 +105,8 @@ class Models(mm.Models):
         self._subject = subject
 
     def _key(self, subject, role, prompt, payload, group):
-        p = self.profile
-        request = [self._space, self.hybrid, subject, self.policy.revision, getattr(role, 'area', None), role.provider, role.model,
-                   p.url, p.tokens, p.context, p.temperature, mm.COMMON + prompt,
+        request = [self._space, self.hybrid, subject, self.policy.revision,
+                   mm.route_identity(self, role), mm.COMMON + prompt,
                    payload, mm._cited(mm._ids(group))]
         return sha256(json.dumps(request, ensure_ascii=False).encode()).digest()
 
@@ -122,7 +121,7 @@ class Models(mm.Models):
                 minimum += 1  # At least one original-source selection, never cached.
             for scope, final, prompt in passes(kind, items):
                 checkpoint()
-                groups = self._groups(scope, 'items', items, final, prompt)
+                groups = self._groups(self.reflector, scope, 'items', items, final, prompt)
                 if len(groups) == 1:
                     minimum += 1  # factual screen or first-person draft
                 else:

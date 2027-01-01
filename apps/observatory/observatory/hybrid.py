@@ -66,7 +66,7 @@ def _review(model, readings, text, refs, question, reflective, checkpoint):
         return None
     # Compare to actual uncited readings, even across reduction batches.
     other = [r for r in readings if r['id'] not in refs]
-    budget = model._budget(mm.CHECK_OMISSION) - mm._size(dict(claim, items=[]))
+    budget = model._budget(mm.CHECK_OMISSION, model.reviewer) - mm._size(dict(claim, items=[]))
     for group in mm._batches(other, budget):
         check = model._call(model.reviewer, mm.CHECK_OMISSION, dict(claim, items=group),
                             mm._object(verdict=mm._choice('supported','unsupported')), checkpoint)
@@ -148,7 +148,7 @@ def _foundation(model, kind, readings, original, checkpoint):
 def _organize(model, journal, checkpoint):
     entries = [dict(number=i, text=n['value']) for i,n in history.distinct(journal, model, checkpoint)
                if not (GRANT.search(n['value']) or WITHDRAWAL.search(n['value']))]
-    for batch in mm._batches(entries, model._budget(ORGANIZE)-mm._size(dict(entries=[]))):
+    for batch in mm._batches(entries, model._budget(ORGANIZE, model.organizer)-mm._size(dict(entries=[]))):
         ids = [e['number'] for e in batch]
         group = mm._object(title=dict(type='string',minLength=1,maxLength=64),
                            members=dict(type='array',minItems=1,maxItems=len(ids),
@@ -167,7 +167,7 @@ def _organize(model, journal, checkpoint):
 def _select(model, candidates, fields, checkpoint):
     # Rolling shortlist: all old and new candidates compete; never truncate the journal.
     base = dict(foundation={k:v for k,v in fields.items() if v})
-    budget = model._budget(SELECT) - mm._size(dict(base, candidates=[]))
+    budget = model._budget(SELECT, model.consolidator) - mm._size(dict(base, candidates=[]))
     pool = []
     def rank(items):
         by_id = {r['number']:r for r in items}

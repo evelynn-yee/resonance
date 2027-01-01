@@ -906,9 +906,9 @@ test('Dream #0 is explicit background, not a learned memory or permission', asyn
   const r = {scope:{},expiresAt:1,memories:[],mentions:[],cards:{soul:{identity:[{foundation:'A paper pilot'}]},
     person:{theme_01:[{foundation:'Weather: <snow>'}]},relationship:{nature:reading('Collaborators')}}};
   const text = formatUnified(r, []);
-  assert.match(text,/owner-authored starting descriptions/);
+  assert.match(text,/owner-authored starting descriptions or display edits/);
   assert.match(text,/not memories/);
-  assert.match(text,/starting description\)/);
+  assert.match(text,/owner description\)/);
   assert.match(text,/A paper pilot/);
   assert.ok(!text.includes('<snow>'));
   assert.match(text,/Collaborators/);
@@ -916,7 +916,9 @@ test('Dream #0 is explicit background, not a learned memory or permission', asyn
     r.cards.soul.identity = [item];
     assert.equal(formatUnified(r,[]),undefined);
   }
-  r.cards.soul = {likes:[{foundation:'Not a seed slot'}]};
+  r.cards.soul = {likes:[{foundation:'Edited classic field'}]};
+  assert.match(formatUnified(r,[]),/Edited classic field/);
+  r.cards.soul = {unknown:[{foundation:'Not a valid slot'}]};
   assert.equal(formatUnified(r,[]),undefined);
   r.cards.soul = {};
   r.mentions = [{label:'Other',person:r.cards.person,relationship:{}}];

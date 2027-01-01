@@ -108,3 +108,45 @@ class Reflection(Setup):
             self.assertLessEqual(len(candidates),8*19)
             self.assertNotIn(k,candidates)
             self.assertTrue({1,1100} <= set(candidates)|{k})
+
+    def test_score_cache_tracks_scorer_not_interpreter_or_secret(self):
+        from pathlib import Path
+        from observatory import incremental, memory_worker, model_routes
+        self.seed()
+        folder = Path(self.folder.name) / 'test-roles'
+        folder.mkdir(mode=0o700)
+
+        def bind(area, model='llama/fixture', key='invented', **options):
+            path = folder / ('model-'+area)
+            path.write_text(f'{model}\n{key}-{area}\n'+json.dumps(options)+'\n')
+            path.chmod(0o600)
+        for area in model_routes.AREAS:
+            bind(area)
+
+        def rescore(revision='r1'):
+            brain = memory_worker.routed_models(model_routes.Routes(folder, allow_openai=True),
+                                                policy=incremental.Policy(revision, 2, 100))
+            worker = learning.Worker(self.store,brain,self.model)
+            with self.store.connection() as db, patch.object(brain,'score',return_value=(40,False)) as score:
+                items = dreaming._snapshot(db)['kite','self']
+                decisions = list(retention.plan(db,worker,'kite','self',items,lambda:None,False))
+                retention.apply(db,decisions)
+                db.commit()
+                return score.call_count
+        self.assertEqual(rescore(),4)
+        self.assertEqual(rescore(),0)
+        bind('interpretation','openai/different',revision='new-intake')
+        bind('salience',key='rotated',temperature=0,timeout=100,tokens=1024,context=16384)
+        self.assertEqual(rescore(),0)
+        bind('salience','llama/new')
+        self.assertEqual(rescore(),4)
+        bind('salience','openai/new')
+        self.assertEqual(rescore(),4)
+        options = {}
+        for name, value in [('tokens',256),('context',4096),('temperature',.1),('top_p',.5),
+                            ('timeout',120),('reasoning_effort','low'),('revision','backend-2')]:
+            options[name] = value
+            bind('salience','openai/new',**options)
+            self.assertEqual(rescore(),4,name)
+            self.assertEqual(rescore(),0,name)
+        self.assertEqual(rescore('r2'),4)

@@ -29,7 +29,7 @@ class SemanticThemes(Setup):
         if prompt.endswith(tm.COMPARE):
             result = {k:self.judgments.get((v['left'].split(':')[0],v['right'].split(':')[0]),self.decision)
                       for k,v in data.items()}
-        elif prompt.endswith(tm.RESOLVE):
+        elif prompt.endswith(tm.RESOLVE) or 'current' in keys:
             result = dict(current=self.current)
         elif 'salience' in keys:
             result = dict(salience=50,redundant=False)
@@ -237,3 +237,59 @@ class SemanticThemes(Setup):
         self.assertIn('different idea',str(self.read()['current']))
         self.assertFalse(self.read()['retired'])
         self.assertFalse(self.brain._previous)
+
+    def test_historical_learned_claim_cannot_retire_authored_change(self):
+        self.notes = [('Beverages','They formerly preferred coffee.')]
+        self.ingest()
+        self.save(('Morning drink','They now prefer tea instead of coffee.'))
+        self.current = 'left'  # Even an erroneous winner must not settle chronology.
+        for decision in ('evolution','conflict','equivalent'):
+            self.decision = decision
+            dreaming.consolidate(self.worker)
+            self.assertFalse(self.read()['retired'])
+            self.assertIn('now prefer tea',str(self.read()['current']))
+        self.assertEqual(len(self.card()['journal']),1)
+        ms.withdraw(self.store,'e0')
+        self.assertIn('now prefer tea',str(self.read()['current']))
+        verify.verify(self.root)
+
+    def test_mixed_direction_needs_explicit_text_original_and_authored_comparator(self):
+        from observatory import memory_inference
+        self.brain.authored_comparator = memory_inference.Interpreter(provider='llama',model='author-only')
+        self.notes = [('Morning drink','They now prefer tea instead of coffee.')]
+        self.ingest()
+        self.save(('CANARY','They previously preferred coffee.'))
+        self.decision = 'conflict'
+        for verdict in ('neither','right','left'):
+            self.current = verdict
+            dreaming.consolidate(self.worker)
+            self.assertEqual(self.read()['retired'], {'theme:canary':'developed'} if verdict=='left' else {})
+        self.assertNotIn('CANARY',str(self.rows('SELECT body FROM memories')))
+        checks = [data for _,prompt,data in self.calls if prompt.endswith(tm.AUTHORED_DIRECTION)]
+        self.assertEqual(len(checks),3)
+        self.assertTrue(all(set(data)=={'left','right'} for data in checks))
+        self.assertTrue(all(role=='author-only' and prompt.endswith((tm.COMPARE,tm.AUTHORED_DIRECTION))
+                            for role,prompt,data in self.calls if 'CANARY' in str(data)))
+        verify.verify(self.root)
+
+    def test_comparator_cannot_manufacture_direction_from_undated_reading(self):
+        self.notes = [('Morning drink','They prefer tea.')]
+        self.ingest()
+        self.save(('Other drink','They previously preferred coffee.'))
+        self.decision, self.current = 'evolution','left'
+        # Even with positive model reviews, the claimed 'now' isn't in the source.
+        self.notes = [('Morning drink','They now prefer tea.')]
+        dreaming.consolidate(self.worker)
+        self.assertFalse(self.read()['retired'])
+        self.assertIn('previously preferred coffee',str(self.read()['current']))
+        self.assertTrue(self.comparisons())
+
+    def test_learned_resolution_rejects_historical_winner_in_either_order(self):
+        old, new = ('Coffee','They formerly preferred coffee.'), ('Tea','They now prefer tea.')
+        for left,right in ((old,new),(new,old)):
+            entries = [dict(text=text,refs=[i]) for i,(_,text) in enumerate((left,right))]
+            readings = [dict(id=i,value=e['text']) for i,e in enumerate(entries)]
+            for winner in ('left','right'):
+                with patch.object(self.brain,'_call',return_value=dict(current=winner)):
+                    answer = tm._resolve(self.brain,*entries,readings,lambda:None)
+                self.assertEqual(answer,winner if (left==new)==(winner=='left') else 'neither')

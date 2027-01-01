@@ -109,7 +109,7 @@ def distinct(entries, model, checkpoint):
     for group in groups.values():
         if len(group) < 2:
             continue
-        budget = model._budget(EQUIVALENT) - mm._size(dict(entries=[]))
+        budget = model._budget(EQUIVALENT, model.organizer) - mm._size(dict(entries=[]))
         for batch in mm._batches(group, budget):
             if len(batch) > 1:
                 hidden.update(_duplicates(model, batch, checkpoint))

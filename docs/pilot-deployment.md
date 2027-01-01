@@ -210,7 +210,7 @@ bind, `OBSERVATORY_CAPTURE_SOCKET` and `OBSERVATORY_CAPTURE_TOKEN` from
 `keys/writer`. Verify eligible traffic before enabling plugin `capture` and
 allow capture in the notebook **last**. Verify one invented receipt stays
 pending. Scope labels origin, not consent. `personal` requires separate
-approval and a separate installation. For [episodes](memory-first.md#conversation-episodes)
+approval and a separate installation. For [episodes](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes)
 stop capture first, use `episodes` mode, plugin `episodes:true` and the
 notebook's separate episode permission. No write-only shadow mode.
 
@@ -237,7 +237,7 @@ firewall, host and attached containers separately. Don't start if unavailable.
 - `PILOT_SEMANTIC_THEMES=off` by default. Only with `PILOT_PROCESS=local`,
   `on` allows the worker to compare active custom themes using the private
   embedding service and scorer, even before the first receipt. Check approval
-  for these descriptions and the extra [dream calls](memory-first.md#semantic-theme-matching).
+  for these descriptions and the extra [dream calls](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#semantic-theme-matching).
   This does not enable capture, create a schedule or start the worker itself.
 - Stop the existing container. Use `pm() { pc -f compose.pilot-model.yaml "$@"; }`
   and `pm create --force-recreate observatory`. Attach the approved endpoint
@@ -252,8 +252,7 @@ firewall, host and attached containers separately. Don't start if unavailable.
 Use `PILOT_PROCESS=roles` **instead of** `local` to choose a model and credential
 independently for each notebook operation. Leave `PILOT_CAPTURE_SCOPE=off`.
 No model server is bundled. No notebook or browser settings accept credentials.
-Only the worker issues model calls. The linked reader still uses standing cards
-and word matching, not an external embedding request for each incoming cue.
+The worker handles learning. By default the reader uses only standing cards, names and word matching; opt into semantic cues separately below.
 
 | Area | Data and task |
 | --- | --- |
@@ -283,7 +282,7 @@ Enter only the bare API key at the hidden prompt. Do **not** add keys to
 commands, `.env`, Compose, the image, notebook records or issue reports.
 The helper accepts a single line from private stdin as well. Run as the
 service UID or a trusted administrator. It replaces **only** `keys/model-AREA`
-atomically (mode 0600, owned by the service). Each file contains exactly two
+atomically (mode 0600, owned by the service). Uncustomized files contain two
 lines: `provider/model`, then a nonempty printable ASCII token without spaces
 (up to 512 bytes). Keep the directory 0700. Provide all ten bindings even if
 some features are currently disabled. The same model can use different keys
@@ -294,7 +293,7 @@ for that one area, then recreating; revoke the old key at the provider when
 no longer needed. Exclude keys from source control and ordinary data backups.
 
 - **All local:** `PILOT_ALLOW_OPENAI=no` and the `compose.pilot-model.yaml`
-  overlay. `llama/` always addresses `http://pilot-model:8080` on the private
+  overlay. `llama/` defaults to `http://pilot-model:8080` on the private
   model network. Use an approved bearer-protected service. Never forward it.
 - **Mixed or all OpenAI:** set `PILOT_ALLOW_OPENAI=yes` **and** use
   `compose.pilot-openai.yaml` **in place of** the local overlay. `openai/`
@@ -315,7 +314,7 @@ no longer needed. Exclude keys from source control and ordinary data backups.
   revision before resuming an existing notebook. Never mix vector spaces.
 - `PILOT_SEMANTIC_THEMES=off` is still recommended. Turning it on authorizes
   sending starting themes to **both** `embedding` and `authored_comparison`;
-  either can be external. The existing retirement behavior is unchanged.
+  either can be external. Review uncertain matches before relying on the result.
 - With a reviewed `.env`, render and recreate using the chosen overlay on
   **every** command. For example, after external approval in the extracted kit:
 
@@ -328,8 +327,75 @@ Missing, malformed or unapproved bindings fail startup. A failed provider call
 never borrows another credential or switches providers. Readiness checks
 liveness, **not** provider entitlement. Verify with disposable synthetic data
 before authorizing any private data. To disconnect, pause, set processing and
-semantic matching off, reset `PILOT_ALLOW_OPENAI=no` and recreate with the base
+semantic matching, incremental reuse and semantic recall off, clear reuse settings and cue approval, reset `PILOT_ALLOW_OPENAI=no` and recreate with the base
 file alone. Stop and revoke credentials separately if necessary.
+
+**Model setup** at `/model-setup` in the owner UI prepares commands in your browser. It never loads running assignments, handles secrets, grants access or applies settings. Review the plan, then run one command at a time from the starter directory. All ten bindings are required for a role worker. For later changes, plan only the affected roles. Use the same origin for all local roles.
+
+### Per-role model limits and destinations
+
+Use `PILOT_PROCESS=roles` for independent choices. Stop the affected services first. From the deployment kit, run `bash set-model.sh /absolute/private/key-directory AREA provider/model [name=value ...]`. Enter the key at the hidden prompt, never in an argument, environment variable, planner or note. Use a private service-owned directory (0700) and regular, single-link service-owned bindings (0400 or 0600). Each command **replaces** that role's model, key, settings and destination binding together; repeat any overrides you want to keep. Omitted settings return to defaults. Recreate affected services after rotating or changing settings. Old two-line bindings and three-argument commands still work.
+
+Use all ten areas for a role worker: `embedding`, `interpretation`, `classification`, `salience`, `fit_review`, `organization`, `reflection`, `evidence_review`, `consolidation`, `authored_comparison`. A semantic reader alone needs only `embedding`. Give each area its own scoped key; never reuse service tokens or share keys across providers. Model IDs below are invented; use exact supported IDs. These are separate examples, not a complete configuration:
+
+```sh
+bash set-model.sh /srv/observatory/keys embedding llama/example-map context=8192 timeout=2
+bash set-model.sh /srv/observatory/keys salience llama/example-small context=8192 tokens=128 timeout=30 temperature=0 seed=42 revision=weights-r2
+bash set-model.sh /srv/observatory/keys reflection llama/example-large context=32768 tokens=4096 temperature=0.3 top_p=0.9 top_k=40
+# Only with explicit external processing approval and budget:
+bash set-model.sh /srv/observatory/keys reflection openai/example-reasoner context=32768 tokens=4096 timeout=120 reasoning_effort=low
+```
+
+| Option | Meaning and limits | Default |
+|---|---|---|
+| `context` | 512–131072. Generation reserves output, 256 units of framing and the UTF-8 prompt. Payload still capped at 32 KiB. For embeddings this is a conservative per-input UTF-8 byte ceiling. | Generation 16384; no additional embedding ceiling |
+| `tokens` | Output limit 16–32768; `tokens + 256` must be less than `context`, with room left for prompts and input. | llama 1024; OpenAI 2048 |
+| `timeout` | HTTP seconds, 0.1–180. The cue wait budget is separate. | llama generation 100, embedding 0.25; OpenAI 60 |
+| `temperature`, `top_p` | 0–2 and greater than 0 through 1 respectively. | llama temperature 0; otherwise omitted |
+| `top_k`, `seed` | llama only, integers 0–1000 and 0–2147483647. | Omitted |
+| `reasoning_effort` | Direct OpenAI only: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`. | Omitted |
+| `revision` | Nonsecret backend/weight label, 1–80 ASCII letters, digits or `_.:-`. Change when behavior changes under the same ID. | Omitted |
+
+Embedding accepts only `context`, `timeout` and, for llama, `origin`; set its version separately with `PILOT_EMBED_REVISION`. Specify decimals with a leading digit and at most six decimal places in the installer. Settings constrain requests, not server allocation. Smaller windows can increase batches or cause a safe failure when a single source, review or prompt cannot fit. Increasing output does not lift response shape, 4096-character text, citation or storage limits. Not all providers support every generation option or combination; unsupported, incomplete or failed requests are not retried on another model. Direct OpenAI generation uses the fixed Responses endpoint with `store=false`; provider processing and charges still apply. Keep external approvals and spending controls separate, including explicit authorization for live query embeddings.
+
+### Use another llama server
+
+The shared role-mode setting `PILOT_LLAMA_ORIGIN` defaults to `http://pilot-model:8080`. Use only an operator-controlled, dedicated `http://` or `https://` origin (lowercase DNS name or conventional dotted IPv4, optional port 1–65535; no credentials, trailing slash, `/v1`, query or fragment). Prefer authenticated TLS outside an isolated network. A custom service can forward data: review the actual recipient, network reachability and access controls first. This setting does **not** change the legacy local profile or the fixed direct OpenAI destination. The standalone role worker uses `OBSERVATORY_LLAMA_ORIGIN`.
+
+For example set `PILOT_LLAMA_ORIGIN=https://models.example:8443` and explicitly bind **every llama role**, including the embedding binding when local, to that exact origin using the correct key for the new server:
+
+```sh
+bash set-model.sh /srv/observatory/keys embedding llama/example-map origin=https://models.example:8443 timeout=2
+bash set-model.sh /srv/observatory/keys salience llama/example-small origin=https://models.example:8443 tokens=128 revision=weights-r3
+```
+
+The operator setting selects the destination. The optional third binding line stores a strict JSON settings object and, when specified, only a SHA-256 origin pin (`origin_sha256`), not a usable URL. Old/unpinned llama keys are valid only at the default origin. Changing the environment alone fails closed rather than forwarding a key. Do not pass `origin` for OpenAI. To return to the default, rebind each local role without `origin`, reset the shared setting, then recreate. No host Python or jq needed.
+
+Keep the reader and worker on the same embedding provider, origin, model and revision. Reindex before relying on a changed vector space; a custom llama origin changes the effective embedding revision. Salience cache identity now uses the scorer, effective nonsecret settings, destination and revision, not the interpreter or credential. Expect a one-time reassessment of existing scores after upgrade, and again after scoring behavior changes. Plan for the cost: the reflection call limit does not cover salience scoring or reindexing.
+
+### Semantic recall, independent of processing
+
+**Default off.** Standing cards, word search and explicit names work without a query model. The worker indexing memories does not by itself authorize sending a person's current message anywhere. To try semantic lookup with invented text:
+
+1. Set `PILOT_READER=on`, `PILOT_INSTANCE`, the one authorized `PILOT_SPACE` (32 hex), `PILOT_SEMANTIC_RECALL=on`, `PILOT_EMBED_REVISION` and `PILOT_EMBED_MS=100` (1–150 ms). Install `model-embedding` with `set-model.sh` using the same model, endpoint and revision as the index. Legacy local processing still requires this separate reader binding with a different key and the same `PILOT_EMBED_MODEL`.
+2. Use the local overlay for local-only service. For **direct OpenAI cues**, the outbound overlay, `PILOT_ALLOW_OPENAI=yes` **and** `PILOT_CUE_OPENAI=yes` are all mandatory. A cloud generation role and local embeddings use the outbound overlay but keep `PILOT_CUE_OPENAI=no`. The cue switch must agree with the selected embedding provider. A reader without a worker can run with only the embedding binding and the matching overlay; use the provider-prefixed index from role mode. Reindex legacy data before switching index conventions.
+3. Recreate, test a paraphrase with no shared keywords, then hide recall and confirm no provider request. Only this space can use the cue model. Other linked spaces can still receive ordinary cards and word search. The embedding request contains the current cue, not the prior exchange. Failure or timeout can leave only lexical results and standing cards. A timeout cannot recall an already sent message. The budget is for waiting; late vectors are discarded. Check suitability before using a distant endpoint.
+
+`PILOT_SEMANTIC_THEMES` is independent: it compares themes while dreaming, not incoming cues. Keep it off unless authored text may go to both configured recipients. To return to network-free reads, turn off semantic recall, cue approval, processing, incremental reuse and semantic themes; clear the incremental parameters, reset OpenAI approval, and recreate on the base file alone.
+
+### Scheduled dreaming and cost
+
+`PILOT_SIMILARITY=0.56` sets the worker's neighbour threshold (greater than 0, at most 1); it is not a recall or permission threshold. Blank `PILOT_DREAM_SECONDS` means no periodic dreams, not a disabled worker: intake and owner-requested dreams still run. To reuse exact eligible first-pass work within a worker, set all of these, for example:
+
+```dotenv
+PILOT_DREAM_SECONDS=86400
+PILOT_INCREMENTAL=on
+PILOT_DREAM_REVISION=synthetic-v1
+PILOT_FULL_EVERY=7
+PILOT_REFLECTION_LIMIT=512
+```
+
+The interval is seconds since the last successful dream (1–31536000), not a wall-clock appointment. An initial dream can run immediately. Use 2–30 for the full-pass cycle, 1–100000 for the reflection generation ceiling. Change the non-secret revision when backend behavior changes. Restarting, a manual request or a failed cycle can invalidate reuse. No cache substitutes an old card for a new review. The limit includes reflection retries but **not** intake, salience scoring, embeddings or all other costs. Set provider spending controls separately. To disable reuse clear `PILOT_DREAM_REVISION` and `PILOT_FULL_EVERY` as well as setting `PILOT_INCREMENTAL=off`.
 
 ## Disable, stop and roll back
 

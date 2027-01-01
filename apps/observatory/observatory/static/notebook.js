@@ -70,7 +70,7 @@ function overview() {
   const c = data.controls, k = data.current, e = data.events;
   $('stats').replaceChildren();
   for (const [title,value] of [['Waiting', e.pending||0], ['To review', e.review||0],
-    ['Current interpretations', k.interpretation||0], ['Current cards',k.card||0]]) {
+    ['Current interpretations', k.interpretation||0], ['Learned cards',k.card||0]]) {
     const card = el('article');
     card.append(el('h2',title), el('b', value));
     $('stats').append(card);
@@ -101,6 +101,14 @@ function overview() {
   else if (!c.paused) control('Request dream','dream','Ask the running worker to reflect on current interpretations after the queue drains?');
   compaction();
   options($('subject'), data.people, true);
+  const choice = $('chooseCard'), selected = choice.value;
+  choice.replaceChildren(new Option(`Soul · ${data.observer}`, `soul/${data.observer}`));
+  for (const p of data.people) if (p.subject !== data.observer) {
+    for (const kind of ['person','relationship']) {
+      choice.add(new Option(`${names[kind]} · ${p.label} (${p.subject})`,`${kind}/${p.subject}`));
+    }
+  }
+  if ([...choice.options].some(o => o.value === selected)) choice.value = selected;
   $('spaceId').textContent = sid;
   people();
 }
@@ -314,6 +322,7 @@ function selectSpace() {
   $('controls').open = $('directory').open = $('compaction').open = false;
   $('search').value = '';
   $('people').replaceChildren();
+  $('chooseCard').replaceChildren();
   $('target').replaceChildren();
   data = null;
   reset();
@@ -386,19 +395,78 @@ function openForm(dialog) {
   dialog.querySelector('[role=alert]').textContent = '';
   dialog.showModal();
 }
-$('newSpace').onclick = () => {
-  $('spaceForm').reset();
-  openForm($('spaceDialog'));
-};
-$('spaceForm').onsubmit = event => {
-  event.preventDefault();
-  task(async () => {
-    const created = await api(directory, {agent:$('agent').value});
-    $('spaceDialog').close();
-    await start(created.id);
-    $('directory').open = true;
+const title = word => word[0].toUpperCase() + word.slice(1).replaceAll('_',' ');
+// Use the same optional card controls for creation and later foundation edits.
+function seedInputs(state, fields, themes, add, readonly = false, limit = 15) {
+  fields.replaceChildren(); themes.replaceChildren();
+  function input(caption, value, length, box, required = false) {
+    const label = el('label', caption), field = el('input');
+    field.value = value || '';
+    field.maxLength = length;
+    field.required = required;
+    field.readOnly = readonly;
+    label.append(field);
+    box.append(label);
+    return field;
+  }
+  const controls = state.slots.map(name => {
+    const status = state.retired?.[name];
+    const field = input(title(name) + (status ? ' · ' + status + ' (inactive)' : ''), state.fields?.[name], 600, fields);
+    field.name = name;
+    if (status) field.readOnly = true;
+    return field;
   });
+  add.hidden = readonly;
+  function theme(item = {}) {
+    if (themes.childElementCount >= limit) return;
+    const box = el('article');
+    const label = input('Theme label', item.label, 64, box, true);
+    const text = input('Description', item.value, 600, box, true);
+    label.name = 'label'; text.name = 'value';
+    if (item.status) box.append(chip(item.status === 'duplicate' ? 'Duplicate · hidden until reconsidered' : item.status + ' · inactive'));
+    if (!readonly) box.append(button('Remove', () => { box.remove(); add.hidden = false; }));
+    themes.append(box);
+    if (themes.childElementCount >= limit) add.hidden = true;
+    return label;
+  }
+  state.themes?.forEach((item,i) => theme({...item,status:state.theme_status[i]}));
+  add.onclick = () => theme()?.focus();
+  return () => ({fields:Object.fromEntries(controls.filter(f => f.value.trim()).map(f => [f.name,f.value.trim()])),
+    themes:Array.from(themes.children, box => ({label:box.querySelector('[name=label]').value.trim(),
+      value:box.querySelector('[name=value]').value.trim()}))});
+}
+$('firstContact').onchange = () => {
+  $('startContact').hidden = $('startContact').disabled = !$('firstContact').checked;
 };
+$('newSpace').onclick = () => task(async () => {
+  const schema = await api(directory + '/starting'), cards = {};
+  const dialog = $('spaceDialog'), form = $('spaceForm');
+  form.reset(); $('firstContact').onchange();
+  for (const [kind,slots] of Object.entries(schema.slots)) {
+    const section = $('start'+title(kind));
+    section.open = false;
+    const fields = el('div',null,'starting'), themes = el('div',null,'starting'), add = button('+ Add theme');
+    section.append(fields,themes,add);
+    cards[kind] = seedInputs({slots},fields,themes,add,false,schema.themes);
+  }
+  dialog.onclose = () => {
+    for (const section of form.querySelectorAll('details')) section.replaceChildren(section.firstElementChild);
+    form.reset(); form.onsubmit = null;
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    const payload = {agent:$('agent').value,soul:cards.soul()};
+    if ($('firstContact').checked) payload.contact = {subject:$('firstId').value,label:$('firstName').value.trim(),
+      person:cards.person(),relationship:cards.relationship()};
+    task(async () => {
+      const created = await api(directory,payload);
+      dialog.close();
+      await start(created.id);
+      $('directory').open = true;
+    });
+  };
+  openForm(dialog);
+});
 
 function people() {
   const query = $('search').value.toLowerCase().trim();
@@ -437,6 +505,85 @@ function checkBinding(space, person) {
     throw Error('Selection changed. Close this dialog.');
   }
 }
+$('openCard').onclick = () => task(async () => {
+  const space = sid, [kind,subject] = $('chooseCard').value.split('/');
+  const person = data.people.find(p => p.subject===subject);
+  const dialog = $('cardDialog'), entries = $('cardEntries'), links = $('cardLinks');
+  const state = await book('/foundations?' + new URLSearchParams({subject,kind}));
+  $('cardTitle').textContent = `${title(kind)} · ${person.label} (${subject})`;
+  $('cardForm').onsubmit = e => e.preventDefault();
+  function paint(snapshot, status = '') {
+    checkBinding(space,person);
+    if (snapshot.kind!==kind || snapshot.subject!==subject) throw Error('Mismatched card.');
+    const {version,card,blocked} = snapshot;
+    links.replaceChildren(button('Foundation & history', () => task(async () => {
+      checkBinding(space,person);
+      dialog.close();
+      await foundation(person,kind);
+    })));
+    if (card) {
+      const original = link('memory',card,`Learned record #${card}`);
+      original.addEventListener('click', () => dialog.close());
+      links.append(original);
+    }
+    $('cardMeta').textContent = `${data.observer}’s notebook · Owner revision ${version} · ` +
+      (data.controls.recall ? 'Delivery requires eligible links.' : 'Recall is off.');
+    $('cardStatus').textContent = status;
+    entries.replaceChildren();
+    if (blocked) entries.append(el('p','Waiting for review or a dream. Adjustments are unavailable.'));
+    else if (!snapshot.entries.length) entries.append(el('p','No visible values. Add starting descriptions under Foundation & history.'));
+    for (const entry of snapshot.entries) {
+      const {field,source,original,value,adjusted,editable,slot} = entry;
+      const origin = source==='learned' ? 'Learned' : 'Authored';
+      const box = el('article'), heading = row(), actions = row();
+      const badge = chip(adjusted ? 'Owner override' : origin);
+      if (adjusted) badge.classList.add('adjusted');
+      heading.append(el('h2',title(slot)),badge);
+      box.append(heading,el('p',value ?? 'Cleared · hidden from this card'));
+      if (adjusted) box.append(el('small',`${origin} original: ${original}`));
+      if (!editable) box.append(el('small','Protected value · cannot override a permission or withdrawal.'));
+      function save(action, text) {
+        if (busy || !confirm(`${title(action)} ${title(slot)} on the ${kind} card for ${subject} in ${data.observer}’s notebook? Original records are kept.`)) return;
+        task(async () => {
+          checkBinding(space,person);
+          const next = await book('/foundations/override',{subject,kind,card,previous:version,field,source,action,value:text});
+          paint(next,`${title(slot)} · ${action==='reset' ? 'Original restored.' : action==='clear' ? 'Value hidden.' : 'Override saved.'}`);
+          $('cardStatus').scrollIntoView({block:'nearest'});
+        });
+      }
+      if (editable) {
+        actions.append(button('Tweak', () => {
+          const label = el('label','Owner wording · up to 600 characters / 800 bytes'), input = el('input');
+          input.maxLength = 600;
+          input.value = value ?? original;
+          label.append(input);
+          const apply = button('Save tweak', () => {
+            if (!input.value.trim()) return input.focus();
+            save('tweak',input.value.trim());
+          });
+          const edit = row();
+          edit.append(apply,button('Cancel', () => {label.remove(); edit.remove(); actions.hidden = false;}));
+          input.onkeydown = e => { if (e.key==='Enter') {e.preventDefault(); apply.click();} };
+          actions.hidden = true;
+          box.append(label,edit);
+          input.focus();
+        }));
+        if (value!==null) actions.append(button('Clear', () => save('clear'),true));
+        if (adjusted) actions.append(button('Reset', () => save('reset')));
+        box.append(actions);
+      }
+      entries.append(box);
+    }
+  }
+  paint(state);
+  dialog.onclose = () => {
+    entries.replaceChildren(); links.replaceChildren();
+    $('cardTitle').textContent = $('cardStatus').textContent = $('cardMeta').textContent = '';
+    dialog.onclose = null;
+  };
+  openForm(dialog);
+  dialog.scrollTop = 0;
+});
 async function foundation(person, kind, before) {
   const space = sid, dialog = $('seedDialog'), subject = person.subject;
   checkBinding(space, person);
@@ -445,47 +592,29 @@ async function foundation(person, kind, before) {
   const state = await book('/foundations?' + qs);
   checkBinding(space, person);
   if (state.subject !== subject || state.kind !== kind) throw Error('Mismatched foundation.');
-  const title = word => word[0].toUpperCase() + word.slice(1).replaceAll('_',' ');
   $('seedTitle').textContent = `${title(kind)} · ${person.label} (${subject})`;
   $('seedMeta').textContent = (before ? 'History · read only · ' : 'Dream #0 · ') +
     (state.version ? `Revision ${state.version} · ${state.dream ? 'Dream ' + state.dream : 'Owner'} · ${new Date(state.created).toLocaleString()}` : 'No starting values yet');
   const fields = $('seedFields'), themes = $('seedThemes'), current = $('seedCurrent'), history = $('seedHistory');
   for (const node of [fields,themes,current,history]) node.replaceChildren();
   $('seedPreview').open = false;
-  $('seedSave').hidden = $('addTheme').hidden = Boolean(before);
-  function input(caption, value, limit, box, required = false) {
-    const label = el('label', caption), field = el('input');
-    field.value = value || '';
-    field.maxLength = limit;
-    field.required = required;
-    field.readOnly = Boolean(before);
-    label.append(field);
-    box.append(label);
-    return field;
+  $('seedSave').hidden = Boolean(before);
+  const read = seedInputs(state,fields,themes,$('addTheme'),Boolean(before));
+  const changes = $('seedOverrides');
+  changes.replaceChildren();
+  if (state.overrides) {
+    changes.append(el('h2','Owner overrides in this revision'));
+    for (const source of ['authored','learned']) {
+      for (const [field,value] of Object.entries(state.overrides[source])) {
+        const expired = state.overrides.card!==state.card ? ' · expired' : '';
+        const base = source==='learned' ? `Learned #${state.overrides.card}${expired}` : 'Starting card';
+        changes.append(el('small',`${base} · ${field}`),el('p',value ?? 'Cleared'));
+      }
+    }
+    changes.append(el('small','Overrides apply only to the matching original. View & edit card shows active values.'));
   }
-  const controls = state.slots.map(name => {
-    const status = state.retired[name];
-    const field = input(title(name) + (status ? ' · ' + status + ' (inactive)' : ''), state.fields[name], 600, fields);
-    field.name = name;
-    if (status) field.readOnly = true;
-    return field;
-  });
-  function theme(item = {}) {
-    if (themes.childElementCount >= 15) return;
-    const box = el('article');
-    const label = input('Theme label', item.label, 64, box, true);
-    const text = input('Description', item.value, 600, box, true);
-    label.name = 'label'; text.name = 'value';
-    if (item.status) box.append(chip(item.status === 'duplicate' ? 'Duplicate · hidden until reconsidered' : item.status + ' · inactive'));
-    if (!before) box.append(button('Remove', () => { box.remove(); $('addTheme').hidden = false; }));
-    themes.append(box);
-    if (themes.childElementCount >= 15) $('addTheme').hidden = true;
-    return label;
-  }
-  state.themes.forEach((item,i) => theme({...item,status:state.theme_status[i]}));
-  $('addTheme').onclick = () => theme()?.focus();
   for (const [field,[entry]] of Object.entries(state.current)) {
-    const origin = entry.foundation ? 'Foundation' : 'Developed';
+    const origin = state.entries.find(e => e.slot===field)?.adjusted ? 'Owner override' : entry.foundation ? 'Foundation' : 'Learned';
     current.append(el('small',`${title(field)} · ${origin}`),el('p',entry.foundation ?? entry.tentative));
   }
   if (!current.childElementCount) current.append(el('p','No visible values.'));
@@ -495,10 +624,7 @@ async function foundation(person, kind, before) {
   $('seedForm').onsubmit = event => {
     event.preventDefault();
     if (before || busy) return;
-    const payload = {subject, kind, previous:state.version,
-      fields:Object.fromEntries(controls.filter(f => f.value.trim()).map(f => [f.name,f.value.trim()])),
-      themes:Array.from(themes.children, box => ({label:box.querySelector('[name=label]').value.trim(),
-        value:box.querySelector('[name=value]').value.trim()}))};
+    const payload = {subject, kind, previous:state.version, card:state.card, ...read()};
     if (!confirm(`Save the ${kind} foundation for ${subject} in ${data.observer}’s notebook? It can appear on eligible linked turns. Earlier versions are kept.`)) return;
     task(async () => {
       checkBinding(space,person);
@@ -508,7 +634,7 @@ async function foundation(person, kind, before) {
     });
   };
   dialog.onclose = () => {
-    for (const node of [fields,themes,current,history]) node.replaceChildren();
+    for (const node of [fields,themes,current,history,changes]) node.replaceChildren();
     $('seedForm').onsubmit = $('addTheme').onclick = null;
     dialog.onclose = null;
   };

@@ -1,6 +1,6 @@
 # Observatory · development OpenClaw connector
 
-> Memory-first development path: [setup, scheduled consolidation and synthetic example](../../docs/memory-first.md). Off by default; do not enable on a production profile.
+> Memory-first development path: [setup, scheduled consolidation and synthetic example](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first). Off by default; do not enable on a production profile.
 
 ### Unified notebook recall (opt-in)
 
@@ -58,7 +58,7 @@ contents never establish identity or permission. WebChat also requires the
 original pre-enrichment prompt. For a host prepend, require the full matching
 `llm_input` notification and a stable, plain external human source. Preserve
 the prepend on the outgoing copy; never send it or a prior-exchange cue with
-that read. See [M14 evidence and limitations](../../docs/m14-coexistence.md).
+that read. See [M14 evidence and limitations](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/M14-coexistence).
 
 The adapter may also send `mentionCue`: one immediately preceding human and
 assistant exchange, separated by a newline, at most 2,000 UTF-16 units total.
@@ -78,8 +78,7 @@ current cue to a configured embedding provider. See the
 The response is `{scope,expiresAt,cards,memories,mentions,binding?}` within
 65,536 UTF-8 bytes, including the optional binding. Scope is the account pair
 alone. Standing cards contain only current notebook fields for the
-observer, partner and relationship. Each populated field is a single
-`[{"tentative":"…"}]` paragraph. The wording can be new; its supporting
+observer, partner and relationship. Each learned field is a single `[{"tentative":"…"}]` paragraph. A direct starting description or owner display edit instead uses `[{"foundation":"…"}]`; never supply one on a mention. The wording can be new; its supporting
 citations stay in the notebook. A linked pair can
 have no current cards yet (`null`) and still receive optional context; an
 unlinked pair gets `null` and two empty arrays, without a binding. Hiding
@@ -195,7 +194,7 @@ native Codex route or a claim that a provider retains nothing.
 `synthetic-active` is a separate read-only experiment for fictional Rook,
 Owl and Kit. It matches the direct partner first, then up to two other people
 named in the current message or previous exchange. Each observer gets only
-its own view. See [selection rules and limitations](../../docs/openclaw-connector.md#active-recall-offline)
+its own view. See [selection rules and limitations](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector#active-recall-offline)
 and the [socket contract](../../contracts/README.md#active-recall-synthetic-only).
 The default test command includes a disposable two-space SQLite → socket →
 plugin → SDK request test. The channel metadata and grant are simulated.
@@ -225,7 +224,7 @@ Card. Under **External identities** on the intended Person Card, add
 For cross-platform recognition, link the WebChat profile separately to
 that same person. A Discord display name, mention, DM room or guild ID
 never identifies a contact. Lookups do not release memories to the channel.
-See [evidence and limits](../../docs/openclaw-connector.md#discord-account-lookup).
+See [evidence and limits](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector#discord-account-lookup).
 
 ### Tests
 
@@ -247,7 +246,7 @@ The unified scenario checks standing, memory and mention markers on the outgoing
 request and a tool follow-up, then checks the transcript, Lossless replay,
 summary and restart for leaks. A deliberately visible echo is a separate control.
 Add `TEST_COEXISTENCE=1` to that second command for the [combined offline
-rehearsal](../../docs/m14-coexistence.md), including the installed Active
+rehearsal](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/M14-coexistence), including the installed Active
 Memory and memory-core indexer with deterministic local test vectors.
 
 The third command also needs the bundled Codex 0.178.0 executable, a
@@ -305,7 +304,7 @@ human presence. See the isolation notes before running this test.
 See docs/openclaw-connector.md in Resonance for results and remaining tests.
 Software: AGPL-3.0-only. Original documentation: CC BY-SA 4.0.
 
-Optional [reviewed workspace profile](../../docs/openclaw-connector.md#reviewed-workspace-profile-optional):
+Optional [reviewed workspace profile](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector#reviewed-workspace-profile-optional):
 `reviewedProfile` in unified mode projects only explicitly approved, still-present
 one-line directives before bootstrap injection for one agent. Off by default.
 This changes the prompt for **all bootstrap runs** of that agent, independently

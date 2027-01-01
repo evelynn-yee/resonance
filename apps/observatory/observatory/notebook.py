@@ -185,6 +185,13 @@ def install(app, root, guard):
             foundations.save(db, item)
             return foundations.describe(db, item.subject, item.kind)
 
+    @router.post('/foundations/override')
+    def adjust_card(item: foundations.Adjustment, store=Depends(local)):
+        with store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            foundations.adjust(db, item)
+            return foundations.describe(db, item.subject, item.kind)
+
     @router.get('/records')
     def records(view: str, before: int = Query(0, ge=0, le=2**63-1), subject: str = '',
                 perspective: Literal['','self','person','relationship'] = '', current: bool = False,

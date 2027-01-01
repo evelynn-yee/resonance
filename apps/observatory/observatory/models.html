@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Model setup · Observatory</title><link rel="stylesheet" href="/static/dashboard.css"><link rel="stylesheet" href="/static/notebook.css">
+<script type="module" src="/static/model-plan.js"></script></head>
+<body><header><div class="wrap bar"><a class="brand" href="/notebook">✦ Observatory</a><a href="/notebook">Back to notebook</a></div></header>
+<main class="wrap"><p class="eyebrow">Operator · Deployment worksheet</p><h1>Model setup</h1>
+<p>Plan one or more changes for the single-container starter. This worksheet does not read the running configuration, save changes or make model requests. Never paste credentials here. Reloading clears the worksheet.</p>
+<form id="plan" autocomplete="off"><section class="desk"><div class="nb-row">
+<label>Key directory on host<input id="folder" required value="/mnt/cache/observatory-test-a/keys"></label>
+<label>Local service origin<input id="origin" required value="http://pilot-model:8080"></label></div>
+<p>Use one approved local service. If its origin changes, rebind every local key. OpenAI always uses its direct API. A role’s input can include private data.</p></section>
+<h2>Model assignments</h2><p>Fill all ten on first setup. For later changes leave unchanged model IDs blank. Omit an option to use the provider default for that role, not the previous setting.</p>
+<div id="roles"></div><p><button type="submit">Prepare commands</button></p></form>
+<p id="status" role="status"></p><section id="result" hidden><h2>Review before applying</h2>
+<p>Stop the service. From the extracted starter directory, run one command at a time. Enter the key only at the private prompt. Check the network overlay and all bindings, set PILOT_PROCESS=roles and recreate the service to apply. Reindex before using a changed embedding model. This never enables capture or semantic queries.</p>
+<label>Shell commands<textarea readonly id="commands" rows="12" spellcheck="false"></textarea></label></section></main></body></html>

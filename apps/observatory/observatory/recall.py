@@ -58,16 +58,17 @@ def _held(db, subject, view):
     # A queued / failed exchange has no views yet and can affect either side.
     return db.execute("""SELECT 1 FROM experiences e
         WHERE e.state IN ('pending','review') AND e.subject=? AND (
-            (e.perspective=? AND EXISTS (SELECT 1 FROM episode_views v WHERE v.event=e.event))
+            e.perspective=?
             OR (? IN ('person','relationship') AND EXISTS (
                 SELECT 1 FROM exchanges x WHERE x.event=e.event AND x.episode IS NULL))) LIMIT 1""",
         (subject, view, view)).fetchone() is not None
 
 
 def _stale(db, subject, view, card_id):
-    # A new accepted episode cannot have been considered by an older card.
+    # No new accepted reading (manual, human-only or episode) can have been
+    # considered by an older card.
     # IDs here measure publication order only, never event chronology.
-    return db.execute("""SELECT 1 FROM memories m JOIN episode_views v ON v.event=m.event
+    return db.execute("""SELECT 1 FROM memories m
         WHERE m.subject=? AND m.perspective=? AND m.state='current' AND m.kind='interpretation'
         AND m.id>? LIMIT 1""", (subject,view,card_id)).fetchone() is not None
 
@@ -177,14 +178,55 @@ def details(db, row, cue, terms):
             yield member
 
 
-def memories(db, match, cards, cue, terms, vector, deadline):
-    scopes = [(match.subject,'person'), (match.subject,'relationship'), (match.observer,'self')]
-    scopes = [(subject,view) for subject,view in scopes if view == 'self' or not _held(db,subject,view)]
-    if not scopes:
-        return []
+def _snippet(row):
+    prefix = {'person':'About the speaker: ', 'relationship':'Your side of this relationship: ',
+              'self':'About yourself: '}[row['view']]
+    return dict(kind='interpretation',value=prefix + row['body'])
+
+
+def _topics(text):
+    return corrections.topics(text) | (words(text) - {
+        'they','them','their','his','her','now','only','instead','impression','asked','said','more'})
+
+
+def _context(db, match):
+    # Include archived originals, independent of cue, vector or index health.
+    # This is a veto on potentially contradictory snippets, not an attempt
+    # to pick a winner by ID. Restrict priority to a *new* accepted original
+    # pending its first dream; never undo an abstaining field review.
+    scopes, changes, partner = [], {}, []
+    complete = True
+    for subject,view in ((match.subject,'person'), (match.subject,'relationship'), (match.observer,'self')):
+        if view != 'self' and _held(db,subject,view):
+            complete = False
+            continue
+        scopes.append((subject,view))
+        rows = db.execute("""SELECT id,body,perspective AS view FROM memories
+            WHERE subject=? AND perspective=? AND state='current' AND kind='interpretation'
+            ORDER BY id DESC LIMIT 129""", (subject,view)).fetchall()
+        if view != 'self':
+            partner.extend(rows)
+        changes[view] = []
+        for row in rows[:128]:
+            text = row['body']
+            if corrections.revised(text):
+                changes[view].append((row['id'], _topics(text), True))
+            elif corrections.standing(text):
+                changes[view].append((row['id'], corrections.topics(text), False))
+    priority = []
+    if complete and len(partner)<=128 and (limit := corrections.pending_limit(partner)):
+        if not db.execute("""SELECT 1 FROM memories WHERE subject=? AND perspective=?
+                AND kind='card' AND id>? LIMIT 1""", (match.subject,limit['view'],limit['id'])).fetchone():
+            priority.append(_snippet(limit))
+    return scopes,changes,priority
+
+
+def memories(db, context, cards, cue, terms, vector, deadline):
+    scopes, changes, priority = context
     present = {fold(v.get('tentative') or v['foundation']) for values in (cards or {}).values()
                for field in values.values() for v in field}
-    result = []
+    result = priority.copy()
+    present.update(fold(item['value']) for item in priority)
 
     def include(row):
         if row['kind'] != 'interpretation':
@@ -192,16 +234,20 @@ def memories(db, match, cards, cue, terms, vector, deadline):
         text = fold(row['body'])
         if corrections.risky(text) or any(text in value for value in present):
             return
-        prefix = {'person':'About the speaker: ', 'relationship':'Your side of this relationship: ',
-                  'self':'About yourself: '}[row['view']]
-        value = prefix + row['body']
-        if len(value.encode()) <= MEMORY_BYTES:
-            result.append(dict(kind=row['kind'],value=value))
+        if conflicts := changes[row['view']]:
+            keys = _topics(text)
+            update = corrections.revised(text)
+            if any(other!=row['id'] and (explicit or not update) and keys & changed
+                   for other,changed,explicit in conflicts):
+                return
+        item = _snippet(row)
+        if len(item['value'].encode()) <= MEMORY_BYTES:
+            result.append(item)
             present.add(text)
 
     for row in search.ranked(db, scopes, terms, vector, deadline):
         if time.monotonic() >= deadline:
-            return []
+            return priority
         include(row)
         if len(result) == 4:
             break
@@ -229,11 +275,13 @@ def project(store, match, item, model, deadline):
         if ms.steward(db) != match.observer:
             return None
         cards = snapshot(db,match)
-        result = dict(cards=cards,memories=[],mentions=[])
+        context = _context(db, match)
+        priority = context[2]
+        result = dict(cards=cards,memories=priority,mentions=[])
         if time.monotonic() < deadline:
             db.set_progress_handler(lambda: time.monotonic() >= deadline, 1000)
             try:
-                result['memories'] = memories(db, match, cards, cue, terms, vector, deadline)
+                result['memories'] = memories(db, context, cards, cue, terms, vector, deadline)
                 if time.monotonic() < deadline:
                     result['mentions'] = mentions(db, match, item, vector)
             except (sqlite3.Error, TimeoutError):
@@ -241,7 +289,7 @@ def project(store, match, item, model, deadline):
             finally:
                 db.set_progress_handler(None, 0)
             if time.monotonic() >= deadline:
-                result.update(memories=[], mentions=[])
+                result.update(memories=priority, mentions=[])
         # Preserve space for the response envelope and never clip a sentence.
         while len(encode(result)) > PAYLOAD_BYTES:
             if not result['mentions'] and not result['memories']:

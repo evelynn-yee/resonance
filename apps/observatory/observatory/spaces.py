@@ -17,11 +17,10 @@ class Agent(Strict):
     agent: Identifier
 
 
-class Identity(Strict):
+class Contact(Strict):
     subject: Identifier
     label: Label
     aliases: list[Label] = Field(default_factory=list, max_length=12)
-    previous: int = Field(ge=0)
 
     @field_validator("aliases")
     @classmethod
@@ -29,6 +28,10 @@ class Identity(Strict):
         if len({v.casefold() for v in values}) != len(values):
             raise ValueError("Repeated alias")
         return values
+
+
+class Identity(Contact):
+    previous: int = Field(ge=0)
 
 
 def registry(root):
@@ -79,7 +82,8 @@ def recover(root):
         store.start()
 
 
-def create(root, agent):
+def create(root, agent, *, contact=None, cards=()):
+    from . import foundations
     with root.connection() as db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM spaces WHERE agent=?", (agent,)).fetchone():
@@ -91,6 +95,10 @@ def create(root, agent):
         with store.connection() as local:
             local.execute("INSERT INTO steward VALUES(1,?,?)", (sid, agent))
             local.execute("INSERT INTO identities(subject,label,aliases) VALUES(?,?,'[]')", (agent, agent))
+            if contact:
+                identify(local, contact)
+            for card in cards:
+                foundations.save(local, card)
         db.execute("INSERT INTO spaces VALUES(?,?)", (sid, agent))
     return {"id": sid, "agent": agent}
 
