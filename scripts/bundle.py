@@ -51,7 +51,10 @@ def files(app):
 
 
 def bundle(app, version, image):
-    entries = files(app)
+    return archive_bundle(app, version, image, files(app))
+
+
+def archive_bundle(app, version, image, entries):
     overlay = f"services:\n  {app}:\n    image: {image}\n"
     entries["compose.registry.yaml"] = (0o100644, overlay.encode())
     stream = BytesIO()

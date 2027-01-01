@@ -1,0 +1,70 @@
+name: Development betas
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Component to rebuild (Forge includes both images)
+        type: choice
+        options: [observatory, distillery, forge, all]
+        required: true
+        default: observatory
+      operation:
+        description: Rehearse without credentials or explicitly publish the development tip
+        type: choice
+        options: [rehearse, publish]
+        required: true
+        default: rehearse
+
+jobs:
+  beta:
+    if: ${{ gitea.ref == 'refs/heads/development' && (gitea.event_name == 'workflow_dispatch' || (gitea.event_name == 'push' && vars.PUBLISH_BETAS == 'true')) }}
+    runs-on: release
+    permissions:
+      code: read
+    env:
+      BETA_EVENT: ${{ gitea.event_name }}
+      BETA_REF: ${{ gitea.ref }}
+      BETA_SHA: ${{ gitea.sha }}
+      BETA_BEFORE: ${{ gitea.event.before }}
+      BETA_COMPONENT: ${{ gitea.event.inputs.component }}
+      BETA_ACTION: ${{ gitea.event.inputs.operation }}
+      REGISTRY: ${{ vars.REGISTRY_HOST }}
+      SERVER_URL: ${{ vars.REGISTRY_PUBLIC_URL }}
+      REPO: ${{ gitea.repository }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select components from the full push range
+        id: plan
+        env:
+          ENABLED: ${{ vars.PUBLISH_BETAS }}
+        run: |
+          set -eu
+          if [ "$BETA_ACTION" = publish ] && [ "$ENABLED" != true ]; then
+            echo 'PUBLISH_BETAS is disabled' >&2; exit 1
+          fi
+          apps=$(python3 scripts/beta.py select)
+          echo "Selected: ${apps:-none}"
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+      - name: Test all suites, build from standalone ZIPs and smoke-test by image ID
+        if: ${{ steps.plan.outputs.apps != '' }}
+        run: |
+          set -eu
+          sh scripts/release-tools
+          scripts/bootstrap
+          scripts/test
+          python3 scripts/beta.py prepare
+      - name: Verify commit images and downloads before moving beta aliases
+        if: ${{ success() && steps.plan.outputs.apps != '' && vars.PUBLISH_BETAS == 'true' && (gitea.event_name == 'push' || gitea.event.inputs.operation == 'publish') }}
+        env:
+          PUBLISH_BETAS: ${{ vars.PUBLISH_BETAS }}
+          REGISTRY_INTERNAL_HOST: ${{ vars.REGISTRY_INTERNAL_HOST }}
+          REGISTRY_USER: ${{ vars.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: python3 scripts/beta.py publish

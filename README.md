@@ -60,7 +60,7 @@ before screening, but requires a separate writer and per-space permission.
   and [research journal](docs/experiments/README.md).
 
 [Deployment](deploy/README.md) · [Testing and contributions](CONTRIBUTING.md) ·
-[Privacy and security](SECURITY.md) · [Gitea releases](docs/releases.md)
+[Privacy and security](SECURITY.md) · [Gitea releases](docs/releases.md) · [Development betas](docs/betas.md)
 
 ## Licensing
 

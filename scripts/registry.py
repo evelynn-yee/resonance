@@ -83,6 +83,14 @@ def put_alias(host, name, alias, bearer, data):
     """Copy the exact index (including attestations), never an individual platform."""
     if not re.fullmatch(r"latest|[0-9]+[.][0-9]+", alias):
         raise ValueError("Not a floating tag")
+    _put_manifest(host, name, alias, bearer, data)
+
+
+def put_beta(host, name, bearer, data):
+    _put_manifest(host, name, "beta", bearer, data)
+
+
+def _put_manifest(host, name, alias, bearer, data):
     media = json.loads(data)["mediaType"]
     if media not in ACCEPT.split(", "):
         raise ValueError("Unsupported manifest type")
