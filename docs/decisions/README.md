@@ -568,3 +568,36 @@ both good and misleading similarities and scripted model replies. They test
 routing, provenance, split/merge behavior, rollback and reuse, not recall,
 false-merge rates or model quality. Calibrate with a labeled comparison set
 (including near misses and reversals) before considering a default change.
+
+## 039 · One provider/model syntax, one credential binding per notebook role
+
+**Decision.** In explicit role mode, every notebook model assignment uses
+`provider/model`. Split only on the first slash. `llama` means the approved
+llama.cpp-compatible service and `openai` means the direct OpenAI API. These
+identifiers select models, not URLs, secrets, thinking settings or Gateway
+aliases. The task determines which endpoint and response shape to use. The
+operator must choose a compatible model for each role, including embedding.
+
+**Why.** An intake/reflector pair alone cannot express independent review,
+salience, or handling of authored text. Our synthetic comparison needed
+in-memory overrides that the original container could not reproduce. A
+provider-wide key also collapses distinct permissions and usage attribution
+when several jobs choose the same model. We need reproducible settings, not
+an experimental patch or a provider-specific exception for each new stage.
+
+**Consequences.** All ten [roles](../pilot-deployment.md#per-role-models) have
+independent, operator-owned model/key files outside notebook data. Credentials
+are selected by role, never by model name alone. No fallback, no inherited
+provider keys, no sending an uncertain classification to another role. A
+change of provider or model requires explicit credential submission. A worker
+restart loads a fresh set; caches do not survive it. Embedder revision includes
+the provider. Switching routes may require offline reindexing before learning.
+
+External processing requires both explicit consent and the outbound overlay;
+model identifiers never grant network access. Embeddings and classification may
+include raw text; semantic matching can expose owner wording to two roles.
+Keep both processing and matching off by default. Legacy local and existing
+standalone Gateway modes remain separate and available; Gateway-managed auth
+is not a substitute for a role key. The linked reader remains offline in the
+pilot. This decision covers the notebook worker, not a new scoring-web API,
+Distillery, Forge, or permission to process any data.

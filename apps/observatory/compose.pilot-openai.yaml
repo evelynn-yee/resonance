@@ -1,0 +1,12 @@
+# Alternative to compose.pilot-model.yaml. Outbound access for the entire
+# container; restrict egress at the host before using this opt-in overlay.
+services:
+  observatory:
+    network_mode: !reset null
+    networks: [models, outbound]
+    environment:
+      PILOT_MODEL_NETWORK: external
+networks:
+  models:
+    internal: true
+  outbound: {}

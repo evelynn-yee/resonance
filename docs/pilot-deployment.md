@@ -137,7 +137,7 @@ nothing about host SDK compatibility, provider quality or a real cold restore.
    are refused. A wrong *empty* pair can still initialize a different notebook.
 4. Put a unique 16–512 printable non-space ASCII password in `keys/web`.
    Optional `keys/reader` and `keys/writer` must each be independent random
-   32-byte tokens encoded as 64 lowercase hex digits. Use a dedicated local
+   32-byte tokens encoded as 64 lowercase hex digits. In legacy local mode only, use a dedicated
    endpoint bearer in `keys/worker` (same printable limits as web). Keep all
    keys and `keys/profile.json` owned by the service UID, mode `0400` or `0600`.
    A single final LF is allowed. Do not put secrets in env, source or backups.
@@ -214,7 +214,9 @@ approval and a separate installation. For [episodes](memory-first.md#conversatio
 stop capture first, use `episodes` mode, plugin `episodes:true` and the
 notebook's separate episode permission. No write-only shadow mode.
 
-**Processing** requires separate approval. Pause the notebook, review pending
+**Processing** requires separate approval. For independent assignments, see
+[per-role models](#per-role-models) below. The following describes the legacy
+`local` mode only. Pause the notebook, review pending
 work and keep capture off. The worker can process an existing queue without
 running a reader or writer. The optional override adds only a dedicated
 internal network to the same container; it does not deploy a model server.
@@ -245,13 +247,98 @@ firewall, host and attached containers separately. Don't start if unavailable.
   `observatory-pilot_models`. Use the same file combination until stopped.
   Resume only after verification. Resuming does not restore capture.
 
+### Per-role models
+
+Use `PILOT_PROCESS=roles` **instead of** `local` to choose a model and credential
+independently for each notebook operation. Leave `PILOT_CAPTURE_SCOPE=off`.
+No model server is bundled. No notebook or browser settings accept credentials.
+Only the worker issues model calls. The linked reader still uses standing cards
+and word matching, not an external embedding request for each incoming cue.
+
+| Area | Data and task |
+| --- | --- |
+| `embedding` | `/v1/embeddings` for raw candidates, readings, cards and optional theme text |
+| `interpretation` | Raw report or attributed episode → perspective-specific interpretation |
+| `classification` | Episode boundary between a discussion and a candidate exchange |
+| `salience` | Target and neighbors for salience and redundancy |
+| `fit_review` | Raw source and interpretation for fit and safety checks |
+| `organization` | Journal equivalence and grouping |
+| `reflection` | Dream drafting, reductions and foundation writing |
+| `evidence_review` | Claim, evidence, restriction, omission and direction judgments |
+| `consolidation` | Theme selection and optional learned-theme comparison |
+| `authored_comparison` | Optional comparisons involving owner-authored themes |
+
+**Enter one key per area.** Stop the service first. From the extracted starter,
+run the following once per row with your actual private key directory and
+approved model ID. In the checkout the helper is `apps/observatory/deploy/set-model.sh`.
+The following model names are illustrative, not availability claims:
+
+```bash
+bash set-model.sh /mnt/cache/observatory-test-a/keys embedding llama/example-embed
+bash set-model.sh /mnt/cache/observatory-test-a/keys interpretation openai/example-text
+bash set-model.sh /mnt/cache/observatory-test-a/keys fit_review openai/example-text
+```
+
+Enter only the bare API key at the hidden prompt. Do **not** add keys to
+commands, `.env`, Compose, the image, notebook records or issue reports.
+The helper accepts a single line from private stdin as well. Run as the
+service UID or a trusted administrator. It replaces **only** `keys/model-AREA`
+atomically (mode 0600, owned by the service). Each file contains exactly two
+lines: `provider/model`, then a nonempty printable ASCII token without spaces
+(up to 512 bytes). Keep the directory 0700. Provide all ten bindings even if
+some features are currently disabled. The same model can use different keys
+per area. To intentionally share a provider key, submit it to each relevant
+area; there is no default. Never reuse a service password or a key across
+providers. Do not print these files. Rotate by stopping, rerunning the helper
+for that one area, then recreating; revoke the old key at the provider when
+no longer needed. Exclude keys from source control and ordinary data backups.
+
+- **All local:** `PILOT_ALLOW_OPENAI=no` and the `compose.pilot-model.yaml`
+  overlay. `llama/` always addresses `http://pilot-model:8080` on the private
+  model network. Use an approved bearer-protected service. Never forward it.
+- **Mixed or all OpenAI:** set `PILOT_ALLOW_OPENAI=yes` **and** use
+  `compose.pilot-openai.yaml` **in place of** the local overlay. `openai/`
+  goes directly to `https://api.openai.com/v1/responses` (structured output,
+  `store=false`) or `/v1/embeddings`. Verify access, data policy, costs and
+  compatible direct API model IDs first. A Gateway alias may not be an API
+  model ID. No OpenClaw login or local model is needed for all-OpenAI routing.
+  The outbound bridge grants connectivity to the **whole container**. It is
+  not a destination firewall. Restrict host egress to approved endpoints
+  before starting. Do not attach other workloads. No host ports are published.
+- Set `PILOT_SPACE`, `PILOT_REFLECTION_LIMIT`, `PILOT_EMBED_REVISION` and
+  optionally `PILOT_DREAM_SECONDS` as for legacy mode. `keys/worker`,
+  `keys/profile.json` and `PILOT_EMBED_MODEL` do not select models in this mode.
+  A per-dream generation limit is not a monetary budget. Configure spending
+  controls separately. A provider or embedding change requires a compatible
+  vector index. Role mode prefixes the revision with the provider. Pause first,
+  back up, and use the offline `reindex` action under the same bindings and
+  revision before resuming an existing notebook. Never mix vector spaces.
+- `PILOT_SEMANTIC_THEMES=off` is still recommended. Turning it on authorizes
+  sending starting themes to **both** `embedding` and `authored_comparison`;
+  either can be external. The existing retirement behavior is unchanged.
+- With a reviewed `.env`, render and recreate using the chosen overlay on
+  **every** command. For example, after external approval in the extracted kit:
+
+```bash
+docker compose -f compose.yaml -f compose.pilot-openai.yaml config -q
+docker compose -f compose.yaml -f compose.pilot-openai.yaml up -d --force-recreate --wait
+```
+
+Missing, malformed or unapproved bindings fail startup. A failed provider call
+never borrows another credential or switches providers. Readiness checks
+liveness, **not** provider entitlement. Verify with disposable synthetic data
+before authorizing any private data. To disconnect, pause, set processing and
+semantic matching off, reset `PILOT_ALLOW_OPENAI=no` and recreate with the base
+file alone. Stop and revoke credentials separately if necessary.
+
 ## Disable, stop and roll back
 
 - For immediate isolation stop the single service (`pc stop`, or `pm stop`
   for the network override). Disable and disconnect the isolated connector.
   A forced shutdown is not a clean backup. Verify exit status with `ps -a`.
   Disconnect any model endpoint and bring down the matching project. Set
-  reader, capture scope and processing to `off`; recreate web alone with
+  reader, capture scope, semantic matching and processing to `off`, reset
+  `PILOT_ALLOW_OPENAI=no`; recreate web alone with
   the base file. In the UI stop capture, pause processing and hide recall.
   These are distinct. Stopping a role does not revoke persisted permissions,
   erase a queue or recall previously delivered data. Recheck before enabling.

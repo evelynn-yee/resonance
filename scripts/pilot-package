@@ -38,6 +38,8 @@ existing=$(docker image ls -q --no-trunc --filter "reference=$image")
 if [[ -n $existing ]]; then echo 'Tag already exists. Verify the previous build; not overwriting.' >&2; exit 1; fi
 ''' + build_cmd.replace(b'"$tmp"', b'"./build"')
     files = {'compose.yaml': app('compose.pilot.yaml'), 'compose.pilot-model.yaml': app('compose.pilot-model.yaml'),
+             'compose.pilot-openai.yaml': app('compose.pilot-openai.yaml'),
+             'set-model.sh': app('deploy/set-model.sh'),
              'pilot.env.example': app('deploy/pilot.env.example').replace(b'PILOT_REVISION=\n', b'PILOT_REVISION='+revision.encode()+b'\n'),
              'build-image.sh': build, 'setup.sh': app('deploy/setup.sh'), 'README.md': app('deploy/unraid.md'),
              'operator-guide.md': blob('docs/pilot-deployment.md'), 'maintenance.md': blob('docs/notebook-maintenance.md'),

@@ -371,9 +371,9 @@ class Models:
 
     def __init__(self, interpreter: memory_inference.Interpreter, profile: llama.Profile, *,
                  reflector: memory_inference.Interpreter | None = None,
-                 fit_with_interpreter: bool = False, generate=None, external=None):
+                 fit_with_interpreter: bool = False, generate=None, external=None, routes=None):
         if (not isinstance(profile, llama.Profile) or profile.mode != 'schema' or profile.mapping
-                or memory_inference.destinations().get('llama') != profile.url):
+                or (routes is None and memory_inference.destinations().get('llama') != profile.url)):
             raise ValueError('Use one explicit local schema destination')
         if not isinstance(interpreter, memory_inference.Interpreter):
             raise ValueError('Choose an interpreter')
@@ -382,7 +382,11 @@ class Models:
         providers = {interpreter.provider, (reflector or interpreter).provider}
         if not providers <= {'openai', 'llama'}:
             raise ValueError('Unexpected model provider')
-        if 'openai' in providers:
+        self.routes = routes
+        if routes is not None:
+            if external or generate or fit_with_interpreter or reflector is not None or interpreter != routes.roles['interpretation']:
+                raise ValueError('Cannot mix explicit role bindings and legacy routes')
+        elif 'openai' in providers:
             if not callable(external) or generate is not None:
                 raise ValueError('Explicit external transport required')
         elif external is not None:
@@ -397,6 +401,20 @@ class Models:
         self.fit_reviewer = interpreter if fit_with_interpreter else self.scorer
         self.reflector = reflector or interpreter
         self.reviewer = reflector or self.scorer
+        self.classifier = self.scorer
+        self.organizer = self.role
+        self.consolidator = self.reflector
+        self.authored_comparator = self.scorer
+        if routes is not None:
+            roles = routes.roles
+            self.scorer = roles['salience']
+            self.classifier = roles['classification']
+            self.organizer = roles['organization']
+            self.fit_reviewer = roles['fit_review']
+            self.reflector = roles['reflection']
+            self.reviewer = roles['evidence_review']
+            self.consolidator = roles['consolidation']
+            self.authored_comparator = roles['authored_comparison']
         self.profile = profile
         self.generate = generate
 
@@ -409,6 +427,9 @@ class Models:
             raise llama.Failure('context-budget')
         if checkpoint is not None:
             checkpoint()
+        if self.routes is not None:
+            raw = self.routes.generate(role, self.profile, COMMON + prompt, payload, schema)
+            return _parse(raw, schema)
         if memory_inference.destinations().get('llama') != self.profile.url:
             raise llama.Failure('provider-disabled')
         # Never inherit a private scoring rubric, threshold or output shape. Pin
@@ -430,9 +451,9 @@ class Models:
 
     def continues(self, discussion, candidate, checkpoint):
         payload = dict(discussion=discussion, candidate=candidate)
-        result = self._call(self.scorer, BOUNDARY, payload,
+        result = self._call(self.classifier, BOUNDARY, payload,
                             _object(decision=_choice('join','separate','uncertain')), checkpoint)
-        if result['decision'] == 'uncertain' and self.role != self.scorer:
+        if self.routes is None and result['decision'] == 'uncertain' and self.role != self.scorer:
             result = self._call(self.role, BOUNDARY, payload,
                                 _object(decision=_choice('join','separate','uncertain')), checkpoint)
         return result['decision'] == 'join'

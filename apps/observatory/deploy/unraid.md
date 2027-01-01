@@ -57,8 +57,9 @@ the health check; do not change socket permissions or expose a LAN port.
   intentional defaults. The owner notebook is available; nothing is connected.
 - For optional functions see `operator-guide.md`. Use `.env` and `compose.yaml`
   in place of the checkout's `pilot.env` and `compose.pilot.yaml`. Processing
-  also needs the included private network override and a separately approved
-  local endpoint. All enabled processes share one container and stop together.
+  requires an explicit network override. See [per-role models](operator-guide.md#per-role-models)
+  for `bash set-model.sh` and local, mixed or direct OpenAI settings. The
+  outbound override affects the entire container. Never put API keys in `.env`. All enabled processes share one container and stop together.
 
 This source starter is not a prebuilt image. Running it is not a substitute for
 the separate full host rehearsal and cold restore. The included reference docs

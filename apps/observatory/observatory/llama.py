@@ -169,7 +169,7 @@ def discover(p):
         raise Failure("bad-model-list") from None
 
 
-def generate(p, message, constraint=None):
+def generate(p, message, constraint=None, *, key=None):
     if len(p.prompt.encode()) + len(message.encode()) + 256 + p.tokens > p.context:
         raise Failure('context-budget')
     body = dict(model=p.model, messages=[dict(role='system', content=p.prompt),
@@ -182,7 +182,10 @@ def generate(p, message, constraint=None):
             name='rating', strict=True, schema=p.output))
     else:
         body['grammar'] = p.grammar
-    data = request(p, '/v1/chat/completions', body)
+    if key is None:
+        data = request(p, '/v1/chat/completions', body)
+    else:
+        data = request_json(p.url + '/v1/chat/completions', {'Authorization': 'Bearer ' + key}, body, p.timeout)
     try:
         choice, = data['choices']
         msg = choice['message']

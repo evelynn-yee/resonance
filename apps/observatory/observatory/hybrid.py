@@ -154,7 +154,7 @@ def _organize(model, journal, checkpoint):
                            members=dict(type='array',minItems=1,maxItems=len(ids),
                                         items=dict(type='integer',enum=ids)))
         schema = mm._object(groups=dict(type='array',items=group,minItems=1,maxItems=len(ids)))
-        groups = model._call(model.role, ORGANIZE, dict(entries=batch), schema, checkpoint)['groups']
+        groups = model._call(model.organizer, ORGANIZE, dict(entries=batch), schema, checkpoint)['groups']
         used = [i for g in groups for i in g['members']]
         if any(type(i) is not int for i in used) or sorted(used)!=ids:
             raise ValueError('Invalid journal partition')
@@ -173,7 +173,7 @@ def _select(model, candidates, fields, checkpoint):
         by_id = {r['number']:r for r in items}
         schema = mm._object(selected=dict(type='array',maxItems=len(THEMES),
                                           items=dict(type='integer',enum=list(by_id))))
-        choice = model._call(model.reflector, SELECT, dict(base,candidates=items), schema, checkpoint)['selected']
+        choice = model._call(model.consolidator, SELECT, dict(base,candidates=items), schema, checkpoint)['selected']
         if any(type(i) is not int for i in choice) or len(set(choice))!=len(choice):
             raise ValueError('Invalid theme selection')
         result, seen = [], set()

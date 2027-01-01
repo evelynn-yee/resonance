@@ -45,10 +45,17 @@ def generate(role, prompt, payload, schema):
     if role.provider == "llama":
         p = llama.Profile(url=origin, model=role.model, prompt=prompt)
         return llama.generate(p.model_copy(update={"output": schema}), message)
+    return openai_generate(role, prompt, payload, schema, os.environ['OPENAI_API_KEY'])
+
+
+def openai_generate(role, prompt, payload, schema, key):
+    if role.provider != 'openai' or not key:
+        raise llama.Failure('provider-disabled')
+    message = json.dumps(payload, ensure_ascii=False)
     body = dict(model=role.model, instructions=prompt, input=message, store=False,
                 max_output_tokens=2048, text={"format": dict(type="json_schema", name="card",
                                                              strict=True, schema=schema)})
-    headers = {"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]}
+    headers = {"Authorization": "Bearer " + key}
     data = llama.request_json(OPENAI + "/v1/responses", headers, body, 60)
     try:
         if (data["status"] != "completed" or data.get("error")

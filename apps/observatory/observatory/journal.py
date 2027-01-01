@@ -73,7 +73,7 @@ def _duplicates(model, batch, checkpoint):
     number = dict(type='integer', enum=ids)
     pair = mm._object(earlier=number, later=number)
     schema = mm._object(duplicates=dict(type='array', items=pair, maxItems=len(ids)-1))
-    result = model._call(model.role, EQUIVALENT, dict(entries=batch), schema, checkpoint)
+    result = model._call(model.organizer, EQUIVALENT, dict(entries=batch), schema, checkpoint)
     links = {}
     for link in result['duplicates']:
         a, b = link['earlier'], link['later']

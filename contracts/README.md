@@ -1,5 +1,15 @@
 # Interfaces between applications
 
+## Observatory notebook worker bindings
+
+[Decision 039](../docs/decisions/README.md#039--one-providermodel-syntax-one-credential-binding-per-notebook-role)
+uses `provider/model` in every area, independent of provider credentials.
+The host's `set-model.sh` writes one private, atomic `model-AREA` binding;
+`model_routes.Routes` validates the complete set for the worker. See the
+[operator contract](../docs/pilot-deployment.md#per-role-models) for the ten
+area names, file format, authorization and rotation. No change to connector
+payloads, notebook storage or public HTTP routes.
+
 ## External identity mapping
 
 The [Observatory resolver](../apps/observatory/observatory/identities.py)

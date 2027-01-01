@@ -106,7 +106,7 @@ class Models(mm.Models):
 
     def _key(self, subject, role, prompt, payload, group):
         p = self.profile
-        request = [self._space, self.hybrid, subject, self.policy.revision, role.provider, role.model,
+        request = [self._space, self.hybrid, subject, self.policy.revision, getattr(role, 'area', None), role.provider, role.model,
                    p.url, p.tokens, p.context, p.temperature, mm.COMMON + prompt,
                    payload, mm._cited(mm._ids(group))]
         return sha256(json.dumps(request, ensure_ascii=False).encode()).digest()
@@ -154,7 +154,7 @@ class Models(mm.Models):
         if checkpoint is not None:
             checkpoint()
         origins = memory_inference.destinations()
-        if (origins.get('llama') != self.profile.url or
+        if self.routes is None and (origins.get('llama') != self.profile.url or
                 (role.provider == 'openai' and self.external is memory_inference.generate
                  and 'openai' not in origins)):
             raise llama.Failure('provider-disabled')

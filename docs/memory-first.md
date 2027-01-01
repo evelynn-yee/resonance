@@ -85,7 +85,16 @@ not loaded from the scoring sandbox. The local profile is always required.
 
 ### Choosing model roles
 
-Roles are process arguments, never notebook content. Choose `llama/model-name`
+For independent assignments use `--model-keys /private/keys` instead of
+`--profile`, `--interpreter`, `--reflector`, `--fit-with-interpreter` and
+`--gateway`. Set `OBSERVATORY_EMBED_REVISION` and, only for direct OpenAI
+access, `--allow-openai`. `run`, `drain`, `dream` and `reindex` accept this
+mode. See [area names and credential submission](pilot-deployment.md#per-role-models).
+The worker uses a 16,384 context budget, 1,024 local output tokens, 100 s local
+generation timeout and the existing direct API bounds. Role bindings use the
+fixed private local origin or the direct OpenAI API, never an inherited key.
+
+**Legacy CLI mode.** Roles are process arguments, never notebook content. Choose `llama/model-name`
 for a model on the approved local origin or `openai/model-name` for an
 **explicitly authorized** external model. With `--gateway`, all external roles
 use the configured OpenClaw Gateway. Without that flag they use the direct
@@ -254,8 +263,8 @@ separate gates, all required in addition to the usual account and socket checks:
 
 This variant stores the human text **and the final assistant reply**. A reply
 may echo private information from a prompt. A session digest links exchanges.
-The local embedding service sees candidate human messages as well as accepted
-readings; no raw exchange vector is persisted. The local classifier can see
+The selected embedding service sees candidate human messages as well as accepted
+readings; no raw exchange vector is persisted. The selected classifier can see
 both sides. Ambiguous joins can go to the interpreter; it and the fit reviewer
 also see both sides for self and relationship readings. Check those routes
 before starting a worker. A syntactically valid assistant reply is not proof
@@ -476,7 +485,7 @@ see [local processing](pilot-deployment.md). This is not a live editor check:
 save the themes, run a dream, then compare the current card and revision history.
 
 Only enable on a notebook whose active custom descriptions may go to the
-configured embedding endpoint and local scorer. This includes contacts with
+configured embedding endpoint and authored comparator (local scorer in legacy mode). This includes contacts with
 no receipts. No authored wording enters learned writing or evidence review.
 Learned comparisons use the configured reflector; a remote reflector can incur
 additional costs. Calls count toward the reflection limit; embedding batches

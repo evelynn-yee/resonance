@@ -186,10 +186,68 @@ class Pilot(PilotIO, unittest.TestCase):
         from deploy import pilot
         profile = self.root/'keys/profile.json'
         settings = self.env | dict(PILOT_PROCESS='local',PILOT_SPACE='e'*32,PILOT_MODEL_NETWORK='internal')
+        settings['PILOT_EMBED_REVISION'] = 'fixture/chunk-v1'
         self.assertNotIn('--semantic-themes',pilot.worker_config(settings,profile)[0])
         settings['PILOT_SEMANTIC_THEMES'] = 'on'
         self.assertIn('worker',pilot.enabled(settings))
         self.assertIn('--semantic-themes',pilot.worker_config(settings,profile)[0])
+
+    def test_paused_remote_role_worker_without_local_profile(self):
+        from observatory.model_routes import AREAS
+        with self.service('web'):
+            sid = self.request('web','/api/v1/spaces',dict(agent='kite'))['id']
+            notebook = '/api/v1/spaces/'+sid+'/notebook'
+            gen = self.request('web',notebook)['controls']['generation']
+            self.request('web',notebook+'/controls',dict(action='pause',generation=gen))
+        keys = self.root/'keys'
+        for name in ('worker','profile.json'):
+            (keys/name).unlink()
+        for area in AREAS:
+            save(keys/('model-'+area), 'openai/fixture\ninvented-for-'+area)
+        self.env.update(PILOT_SPACE=sid, PILOT_PROCESS='roles', PILOT_MODEL_NETWORK='external',
+                        PILOT_ALLOW_OPENAI='yes', PILOT_EMBED_MODEL='')
+        with subprocess.Popen(self.command('run'),cwd=APP,env=self.env,stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE,text=True) as proc:
+            try:
+                self.wait_ready(proc)
+                self.assertTrue(self.request('web',notebook)['controls']['paused'])
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=15)
+            self.assertEqual(proc.returncode,0,proc.stderr.read())
+
+    def test_explicit_roles_without_legacy_profile(self):
+        from deploy import pilot
+        from observatory.model_routes import AREAS
+        keys = self.root/'keys'
+        for name in ('worker','profile.json'):
+            (keys/name).unlink()
+        for area in AREAS:
+            save(keys/('model-'+area), 'llama/fixture\ninvented-for-'+area)
+        settings = self.env | dict(PILOT_PROCESS='roles', PILOT_SPACE='e'*32, PILOT_MODEL_NETWORK='internal')
+
+        def launch(spec):
+            return pilot.plan(spec, pilot.enabled(spec), keys, self.root/'config', self.root/'data')
+
+        local = launch(settings)
+        self.assertNotIn('--allow-openai', local['worker'][1])
+        self.assertNotIn('invented-for-',repr(local))
+        save(keys/'model-reflection','openai/fixture\ninvented-for-reflection')
+        with self.assertRaisesRegex(ValueError,'not authorized'):
+            launch(settings)
+        with self.assertRaisesRegex(ValueError,'explicit OpenAI'):
+            launch(settings | dict(PILOT_ALLOW_OPENAI='yes'))
+        external = settings | dict(PILOT_ALLOW_OPENAI='yes', PILOT_MODEL_NETWORK='external')
+        jobs = launch(external)
+        self.assertIn('--allow-openai',jobs['worker'][1])
+        self.assertNotIn('invented-for-',repr(jobs))
+        self.assertNotIn('LLAMA_KEY',jobs['worker'][0])
+        self.assertNotIn('OPENAI_API_KEY',jobs['worker'][0])
+        for name in ('web', 'reader', 'writer'):
+            save(keys/'model-reflection','openai/fixture\n'+self.token(name))
+            with self.assertRaisesRegex(ValueError,'reuse'):
+                launch(external)
 
     def test_refuse_unapproved_launch(self):
         self.refused('revision mismatch', PILOT_REVISION='b'*40)
@@ -264,6 +322,13 @@ class Pilot(PilotIO, unittest.TestCase):
         def render(*flags):
             return json.loads(subprocess.check_output(cmd+list(flags)+['config', '--format', 'json'],
                                                       env=env, timeout=20))
+        cloud = render('-f',str(APP/'compose.pilot-openai.yaml'))
+        svc = cloud['services']['observatory']
+        self.assertEqual(svc['environment']['PILOT_ALLOW_OPENAI'], 'no')
+        self.assertEqual(svc['environment']['PILOT_MODEL_NETWORK'], 'external')
+        self.assertEqual(set(svc['networks']), {'models','outbound'})
+        self.assertNotIn('ports',svc)
+        self.assertTrue(cloud['networks']['models']['internal'])
         for model in (False,True):
             spec = render('-f',str(APP/'compose.pilot-model.yaml')) if model else render()
             self.assertEqual(set(spec['services']), {'observatory'})

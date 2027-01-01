@@ -65,9 +65,8 @@ def _pairs(embedder, entries, checkpoint, *, seed_pass):
 
 def _relations(worker, kind, entries, checkpoint, *, seed_pass=False):
     model = worker.models
-    # Never route owner wording to a remote reflector. The configured scorer
-    # and embedding destination are explicitly authorized by the opt-in.
-    role = model.scorer if seed_pass else model.reflector
+    # Authored wording has its own explicit destination, not the dream writer.
+    role = model.authored_comparator if seed_pass else model.consolidator
     checkpoint()
     pairs = _pairs(worker.embedder,entries,checkpoint,seed_pass=seed_pass)
     results, pending = {}, []
