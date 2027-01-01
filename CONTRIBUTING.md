@@ -17,6 +17,14 @@ DISTILLERY_PYTHON or FORGE_PYTHON to absolute interpreter paths to reuse existin
 environments. Use RESONANCE_TEST_TMPDIR to select local temporary storage
 (default /tmp). Don't share a Python environment between the three apps.
 
+When started as root, `scripts/test` runs only the Observatory suite as
+UID/GID `1000:1000` using `setpriv` (util-linux), just like the pilot smoke
+test. That user needs read and traversal access to the checkout, an executable
+Python environment and a writable temporary directory. The launcher creates
+a private home there and removes it when the suite exits. Keep any custom
+`RESONANCE_TEST_TMPDIR` short so the pilot's Unix socket paths fit the Linux
+limit. Non-root callers keep their existing identity.
+
 Optional: with Node, playwright-core and its matching Chromium installed, activate
 one application's venv, change into that application directory and run
 `TMPDIR=/tmp sh tests/browser.sh`. Keep the test ports 18765–18767 free.
