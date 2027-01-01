@@ -1,6 +1,6 @@
 # Testing development betas
 
-Beta builds are public test artifacts of **protected `development`**, not
+Beta builds are public test artifacts of **protected `develop`**, not
 stable releases. No `main` merge, version bump, Git tag or release draft is
 needed. The channel has its own switch, `PUBLISH_BETAS`. It does not require
 `PUBLISH_IMAGES` and never promotes `latest`, minor or numbered tags.
@@ -14,7 +14,7 @@ For example, after substituting the commit from the successful run:
 
 ```sh
 app=observatory
-revision='<full development commit>'
+revision='<full commit from develop>'
 version=beta-$revision
 base=https://gitea.evelynn.dev/api/packages/binary-star-labs/generic/resonance-$app-beta/$version
 file=$app-$version.zip
@@ -55,20 +55,20 @@ matching cold snapshot or a fresh data directory, never by downgrading a databas
    image and generic package downloads. Keep one serialized publisher: use a
    single eligible release runner with capacity one. Registry updates are not
    atomic across images. Restrict access to the runner and secrets, protect
-   `development` against direct or force pushes and review every change to
+   `develop` against direct or force pushes and review every change to
    workflows, build scripts, dependencies and Dockerfiles. A job condition
    alone is not a security boundary. The public branch API must return the
    protected tip. Never enable the switch on an untrusted branch or fork.
-2. Land the workflow on `development` with `PUBLISH_BETAS` unset or `false`.
-   **Development betas → Run workflow**: choose `development`, a component
+2. Land the workflow on `develop` with `PUBLISH_BETAS` unset or `false`.
+   **Development betas → Run workflow**: choose `develop`, a component
    or `all`, and `rehearse` (default). This runs all CPU suites, builds each
    selected image from its extracted ZIP and smoke-tests it by ID, with no
    publishing credentials. Forge includes ROCm imports, not GPU training.
    If the UI lists default-branch workflows only, dispatch the workflow by
-   filename via Gitea's Actions API against `development` where supported.
+   filename via Gitea's Actions API against `develop` where supported.
 3. After successful rehearsal and approval, set the repository Actions variable
    `PUBLISH_BETAS` to exactly `true`. This enables **automatic publication on
-   subsequent pushes to `development`**. Changing the variable alone does not
+   subsequent pushes to `develop`**. Changing the variable alone does not
    trigger a build. Dispatch `all` + `publish` once to seed all packages, or
    select one component to publish it independently. Check the four image
    digests and ZIP/checksum downloads. To pause, set the variable to `false`

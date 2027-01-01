@@ -1,7 +1,7 @@
 name: Synthetic CPU tests
 on:
   push:
-    branches: [main, development]
+    branches: [main, develop]
 
 jobs:
   test:
