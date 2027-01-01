@@ -63,7 +63,7 @@ before screening, but requires a separate writer and per-space permission.
   and [research journal](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Research-journal).
 
 [Deployment](deploy/README.md) · [Testing and contributions](CONTRIBUTING.md) ·
-[Privacy and security](SECURITY.md) · [Gitea releases](docs/releases.md)
+[Privacy and security](SECURITY.md) · [Gitea releases](docs/releases.md) · [Development betas](docs/betas.md)
 
 ## Licensing
 

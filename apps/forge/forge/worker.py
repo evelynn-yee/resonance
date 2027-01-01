@@ -30,6 +30,7 @@ from .protocol import (
     sha,
 )
 from .trainer import read, write
+from .training_image import TRAINING_IMAGE
 
 HOME = Path(os.environ.get("FORGE_HOME", Path.home() / ".local/share/forge")).resolve()
 MODES = ("manual", "available", "idle", "scheduled", "disabled")
@@ -147,7 +148,7 @@ def command(p, home, cfg, hw, q):
         str(p) + ":/job:rw",
         "-v",
         str(home / "models") + ":/models:ro",
-        "forge-training:" + VERSION,
+        TRAINING_IMAGE,
         "/job",
         "/models",
     ]
