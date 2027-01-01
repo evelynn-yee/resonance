@@ -1,11 +1,11 @@
-"""Opt-in full dream. Only original interpretations can substantiate a claim.
+"""Hybrid dream. Only original interpretations can substantiate a claim.
 
 Journal and card share a revision, transaction and complete withdrawal graph.
 The journal is not searchable. Old entries are candidates, never evidence.
 """
 import json
 
-from . import memory_models as mm, memory_store as ms
+from . import journal as history, memory_models as mm, memory_store as ms
 from .fields import FOUNDATIONS, THEMES
 from .memory_text import GRANT, WITHDRAWAL
 
@@ -17,7 +17,7 @@ PERSON = ('These are reports about the human. What, if anything, stands out abou
 QUESTIONS = {
     'identity': 'Explicit self-identification or title, not an inferred trait or temporary assignment.',
     'designed_role': 'Explicit role or design, not the task at hand.',
-    'values': 'What matters to me, if anything? Anchor any new reflection in a specific choice.',
+    'values': 'What matters to me, if anything? Separate requested constraints from my own choice. Compliance alone is not a value.',
     'aspirations': 'What do I want to become? Do not infer a goal just to fill this slot.',
     'self_understanding': 'What does my actual conduct suggest about me? Preserve contrary occasions and initiative.',
     'preferred_name': 'How does the human want to be addressed?',
@@ -66,12 +66,14 @@ def _review(model, readings, text, refs, question, reflective, checkpoint):
         return None
     # Compare to actual uncited readings, even across reduction batches.
     other = [r for r in readings if r['id'] not in refs]
-    budget = model._budget(mm.CHECK_OMISSION) - mm._size(dict(claim, items=[]))
+    budget = model._budget(mm.CHECK_OMISSION, model.reviewer) - mm._size(dict(claim, items=[]))
     for group in mm._batches(other, budget):
         check = model._call(model.reviewer, mm.CHECK_OMISSION, dict(claim, items=group),
                             mm._object(verdict=mm._choice('supported','unsupported')), checkpoint)
         if check['verdict'] != 'supported':
             return None
+    if not mm._grounded(text, cited, readings, values=question == QUESTIONS['values']):
+        return None
     return result
 
 
@@ -100,6 +102,15 @@ def _preserve(model, kind, readings, old, passages, checkpoint):
     return journal
 
 
+def passes(kind, readings):
+    """Exactly the leaf batches used by draft and foundation, also for preflight."""
+    yield {}, *((PERSON, mm.REDUCE + mm.CITE) if kind == 'person' else mm.open_prompts(kind))
+    restricted = mm.limit_field(kind, readings) is not None
+    questions = {f: QUESTIONS[f] for f in FOUNDATIONS[kind] if not (restricted and f == 'boundaries')}
+    perspective = mm.PERSPECTIVES['self' if kind == 'soul' else kind]
+    yield dict(questions=questions), perspective + '\n' + BASIC + mm.CITE, perspective + mm.REDUCE_FIELD + mm.CITE
+
+
 def _foundation(model, kind, readings, original, checkpoint):
     fields, citations = dict.fromkeys(FOUNDATIONS[kind]), {}
     restricted = kind != 'soul' and any(WITHDRAWAL.search(r['value']) for r in readings)
@@ -107,11 +118,9 @@ def _foundation(model, kind, readings, original, checkpoint):
         chosen = model.current_limit(original, checkpoint=checkpoint)
         if chosen:
             fields['boundaries'], citations['boundaries'] = chosen
-    questions = {f:QUESTIONS[f] for f in fields if not (restricted and f=='boundaries')}
-    perspective = mm.PERSPECTIVES['self' if kind=='soul' else kind]
-    prompt = perspective + '\n' + BASIC + mm.CITE
-    payload, evidence = model._reduce(model.reflector, dict(questions=questions), 'items', readings,
-                                      prompt, perspective + mm.REDUCE_FIELD + mm.CITE, checkpoint)
+    _, (scope, prompt, intermediate) = passes(kind, readings)
+    questions = scope['questions']
+    payload, evidence = model._reduce(model.reflector, scope, 'items', readings, prompt, intermediate, checkpoint)
     if not evidence:
         return fields, citations
     ids = mm._ids(evidence)
@@ -137,15 +146,15 @@ def _foundation(model, kind, readings, original, checkpoint):
 
 
 def _organize(model, journal, checkpoint):
-    entries = [dict(number=i, text=n['value']) for i,n in enumerate(journal,1)
+    entries = [dict(number=i, text=n['value']) for i,n in history.distinct(journal, model, checkpoint)
                if not (GRANT.search(n['value']) or WITHDRAWAL.search(n['value']))]
-    for batch in mm._batches(entries, model._budget(ORGANIZE)-mm._size(dict(entries=[]))):
+    for batch in mm._batches(entries, model._budget(ORGANIZE, model.organizer)-mm._size(dict(entries=[]))):
         ids = [e['number'] for e in batch]
         group = mm._object(title=dict(type='string',minLength=1,maxLength=64),
                            members=dict(type='array',minItems=1,maxItems=len(ids),
                                         items=dict(type='integer',enum=ids)))
         schema = mm._object(groups=dict(type='array',items=group,minItems=1,maxItems=len(ids)))
-        groups = model._call(model.role, ORGANIZE, dict(entries=batch), schema, checkpoint)['groups']
+        groups = model._call(model.organizer, ORGANIZE, dict(entries=batch), schema, checkpoint)['groups']
         used = [i for g in groups for i in g['members']]
         if any(type(i) is not int for i in used) or sorted(used)!=ids:
             raise ValueError('Invalid journal partition')
@@ -158,13 +167,13 @@ def _organize(model, journal, checkpoint):
 def _select(model, candidates, fields, checkpoint):
     # Rolling shortlist: all old and new candidates compete; never truncate the journal.
     base = dict(foundation={k:v for k,v in fields.items() if v})
-    budget = model._budget(SELECT) - mm._size(dict(base, candidates=[]))
+    budget = model._budget(SELECT, model.consolidator) - mm._size(dict(base, candidates=[]))
     pool = []
     def rank(items):
         by_id = {r['number']:r for r in items}
         schema = mm._object(selected=dict(type='array',maxItems=len(THEMES),
                                           items=dict(type='integer',enum=list(by_id))))
-        choice = model._call(model.reflector, SELECT, dict(base,candidates=items), schema, checkpoint)['selected']
+        choice = model._call(model.consolidator, SELECT, dict(base,candidates=items), schema, checkpoint)['selected']
         if any(type(i) is not int for i in choice) or len(set(choice))!=len(choice):
             raise ValueError('Invalid theme selection')
         result, seen = [], set()
@@ -182,11 +191,22 @@ def _select(model, candidates, fields, checkpoint):
     return rank(pool) if pool else []
 
 
-def build(model, kind, items, prior, checkpoint):
+def build(model, kind, items, prior, checkpoint, *, recovered=()):
     original = list(items.values())
-    prompts = (PERSON, mm.REDUCE + mm.CITE) if kind=='person' else None
+    _, final, intermediate = next(passes(kind, original))
+    prompts = (final, intermediate)
     notes, readings, _ = model.draft(kind, original, prompts=prompts, checkpoint=checkpoint)
-    journal = _preserve(model, kind, readings, prior.get('journal', []), notes, checkpoint)
+    carried = list(prior.get('journal', []))
+    # A retirement invalidates the entire projection. Old entries can only
+    # compete again on surviving citations, never on the strength of a title,
+    # a prior review, or the fact that a card used to show them.
+    for note in recovered:
+        text, refs = note['value'], note['citations']
+        if GRANT.search(text) or WITHDRAWAL.search(text):
+            continue
+        if _review(model, readings, text, refs, JOURNAL, kind != 'person', checkpoint) == note['verdict']:
+            carried.append(note)
+    journal = _preserve(model, kind, readings, carried, notes, checkpoint)
     fields, citations = _foundation(model, kind, readings, original, checkpoint)
     candidates = _organize(model, journal, checkpoint)
     selected = _select(model, candidates, fields, checkpoint)

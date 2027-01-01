@@ -1,0 +1,8 @@
+#!/bin/sh
+# Only disposable processes and daemon-free Compose config. No operational .env.
+set -eu
+cd "$(dirname "$0")/../apps/observatory"
+test -f deploy/pilot.py && test -f compose.pilot.yaml || exit 1
+py=${OBSERVATORY_PYTHON:-.venv/bin/python}
+export TMPDIR="${RESONANCE_TEST_TMPDIR:-/tmp}"
+"$py" -I -B -m unittest discover -s tests -p 'test_deploy_pilot.py' -v

@@ -16,7 +16,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from observatory import (dreaming, learning, llama, memory_inference as mi, memory_models as mm,
+from observatory import (dreaming, incremental, learning, llama, memory_inference as mi, memory_models as mm,
                          memory_store as ms, recall, spaces, storage, verify)
 
 
@@ -78,7 +78,7 @@ class Replies:
         return '{"verdict":"supported"}'
 
 
-def exercise(base, n, *, hybrid=False):
+def exercise(base, n, *, hybrid=False, reuse=False):
     root = storage.Store(base/'cfg', base/'data')
     root.start()
     sid = spaces.create(root, 'willow')['id']
@@ -101,11 +101,15 @@ def exercise(base, n, *, hybrid=False):
     replies = Replies()
     role = mi.Interpreter(provider='llama', model='dream')
     profile = llama.Profile(url=os.environ['LLAMA_ORIGIN'], model='score')
-    models = mm.Models(role, profile, reflector=role, generate=replies)
-    models.hybrid = hybrid
+    if reuse:
+        models = incremental.Models(role, profile, reflector=role, generate=replies, hybrid=hybrid,
+                                    policy=incremental.Policy('offline', 2, 10000))
+    else:
+        models = mm.Models(role, profile, reflector=role, generate=replies)
+        models.hybrid = hybrid
     worker = learning.Worker(store, models, Vectors())
     start = time.monotonic()
-    assert dreaming.consolidate(worker) == 1
+    assert dreaming.consolidate(worker, clock=1) == 1
     elapsed = time.monotonic()-start
     assert replies.counts['score'] == n
     if n > mm.MAX_BATCH**2:
@@ -120,12 +124,25 @@ def exercise(base, n, *, hybrid=False):
         if hybrid:
             assert card['journal'][0]['citations']==[1,n] and card['themes']=={slot:1}
         assert recall.card(db, 'willow', 'soul')[slot][0]['tentative'] == card['fields'][slot]
+    comparison = {}
+    if reuse:
+        cold = models.calls
+        assert cold == sum(replies.counts.values()) - n
+        before = replies.counts.copy()
+        assert dreaming.consolidate(worker, clock=2) == 0
+        warm, hits = models.calls, models.hits
+        assert not models.full and hits == before['leaf'] and warm <= cold
+        assert (replies.counts - before)['leaf'] == 0
+        assert dreaming.consolidate(worker, clock=3) == 0
+        assert models.full and models.hits == 0
+        comparison = dict(cold=cold, warm=warm, reused=hits, refresh=models.calls)
+        verify.verify(root)
     # Even an uncited middle item must still be a dependency.
     ms.withdraw(reopened, f'walk-{n//2}')
     with reopened.connection() as db:
         assert not db.execute("SELECT 1 FROM memories WHERE kind='card' AND state='current'").fetchone()
     verify.verify(root)
-    print(json.dumps(dict(n=n, seconds=round(elapsed, 3), calls=replies.counts)), flush=True)
+    print(json.dumps(dict(n=n, seconds=round(elapsed, 3), calls=replies.counts, **comparison)), flush=True)
 
 
 if __name__ == '__main__':
@@ -134,4 +151,4 @@ if __name__ == '__main__':
     with patch.dict(os.environ, LLAMA_ORIGIN='http://localhost:8080', clear=True):
         for size in (32, 33, 100, 500, 1000, 5000):
             with tempfile.TemporaryDirectory() as directory:
-                exercise(Path(directory), size, hybrid='--hybrid' in sys.argv)
+                exercise(Path(directory), size, hybrid='--hybrid' in sys.argv, reuse='--incremental' in sys.argv)

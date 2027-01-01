@@ -80,6 +80,13 @@ def create_app(config: Path | None = None, data: Path | None = None):
 
     ops.install(app,processor,local_action)
     space_api.install(app,store,local_action)
+    @app.get('/model-setup', include_in_schema=False)
+    def model_setup():
+        from fastapi.responses import FileResponse
+        return FileResponse(ROOT / 'models.html', headers={
+            'Content-Security-Policy': "default-src 'self'; connect-src 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+            'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'})
+
     notebook.install(app,store,local_action)
 
     @app.exception_handler(Reject)

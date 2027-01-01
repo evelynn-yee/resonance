@@ -164,7 +164,9 @@ for (const { kind, sessionKey, profile } of cases) {
     assert.equal(f.channel, "webchat");
     assert.equal(f.trigger, "user");
     assert.ok(!f.job && f.run && f.run === pair[0].run);
-    assert.equal(f.audience, owner ? "owner-private" : "conversation");
+    // The pinned built-in memory slot, unlike the native probe provider,
+    // supplies no memoryAudience. It is never used to establish the sender.
+    assert.equal(f.audience, process.env.TEST_MEMORY_HOST === '1' ? undefined : owner ? "owner-private" : "conversation");
     assert.equal(f.provenance, undefined);
   }
   const last = pair[1];

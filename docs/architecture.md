@@ -19,7 +19,7 @@ Forge controller :8767 ◀── paired worker polls for jobs
 
 **Observatory**, formerly Asterkeep, has an independent scoring sandbox
 with local settings and a SQLite queue. Published 0.5.1 is the synthetic
-pilot; the schema 21 notebook below is unreleased. Preset examples use fixed
+pilot; the schema 22 notebook below is unreleased. Preset examples use fixed
 scores. A model-scored trial instead needs an
 explicit scoring profile and a suitable endpoint. A retained observation has
 no automatic right to become training material.
@@ -48,19 +48,19 @@ The notebook is not a training dataset.
 
 [Decision 007](decisions/README.md#007--carry-context-across-channels) separates
 continuity from delivery. Exact linked accounts select the observer and partner,
-not a room or display name. The [OpenClaw connector](openclaw-connector.md)
+not a room or display name. The [OpenClaw connector](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector)
 uses `unified` only; the reader requires `OBSERVATORY_RECALL=unified`.
 One private lookup can supply current cards and optional contextual memories.
 The separate writer can queue an eligible bound human report, or an explicitly
-authorized [exchange](memory-first.md#conversation-episodes) including the final
+authorized [exchange](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes) including the final
 plain assistant reply, only after a validated turn. Reading does not grant write access. Neither socket nor the
 worker starts with Compose. Synthetic modes are offline test controls only.
 
-[Schema 21](memory-first.md#cutover-and-rollback) starts with fresh mounts.
+[Schema 22](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#cutover-and-rollback) starts with fresh mounts or an [offline copy of schema 20 or 21](notebook-maintenance.md).
 Ingest once, retain the original reading, score in context, reflect on every
 field and compact last. Both scores and card text may change. The evidence
 does not. Archive links target real observations, not generated summaries.
-See the [owner contract](../contracts/README.md#owner-notebook-schema-21)
+See the [owner contract](../contracts/README.md#owner-notebook-schema-22)
 and [design decisions](decisions/README.md).
 
 ## Original experiences versus feedback
@@ -82,10 +82,11 @@ A new model is never promoted into a running assistant by this pipeline.
 See [contracts](../contracts/README.md) for the precise handoffs and
 [deployment](../deploy/README.md) for the separate data paths.
 
-The default full [hybrid dream](memory-first.md#hybrid-dreaming) adds an
+The default full [hybrid dream](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#hybrid-dreaming) adds an
 owner-only journal to a card revision, not another evidence store. Discovery
 and the foundation questions read current interpretations only. Organization
 and ranking reconsider journal candidates, then separately verify each chosen
 title and original passage against the interpretations. Only populated fields
 feed vectors and standing recall; the journal shares atomic publication and
-withdrawal with its card. See [decision 027](decisions/README.md).
+withdrawal with its card. Selected entries with surviving sources may be
+reviewed again, never restored as evidence. See [decisions 027–030](decisions/README.md).

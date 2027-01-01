@@ -1,4 +1,5 @@
-FROM python:3.13-slim
+ARG PYTHON_BASE=python:3.13-slim
+FROM ${PYTHON_BASE}
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY requirements.txt .
@@ -6,6 +7,8 @@ RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 COPY observatory/ ./observatory/
 RUN mkdir -p /config /data && chown 1000:1000 /config /data
 COPY LICENSE LICENSE-CC-BY-SA-4.0 LICENSING.md /usr/share/doc/resonance/
+ARG PILOT_REVISION=development
+RUN printf '%s\n' "$PILOT_REVISION" > /app/REVISION
 USER 1000:1000
 EXPOSE 8080
 HEALTHCHECK --interval=20s --timeout=6s --start-period=10s --retries=3 \

@@ -142,7 +142,10 @@ class Integration(Setup):
         with patch('observatory.compaction.compact', side_effect=RuntimeError('hidden detail')):
             with self.assertRaises(RuntimeError):
                 dreaming.due(self.worker,2)
-        self.assertEqual(self.card(),old)
+        # The failed dream rolls back the stored revision, not the accepted
+        # receipt. The old card must remain hidden until a successful rebuild.
+        self.assertTrue(old[1])
+        self.assertEqual(self.card(),(old[0], {}))
         self.assertFalse(self.brain._previous)
         self.assertEqual(dreaming.due(self.worker,3),0)
         self.request()

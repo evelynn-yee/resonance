@@ -22,6 +22,7 @@ from embedded_rehearsal import Recorder, configure
 
 
 EPISODES = os.getenv('TEST_EPISODES') == '1'
+COEXIST = os.getenv('TEST_MEMORY_HOST') == '1'
 
 
 class WebRecorder(Recorder):
@@ -70,7 +71,18 @@ def prepare(home, recorder_port):
     (home / "observatory/index.js").write_text('export { default } from "./tests/webchat-observer.js";\n')
     cfg = home / "state/openclaw.json"
     config = json.loads(cfg.read_text())
-    memory_slot(home, config["plugins"])
+    if COEXIST:
+        assert EPISODES and UNIFIED
+        plugins = config['plugins']
+        plugins['allow'] += ['memory-core', 'active-memory', 'lossless-claw']
+        plugins['load']['paths'].append(os.environ['LOSSLESS_ROOT'])
+        plugins['slots'] = dict(memory='memory-core', contextEngine='lossless-claw')
+        plugins['entries']['active-memory'] = dict(enabled=True, config=dict(
+            enabled=True, agents=['rook'], mode='escalate', toolsAllow=['memory_search']))
+        plugins['entries']['lossless-claw'] = dict(enabled=True,config=dict(databasePath=str(home/'history.sqlite')))
+        config['memory']['search'].update(provider='none', fallback='none')
+    else:
+        memory_slot(home, config["plugins"])
     config["memory"]["search"]["enabled"] = True
     config["agents"]["defaults"]["heartbeat"] = {"every": "0m"}
     config["plugins"]["entries"]["observatory"]["config"] = dict(mode=MODE, instance="studio")
@@ -87,6 +99,8 @@ def prepare(home, recorder_port):
     config["agents"]["entries"]["owl"] = {"workspace": str(home / "owlspace")}
     config["tools"] = {"allow": ["session_status", "sessions_send"],
                        "agentToAgent": {"enabled": True, "allow": ["rook", "owl"]}}
+    if COEXIST:
+        config['tools']['allow'].extend(['memory_search','memory_get'])
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -137,6 +151,8 @@ def exercise(home, server, grant):
                 time.sleep(.25)
             else:
                 raise AssertionError("Disposable Gateway did not become ready")
+            if COEXIST:
+                env['TEST_MEMORY_HOST'] = '1'
             client = subprocess.run(["node", "observatory/tests/webchat-client.js"], cwd=home, env=env,
                                     capture_output=True, text=True, timeout=100)
             if client.returncode:
@@ -156,6 +172,14 @@ def exercise(home, server, grant):
                     gateway.wait()
                     raise AssertionError("Disposable Gateway needed forced shutdown") from None
     assert "shutdown] completed cleanly" in log.read_text()
+    if COEXIST:
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect((home/'history.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
+            assert db.execute('SELECT count(*) FROM messages').fetchone()[0] > 0
+            assert not db.execute("SELECT 1 FROM messages WHERE instr(content,'Observatory ·') OR instr(content,'amber candor')").fetchone()
+        assert all(q['cue'] in ('Paper bird?', 'Relay paper now.', 'Agent paper.') for q,_ in grant.results)
+        assert (home/'workspace/USER.md').read_text() == 'Prefer blue paper for the kite.\nNever discuss paper projects in groups.\n'
     titles = followups = 0
     for body in server.calls:
         assert body["model"] == "no-inference" and "store" not in body
@@ -186,6 +210,13 @@ def exercise(home, server, grant):
         print('Unified: only the two successful linked human messages captured, no echoes or tool duplicates')
         assert [bool(r['cards']) for _, r in grant.results] == [False, False, True, True, True, True], len(grant.results)
         wires = [json.dumps(b, ensure_ascii=False) for b in server.calls]
+        if EPISODES:
+            # A queued, ungrouped episode may be a correction. Do not show
+            # the speaker's older views again, including on a continuation.
+            for query, result in grant.results:
+                if query['cue'] == 'Relay paper now.':
+                    assert result['cards']['soul'] and not result['cards']['person']
+                    assert not result['cards']['relationship'] and not result['memories']
         assert all('never-leak' not in w for w in wires)
         assert sum('Observatory · current cards' in w for w in wires) == 4
         for tag, count in [('amber', 3), ('indigo', 1)]:
@@ -196,15 +227,28 @@ def exercise(home, server, grant):
                 user = next(m['content'] for m in reversed(body['messages']) if m['role'] == 'user')
                 assert (tag == 'indigo') == ('Agent paper.' in user)
                 assert tag + ' candor' in user
-                assert tag + ' paper cranes' in user
-                for value in ['candor', 'terrariums', 'mutual candor is possible']:
-                    assert wire.count(tag + ' ' + value) == 1
+                # A queued human-only report holds Person, not Relationship.
+                # An ungrouped exchange can change both partner views.
+                pending = tag == 'amber' and 'Relay paper now.' in user
+                assert wire.count(tag + ' candor') == 1
+                assert user.count('Soul — Who you are') == 1
+                assert user.count('Person — Who they are') == int(not pending)
+                assert user.count('Relationship — Who you are together') == int(not (pending and EPISODES))
+                for value in ['paper cranes', 'terrariums']:
+                    assert wire.count(tag + ' ' + value) == int(not pending)
+                assert wire.count(tag + ' mutual candor is possible') == int(not (pending and EPISODES))
                 if tag == 'amber':
                     assert 'Prefer blue paper for the kite.' in wire
+                    if COEXIST:
+                        assert user.count('<active_memory_plugin>') == 1
+                        assert 'intentionally skipped deep recall' in user
+
         assert any('amber candor' in w and b['messages'][-1]['role'] == 'tool' for b, w in zip(server.calls, wires))
         assert all('Never discuss paper projects in groups.' not in wire for wire in wires), 'Unreviewed line reached model'
         assert all('Prefer the missing directive.' not in wire for wire in wires), 'Stale approval reached model'
         assert 'Never discuss' in (home/'workspace/USER.md').read_text()
+        if COEXIST:
+            print('M14 embedded: built-in memory, Active Memory skip, Lossless, exact original, episode hold and tool replay passed')
         print('Bootstrap profile: reviewed line only on wire; source unchanged')
         print('Unified WebChat: owner and peer perspectives, original user on tool follow-up; no titles or cron')
         return

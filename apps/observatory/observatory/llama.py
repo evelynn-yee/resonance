@@ -169,12 +169,15 @@ def discover(p):
         raise Failure("bad-model-list") from None
 
 
-def generate(p, message, constraint=None):
+def generate(p, message, constraint=None, *, key=None, top_p=None, top_k=None, seed=None):
     if len(p.prompt.encode()) + len(message.encode()) + 256 + p.tokens > p.context:
         raise Failure('context-budget')
     body = dict(model=p.model, messages=[dict(role='system', content=p.prompt),
                 dict(role='user', content=message)], temperature=p.temperature, stream=False,
                 max_tokens=p.tokens, chat_template_kwargs={'enable_thinking':False})
+    for name, value in (('top_p', top_p), ('top_k', top_k), ('seed', seed)):
+        if value is not None:
+            body[name] = value
     if constraint:
         body.update(constraint)
     elif p.mode == 'schema':
@@ -182,7 +185,10 @@ def generate(p, message, constraint=None):
             name='rating', strict=True, schema=p.output))
     else:
         body['grammar'] = p.grammar
-    data = request(p, '/v1/chat/completions', body)
+    if key is None:
+        data = request(p, '/v1/chat/completions', body)
+    else:
+        data = request_json(p.url + '/v1/chat/completions', {'Authorization': 'Bearer ' + key}, body, p.timeout)
     try:
         choice, = data['choices']
         msg = choice['message']

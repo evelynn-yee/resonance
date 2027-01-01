@@ -74,6 +74,24 @@ if [ "${TEST_NATIVE_CODEX:-}" = 1 ]; then
   (cd "$tmp" && env -i PATH="$PATH" HOME="$tmp" OPENCLAW_STATE_DIR="$tmp/state" \
     OPENCLAW_ROOT="$sdk" REHEARSAL_CARDS="$tmp/cards.json" timeout 40 node plugin/tests/native.js)
 fi
+if [ "${TEST_MEMORY_HOST:-}" = 1 ]; then
+  : "${LOSSLESS_ROOT:?Set LOSSLESS_ROOT to the installed lossless-claw package directory}"
+  lcm=$(cd "$LOSSLESS_ROOT" && pwd -P)
+  mkdir -m 700 "$tmp/memory-host"
+  (cd apps/observatory && env -i PATH="$PATH" HOME="$tmp/memory-host" PROBE_ROOT="$tmp" \
+    TEST_UNIFIED=1 TEST_EPISODES=1 TEST_MEMORY_HOST=1 LOSSLESS_ROOT="$lcm" OPENCLAW_ROOT="$sdk" \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. "${OBSERVATORY_PYTHON:-.venv/bin/python}" tests/webchat_rehearsal.py)
+fi
+if [ "${TEST_COEXISTENCE:-}" = 1 ]; then
+  : "${LOSSLESS_ROOT:?Set LOSSLESS_ROOT to the installed lossless-claw package directory}"
+  lcm=$(cd "$LOSSLESS_ROOT" && pwd -P)
+  mkdir -m 700 "$tmp/vectors"
+  (cd "$tmp/plugin" && env -i PATH="$PATH" HOME="$tmp/vectors" OPENCLAW_STATE_DIR="$tmp/vectors/state" \
+    OPENCLAW_ROOT="$sdk" timeout 60 node tests/m14-semantic.js)
+  mkdir -m 700 "$tmp/m14"
+  (cd "$tmp/plugin" && env -i PATH="$PATH" HOME="$tmp/m14" OPENCLAW_STATE_DIR="$tmp/m14/state" \
+    OPENCLAW_ROOT="$sdk" LOSSLESS_ROOT="$lcm" timeout 60 node tests/m14-coexistence.js)
+fi
 if [ -n "${LOSSLESS_ROOT:-}" ]; then
   lcm=$(cd "$LOSSLESS_ROOT" && pwd -P)
   for phase in write compact resume; do

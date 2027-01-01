@@ -137,7 +137,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
     if (denied.size >= 256) suspendUntil = start + 300000;
     else denied.set(run, start + 300000);
   }
-  function check(_event, ctx) {
+  function check(event, ctx) {
     const previous = pending.get(ctx?.runId);
     pending.delete(ctx?.runId);
     try {
@@ -151,15 +151,37 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       const origin = p == null ? undefined : { kind: p.kind, sourceTool: p.sourceTool,
         sourceSessionKey: p.sourceSessionKey, sourceChannel: p.sourceChannel, jobId: p.jobId };
       if (origin && origin.kind !== "external_user" && !peer(origin, ctx.agentId)) return;
+      const original = handler.original?.(event, ctx);
       // A repeated build of this run is not a new chance to bind a message.
       if (previous?.lock && previous.until > start) {
-        if (previous.used || !equal(binding, previous.binding) || !equal(origin, previous.origin)) return;
+        if (previous.used || !equal(binding, previous.binding) || !equal(origin, previous.origin) ||
+            !equal(original, previous.original)) return;
         pending.set(ctx.runId, previous);
-      } else pending.set(ctx.runId, { binding, origin, until: start + 5000 });
+      } else pending.set(ctx.runId, { binding, origin, original, until: start + 5000 });
     } catch { /* Missing host evidence is not an identity. */ }
     finally {
       if (!pending.has(ctx?.runId) || previous?.used || (previous?.lock && previous !== pending.get(ctx?.runId))) deny(ctx?.runId);
     }
+  }
+  // This notification is not a grant. A missing or late notification can
+  // only prevent enrichment; it cannot replace the route or the preflight.
+  function boundary(event, ctx) {
+    const item = pending.get(ctx?.runId);
+    if (!item?.original) return;
+    try {
+      const p = ctx.inputProvenance;
+      if (!item.used && now() < item.until && equal(route(ctx, discord), item.binding) &&
+          (p == null || (external(p) && (p.sourceChannel == null || p.sourceChannel === ctx.channel))) &&
+          event.runId === ctx.runId && event.sessionId === ctx.sessionId) {
+        const proof = handler.boundary(event);
+        if (proof && (!item.boundary || equal(proof, item.boundary))) {
+          item.boundary = proof;
+          return;
+        }
+      }
+    } catch { /* Invalid notification. */ }
+    deny(ctx.runId);
+    pending.delete(ctx.runId);
   }
   async function attach(event, ctx) {
     const item = pending.get(ctx?.runId);
@@ -173,7 +195,9 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       const pair = conversation(instance, frame, ctx, origin, discord);
       if (!pair) return;
       const messageId = binding.discord && frame.messages.at(-1).__openclaw.transport.messageId;
-      const input = handler.current(frame, ctx, origin, pair, item.captureProof);
+      const input = handler.current(frame, ctx, origin, pair, {
+        previous: item.captureProof, proof: item.original, receipt: item.boundary,
+      });
       if (input) return { pair, messageId, input };
     };
     try {
@@ -228,11 +252,12 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       const index = event.messages.findLastIndex(m => m.role === "user");
       let source = event.messages[index];
       const replay = source?.__openclaw?.modelPromptProjection;
+      if (item.lock.enriched && !handler.matchesReplay(source, replay, item.lock)) return;
       if (replay !== undefined) {
         const raw = source.content;
         const clean = typeof raw === 'string' ? raw : Array.isArray(raw) && raw.length === 1 &&
           raw[0]?.type === 'text' ? raw[0].text : undefined;
-        if (ctx.channel !== 'webchat' || !clean || !equal(replay, { version: 1, text: clean })) return;
+        if (ctx.channel !== 'webchat' || !clean || (!item.lock.enriched && !equal(replay, { version: 1, text: clean }))) return;
         const { modelPromptProjection, ...meta } = source.__openclaw;
         source = { ...source, __openclaw: meta }; // Only after exact projection equality; digest checked below.
       }
@@ -242,5 +267,5 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
         { event, index, replay, proof: item.captureProof });
     } catch { /* No retry, logging of user material or effect on delivery. */ }
   }
-  return handler.lock ? { check, attach, end } : { check, attach };
+  return handler.lock ? { check, attach, end, boundary } : { check, attach };
 }

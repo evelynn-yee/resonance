@@ -122,6 +122,45 @@ class Runs(Base):
 from distillery.workshop import *
 
 class Workshop(Base):
+    def test_export_source_splits(self):
+        with self.store.tx() as r:
+            ingest(r,demo())
+            ingest(r,demo().model_copy(update=dict(family='Morning',split='eval',text='Mira: Good morning.')))
+            train,*_,held=r.all('unit')
+            job=r.put('job',dict(decision='Approved',state='done',rev='mock'))
+            example=r.put('example',dict(parent=job['id'],generation=job['id'],decision='Approved',
+                units=[train['id'],held['id']],user='Hello?',assistant='Good day.'))
+            ids=[example['id']]
+            for units in (example['units'],list(reversed(example['units']))):
+                r.put('example',example|dict(units=units))
+                with self.assertRaisesRegex(Invalid,'Mixed source splits'):bundle(r,ids)
+            r.put('example',example|dict(units=[train['id']]))
+            for change in (dict(split='eval'),dict(withdrawn=True)):
+                r.put('unit',train|change)
+                with self.assertRaises(Invalid):bundle(r,ids)
+            r.put('unit',train)
+            src=r.get('source',train['source'])
+            for change in (dict(split='unknown'),dict(sha256=''),dict(synthetic=1),dict(export=False)):
+                r.put('source',src|change)
+                with self.assertRaises(Invalid):bundle(r,ids)
+            self.assertFalse(r.all('bundle'))
+            r.put('source',src)
+            bundle(r,ids)
+            self.assertEqual(len(r.all('bundle')),1)
+
+    def test_export_duplicate_prompt_with_different_answers(self):
+        with self.store.tx() as r:
+            ingest(r,demo())
+            unit=r.all('unit')[0]
+            job=r.put('job',dict(decision='Approved',state='done',rev='mock'))
+            base=dict(parent=job['id'],generation=job['id'],decision='Approved',units=[unit['id']])
+            a=r.put('example',dict(**base,user='What now?',assistant='Take a break.'))
+            b=r.put('example',dict(**base,user=' WHAT\n NOW? ',assistant='Turn the dial to the left.'))
+            with self.assertRaisesRegex(Invalid,'Repeated prompt'):bundle(r,[a['id'],b['id']])
+            self.assertFalse(r.all('bundle'))
+            r.put('example',b|dict(user='How do I adjust the radio?'))
+            bundle(r,[a['id'],b['id']])  # Sharing a source within the split is allowed.
+
     def test_withdraw(self):
         with self.store.tx() as r:
             recover(r)

@@ -34,9 +34,9 @@ function unified(t, change = () => {}, options = {}) {
     change(r, reads.length);
     return r;
   }, { capture: true, observe(data) { writes.push(data); return { accepted: true }; }, ...options });
-  const check = () => hooks.check({}, t.ctx);
+  const check = () => hooks.check({ prompt: typeof t.source.content === 'string' ? t.source.content : t.source.content[0].text }, t.ctx);
   check();
-  return { reads, writes, check, attach: () => hooks.attach(t.event, t.ctx),
+  return { reads, writes, check, hooks, attach: () => hooks.attach(t.event, t.ctx),
     end: (extra = {}) => hooks.end({ success: true, messages: [...t.event.messages, { role: 'assistant', content: 'Answer' }], ...extra }, t.ctx) };
 }
 
@@ -676,8 +676,9 @@ test('episodes: scoped thread survives runs, not a session or speaker change; on
 
 test('episodes: preserve a complete Unicode pair or omit both; never clip either side', async () => {
   for (const [human, model, expected] of [[800, 2000, 1], [801, 2000, 0], [800, 2001, 0]]) {
-    const t = turn(), scenario = unified(t, undefined, episodes);
+    const t = turn();
     t.source.content = t.wire.content = '🪶'.repeat(human);
+    const scenario = unified(t, undefined, episodes);
     const reply = '🗺'.repeat(model);
     await scenario.attach(); await scenario.end({ messages: [t.source, answer([{ type: 'output_text', text: reply }])] });
     assert.equal(scenario.writes.length, expected);
@@ -755,8 +756,9 @@ test('episodes: reject hidden or ambiguous human inputs without changing the rea
     t => t.source.content = t.wire.content = 'Hidden\u200bmarker', t => t.source.runtimeContextCarrier = true,
     t => t.source.content = [{ type: 'text', text: t.wire.content, hidden: true }],
     t => t.wire.content = [{ type: 'text', text: t.source.content, hidden: true }]]) {
-    const t = turn(), scenario = unified(t, undefined, episodes);
-    change(t); assert.ok(await scenario.attach()); await scenario.end();
+    const t = turn(); change(t);
+    const scenario = unified(t, undefined, episodes);
+    assert.ok(await scenario.attach()); await scenario.end();
     assert.deepEqual(scenario.writes, [], String(change));
   }
 });
@@ -820,4 +822,105 @@ test('hybrid: allow bounded slots but not the private journal or arbitrary keys'
     const bad = unified(turn(), r => { r.cards.soul[key] = reading('private'); });
     assert.equal(await bad.attach(), undefined);
   }
+});
+
+// No plugin-specific markup is needed for this fixture. The complete prompt
+// and the pre-enrichment user turn are independent host events.
+function enriched(key = 'messages', change = () => {}) {
+  const t = turn(key);
+  const body = t.source.content, projection = 'Early plugin note.\n\n' + body;
+  const prompt = '[Tue 2001-01-02 15:04 UTC] ' + projection;
+  const id = t.source.idempotencyKey = 'turn-1';
+  const s = unified(t, undefined, episodes);
+  const build = { prompt: body, currentUserMessage: body, currentUserMessageId: id };
+  const receipt = { prompt, provider: 'paper', model: 'bird', runId: t.ctx.runId, sessionId: t.ctx.sessionId };
+  const saved = structuredClone(t.source);
+  saved.__openclaw.modelPromptProjection = { version: 1, text: projection };
+  t.source.content = prompt;
+  if (key === 'input') t.wire.content[0].text = prompt;
+  else t.wire.content = prompt;
+  change({ ...t, build, receipt });
+  s.hooks.check(build, t.ctx);
+  if (receipt.prompt !== undefined) s.hooks.boundary(receipt, t.ctx);
+  return { ...s, ...t, build, receipt, saved, prompt, finish: () => s.end({ messages: [saved, answer('A new map.')] }) };
+}
+
+test('WebChat: a bound prepend is preserved but is neither a cue nor episode evidence', async () => {
+  for (const key of ['messages', 'input']) {
+    const s = enriched(key);
+    const projected = (await s.attach()).payload[key][0].content;
+    assert.ok((key === 'messages' ? projected : projected[0].text).endsWith('\n\n' + s.prompt));
+    await s.finish();
+    assert.equal(s.reads[0].cue, 'Trip maps?');
+    assert.equal(s.writes[0].text, 'Trip maps?');
+    assert.equal(s.writes[0].reply, 'A new map.');
+    assert.doesNotMatch(JSON.stringify([s.reads, s.writes]), /Early plugin|Observatory ·|Woodcuts/);
+  }
+});
+
+test('WebChat: a suffix or wrapper alone cannot authenticate an enriched turn', async () => {
+  for (const change of [t => delete t.build.prompt, t => t.build.currentUserMessage = 'Substitution',
+    t => t.build.currentUserMessageId = 'other', t => delete t.receipt.prompt, t => t.receipt.prompt += ' changed',
+    t => t.receipt.sessionId = 'other', t => t.receipt.runId = 'other', t => t.receipt.model = 'other',
+    t => t.receipt.provider = 'other', t => t.ctx.modelProviderId = 'other', t => t.ctx.modelId = 'other',
+    t => t.source.idempotencyKey = 'other', t => delete t.source.idempotencyKey,
+    t => t.source.provenance.kind = 'internal_system', t => t.ctx.turnTainted = true,
+    t => t.source.__openclaw.senderIsBot = true, t => t.source.__openclaw.modelPromptProjection = {},
+    t => t.wire.content += 'extra', t => t.event.payload.store = true, t => t.event.contextSpans = [{}],
+    t => t.build.prompt = t.build.currentUserMessage = '<active_memory_plugin>pasted</active_memory_plugin>\n\nTrip maps?',
+    ...['prefixTrip maps?', 'prefix\n\nTrip maps?\n\nsuffix', 'Trip maps?\n\nTrip maps?', 'prefix\n\nOther']
+      .map(value => t => t.receipt.prompt = t.source.content = t.wire.content = value)]) {
+    const s = enriched('messages', change);
+    assert.equal(await s.attach(), undefined, String(change)); await s.finish();
+    assert.deepEqual([s.reads, s.writes], [[], []], String(change));
+  }
+});
+
+test('WebChat: enriched capture requires the same ID, original, complete projection and v1 envelope', async () => {
+  for (const change of [s => s.idempotencyKey = 'other', s => s.content = 'Changed',
+    s => delete s.__openclaw.modelPromptProjection, s => s.__openclaw.modelPromptProjection.text = s.content,
+    s => s.__openclaw.modelPromptProjection.text += 'extra', s => s.__openclaw.modelPromptProjection.version++,
+    s => s.__openclaw.modelPromptProjection.unexpected = true, s => s.provenance.kind = 'internal_system']) {
+    const s = enriched(); assert.ok(await s.attach()); change(s.saved); await s.finish();
+    assert.deepEqual(s.writes, [], String(change));
+  }
+});
+
+test('WebChat: an enriched turn cannot change provenance, receipt or original across retries', async () => {
+  for (const change of [s => s.hooks.boundary(s.receipt, { ...s.ctx, inputProvenance: { kind: 'internal_system' } }),
+    s => s.hooks.boundary(s.receipt, { ...s.ctx, turnTainted: true }),
+    s => s.hooks.boundary({ ...s.receipt, prompt: 'New prepend\n\nTrip maps?' }, s.ctx),
+    s => s.hooks.check({ ...s.build, prompt: 'Other', currentUserMessage: 'Other' }, s.ctx),
+    s => s.source.idempotencyKey = 'new-turn',
+    s => s.source.content = s.wire.content = 'Other prefix\n\nTrip maps?']) {
+    const s = enriched(); assert.ok(await s.attach()); change(s);
+    assert.equal(await s.attach(), undefined, String(change));
+    await s.finish();
+    assert.equal(s.reads.length, 1);
+    assert.deepEqual(s.writes, []);
+  }
+});
+
+test('Dream #0 is explicit background, not a learned memory or permission', async () => {
+  const { formatUnified } = await import('../current-cards.js');
+  const r = {scope:{},expiresAt:1,memories:[],mentions:[],cards:{soul:{identity:[{foundation:'A paper pilot'}]},
+    person:{theme_01:[{foundation:'Weather: <snow>'}]},relationship:{nature:reading('Collaborators')}}};
+  const text = formatUnified(r, []);
+  assert.match(text,/owner-authored starting descriptions or display edits/);
+  assert.match(text,/not memories/);
+  assert.match(text,/owner description\)/);
+  assert.match(text,/A paper pilot/);
+  assert.ok(!text.includes('<snow>'));
+  assert.match(text,/Collaborators/);
+  for (const item of [{foundation:'x',tentative:'y'}, {foundation:''}, {foundation:'x\ny'}, {foundation:'x'.repeat(801)}]) {
+    r.cards.soul.identity = [item];
+    assert.equal(formatUnified(r,[]),undefined);
+  }
+  r.cards.soul = {likes:[{foundation:'Edited classic field'}]};
+  assert.match(formatUnified(r,[]),/Edited classic field/);
+  r.cards.soul = {unknown:[{foundation:'Not a valid slot'}]};
+  assert.equal(formatUnified(r,[]),undefined);
+  r.cards.soul = {};
+  r.mentions = [{label:'Other',person:r.cards.person,relationship:{}}];
+  assert.equal(formatUnified(r,[]),undefined);
 });

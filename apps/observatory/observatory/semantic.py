@@ -32,21 +32,32 @@ def vectors(data, model, count):
 
 
 class Semantic:
-    def __init__(self, profile, budget_ms=100):
+    def __init__(self, profile, budget_ms=100, *, key=None, revision=None, context=None, timeout=None):
         if not 1 <= budget_ms <= 150:
             raise ValueError('Embedding budget must be 1–150 ms')
         self.profile = profile
+        self._origin = profile.url
+        self._context = context  # Optional conservative per-input UTF-8 byte budget.
+        self._timeout = timeout if timeout is not None else (
+            60 if revision and revision.startswith('openai:') else .25)
         self.budget = budget_ms / 1000
         self.gate = threading.Lock()
         self.retry = 0
         headers = {}
-        if os.getenv('LLAMA_KEY') and profile.url == os.getenv('LLAMA_KEY_ORIGIN'):
+        self.revision = revision
+        if key is not None:
+            headers['Authorization'] = 'Bearer ' + key
+        elif os.getenv('LLAMA_KEY') and profile.url == os.getenv('LLAMA_KEY_ORIGIN'):
             headers['Authorization'] = 'Bearer ' + os.environ['LLAMA_KEY']
-        self.client = httpx.Client(headers=headers, trust_env=False, follow_redirects=False, timeout=.25)
+        self.client = httpx.Client(headers=headers, trust_env=False, follow_redirects=False, timeout=self._timeout)
 
     def embed(self, texts):
+        if self.profile.url != self._origin:
+            raise ValueError('Embedding origin changed')
+        if self._context is not None and any(len(text.encode()) > self._context for text in texts):
+            raise ValueError('Embedding context exceeded')
         body = dict(input=texts, model=self.profile.model)
-        with self.client.stream('POST', self.profile.url + '/v1/embeddings', json=body) as r:
+        with self.client.stream('POST', self._origin + '/v1/embeddings', json=body) as r:
             if r.status_code != 200:
                 raise ValueError('embedding service unavailable')
             raw = bytearray()

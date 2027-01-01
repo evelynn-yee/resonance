@@ -1,5 +1,15 @@
 # Interfaces between applications
 
+## Observatory notebook worker bindings
+
+[Decision 039](../docs/decisions/README.md#039--one-providermodel-syntax-one-credential-binding-per-notebook-role)
+uses `provider/model` in every area, independent of provider credentials.
+The host's `set-model.sh` writes one private, atomic `model-AREA` binding;
+`model_routes.Routes` validates the complete set for the worker. See the
+[operator contract](../docs/pilot-deployment.md#per-role-models) for the ten
+area names, file format, authorization and rotation. No change to connector
+payloads, notebook storage or public HTTP routes.
+
 ## External identity mapping
 
 The [Observatory resolver](../apps/observatory/observatory/identities.py)
@@ -24,7 +34,7 @@ space an account can identify one local subject, including self. A single
 local subject may have many accounts. Other observers map their contacts
 independently. Aliases are mention cues only, never account bindings.
 
-### Owner directory (schema 21, unreleased)
+### Owner directory (schema 22, unreleased)
 
 Use **Contacts & linked accounts** on `/notebook`. Every directory and
 notebook API request requires HTTP Basic owner authentication **and**
@@ -43,7 +53,7 @@ socket credential grants access. Responses are `no-store`.
   case-sensitive `[a-zA-Z0-9._:-]{1,80}`. Labels and aliases are 1–64 characters;
   at most 12 aliases, distinct ignoring case. Each row contains **only**
   `{subject,label,aliases,version}`. No `reader` or `expires`. GET the
-  [notebook summary](#owner-notebook-schema-21) to refresh `people`.
+  [notebook summary](#owner-notebook-schema-22) to refresh `people`.
 - GET `/api/v1/spaces/{sid}/links` → `[{id,subject,account}]` in that space.
 - POST `/api/v1/spaces/{sid}/links` with `{subject,account}` → `{id}`. Existing local
   identities only. Self requires an agent account. Duplicate or conflicting keys
@@ -62,8 +72,8 @@ or provide an atomic guarantee after it returns.
 
 ## Unified Observatory (development)
 
-[Operator workflow and examples](../docs/memory-first.md). This is the only
-operational connector contract in the unreleased schema 21 build. The plugin
+[Operator workflow and examples](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first). This is the only
+operational connector contract in the unreleased schema 22 build. The plugin
 must select `unified` and the reader requires `OBSERVATORY_RECALL=unified`.
 Missing or obsolete modes fail closed. The route name `linked` refers to
 account resolution, not a fallback mode. Use separate private Unix sockets
@@ -89,8 +99,10 @@ and no binding. A linked pair may have optional context before any card exists.
 
 - `cards` is null or `{soul,person,relationship}`: the observer's self-view,
   their view of the sender and their side of that relationship. Each map can
-  be empty. Populated fields use one tentative value, e.g.
-  `{"preferences":[{"tentative":"May prefer paper models."}]}`. Use only
+  be empty. Learned fields use one tentative value, e.g.
+  `{"preferences":[{"tentative":"May prefer paper models."}]}`. Direct cards can
+  also carry `{"foundation":"..."}` for a starting description or an owner edit of an allowed direct field
+  (see [hybrid extension](#hybrid-notebook-extension-unreleased)). Use only
   [projected fields](../apps/observatory/observatory/fields.py) of current
   notebook cards, never the archive, unknowns, history, changes or citations.
 - `memories`: up to four `{kind,value}` entries, `interpretation` only, 900 UTF-8 bytes each including the perspective prefix.
@@ -122,35 +134,68 @@ Unicode characters, with tabs/newlines allowed). Whole POST ≤16,384 bytes.
 The digest is linkable, not anonymous. No clipping or fallback to human-only.
 A different mode, changed original, cleared receipt or stale binding cannot
 create a new reading. The writer scopes the digest to the link incarnations
-and control generation. See [episode handling](../docs/memory-first.md#conversation-episodes).
+and control generation. See [episode handling](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes).
 
-### Owner notebook (schema 21)
+### Owner notebook (schema 22)
 
 The owner page is `/notebook`. Base `/api/v1/spaces/{sid}/notebook` requires
 owner authentication plus `X-Observatory: 1` on **all** notebook API calls;
 `no-store`. No vector contents, raw provider responses, prompts or credentials
 in responses. Text, IDs and derived history are still sensitive.
 
-- GET base: observer, `people` (same format as the [directory](#owner-directory-schema-21-unreleased)), scope, receipt/current memory counts, vector count, controls (generation, recall, capture, episodes, paused, requested, last_success).
+- GET base: observer, `people` (same format as the [directory](#owner-directory-schema-22-unreleased)), scope, receipt/current memory counts, vector count, controls (generation, recall, capture, episodes, paused, requested, last_success).
+- GET `/foundations?subject=...&kind=soul|person|relationship` returns `version` (0 when absent), `subject`, `kind`, `slots`, `fields`, `themes`, `retired`, `theme_status`, `created`, `dream`, `older` and `current` (today's direct card projection, not an authorization). Pass `before=<version>` for the preceding revision. Soul requires the observer, the others an existing contact.
+- POST `/foundations` with `{subject,kind,previous,fields,themes}` replaces the authored snapshot, not learned content. `previous` must equal the latest version (409 on mismatch). `fields` is a sparse map of basic keys; `themes` is an ordered list of up to 15 `{label,value}` pairs. Unique custom labels (≤64 characters, no colon); each rendered description including any `label: ` prefix must be printable, ≤800 UTF-8 bytes. Basic fields and individual theme values are limited to 600 characters. Omit withdrawn entries. Private history and displacements persist. No account linking, generation change, or capture grant.
 - GET `/records?view=events|queue|interpretations|cards|dreams` returns `{items,before}` (20 most recent first, pass returned `before` for older records). Optional `subject`, `perspective=self|person|relationship`, `current=true` for derived rows. Dreams are space-wide. GET `/event/{number}` or `/memory/{number}` for local provenance. A grouped source has state `grouped`; each perspective has its own receipt, possibly `abstained` without a reading. The event detail alone may contain `exchanges:[{id,human,assistant}]` with null wording after withdrawal. Replacing or withdrawing any member or view withdraws the whole episode. Receipt numbers are for navigation only; mutations use stable event keys.
 - POST `/controls` with `{generation,action}` for `allow` human only, `allow_episodes` including replies, `stop` either mode, `show|hide` unified recall, `pause|resume` processing, `dream|cancel` one requested run. Stale generation or invalid transition returns 409. No worker launch or provider settings here.
 - POST `/report`: `{event,subject,perspective,scope,text,authorized,replaces?}`. Fresh 32-lowercase-hex receipt, existing local subject, explicit speaker perspective, synthetic or personal, 1–800 characters, authorization true. Person means the subject spoke; Soul and Relationship require the observer's own report. Identical accepted submissions are idempotent; wrong speaker, scope, capacity, pause, withdrawal or mismatched correction returns 409. No implicit overwrite.
 - POST `/resolve` with `{event,action}`: `withdraw` invalidates evidence and descendants, `retry` requeues an exhausted operational error. No general accept endpoint. Malformed requests return 422.
 
+## Owner UI and API · creating and editing cards
+
+No schema or authorization changes. All endpoints below require the existing owner login and X-Observatory: 1, not connector credentials. No inference, linking, recall/capture toggles, evidence, journal, vectors or citations are produced by setup or owner adjustments.
+
+### Create
+
+Memory notebook → + New space → Stable agent ID, optionally expand Soul · starting card. Check Add a first contact to enter a distinct stable contact ID and display name; expand Person and/or Relationship · starting card. All three accept optional fixed fields and + Add theme. Create space selects it and opens the directory. No contact or descriptions are required. Aliases are optional in the API or editable afterward in the directory.
+
+GET /api/v1/spaces/starting returns {slots:{soul:[...],person:[...],relationship:[...]},themes:15}. POST /api/v1/spaces still accepts {"agent":"wren"} and returns {"id":"…","agent":"wren"}. Optional full example:
+
+```json
+{"agent":"wren","soul":{"fields":{"values":"Careful phrasing"}},"contact":{"subject":"kit","label":"Kit","aliases":["K"],"person":{"fields":{"context":"Collects maps"}},"relationship":{"themes":[{"label":"Shared reading","value":"Early atlases"}]}}}
+```
+
+All three cards pass existing Edit validation before allocating a directory. Contact and any non-empty cards are written in the same child transaction as steward and observer identity before registration. The old agent-only payload remains valid. Invalid creation 422, duplicate agent 409.
+
+### View and adjust
+
+Memory notebook → Current card selector above the directory → View & edit card. Soul, Person, Relationship are selectable without any learned record. Tweak → Save tweak, Clear (hide), Reset (remove override). Each action confirms. An override displays its original and provenance. Learned record #… opens the unchanged cited record; Foundation & history opens the original Dream #0 editor and read-only Older revision navigation, including saved overrides and clear markers. Contacts, foundations & linked accounts still has the per-contact foundation actions. Removing a starting field/label from its foundation is a withdrawal, different from hiding a value by Clear. Cards records and the Learned cards count refer to evidence-derived revisions, not this direct projection. Delivery still requires eligible links and recall; owner edits do not erase or mask original evidence in other surfaces.
+
+Owner base /api/v1/spaces/{sid}/notebook. GET /foundations?kind=person&subject=kit returns version (foundation snapshot ID, 0 if none), card (learned card memory ID or 0), blocked, current, entries [{source:'authored'|'learned',field,slot,original,value,adjusted,editable}], plus existing fields/themes/history. Use the field key exactly as returned; an authored theme uses e.g. theme:shared reading, not its temporary slot. Edit the entire displayed string for themes. value:null means hidden. Optional ?before=VERSION pages the immutable history backwards; current and entries are always today’s projection. POST /foundations still replaces the full starting card {subject,kind,previous,fields,themes}; UI also includes card for stale checks. Replacing/removing a starting value cancels its own override only.
+
+POST /foundations/override with {"subject":"kit","kind":"person","card":0,"previous":2,"field":"context","source":"authored","action":"tweak","value":"Collects paper maps"}. Supply card and previous from the latest GET's card and version; each accepted change returns a fresh snapshot. For clear or reset omit value. Tweak text must be printable, nonblank, <=600 characters / 800 UTF-8 bytes, no authorization, withdrawal or injected context. The 20,000-byte envelope reserves the longer version to permit Reset. Wrong revision, missing/held value, protected original or reset without an override: 409. Invalid payload/wording: 422. Errors include no wording. Clearing hides only this direct card value, not the source, mentions or retrieval. New learned revision ends its learned overrides; evidence withdrawal disables them even before any next dream. Pending/stale gates precede edits. Owner overrides are {foundation:...} only on direct-pair projections, never learned facts; unchanged learned values remain {tentative:...}. The matching plugin accepts direct edits on allowlisted classic fields too, never in mentions.
+
+Immutable foundation_versions snapshots optionally hold overrides:{card,authored:{field:text|null},learned:{field:text|null}}; card is 0 when no learned adjustments. Authored overrides stay tied to the exact base seed (custom theme by normalized label, independent of moving ranks), learned values to one memory ID. Verification checks scope, slot, source and wording against current or retired original cards. Historical matching-title collisions use corrections.historical; a historical learned statement competing with an active same-title seed is withheld with the seed instead of asserting either as current. Exact title alone and 15-slot pressure temporarily shadow seeds, not permanent retirement. Named stable fields and separately verified semantic decisions keep their own retirement rules. No old tombstones rewritten.
+
+### Processing and current cards
+
 Notebook worker routing is operator-only, not part of the HTTP or connector
-payload. `--interpreter` reads original reports. `--fit-with-interpreter` opts
+payload. In role mode, use `--model-keys` and the independent bindings documented in the [operator guide](../docs/pilot-deployment.md#per-role-models). The following local-scoring description applies to **legacy CLI mode only**. `--interpreter` reads original reports. `--fit-with-interpreter` opts
 into a separate source/reading check by that model instead of the local
 profile. Explicit `--reflector` covers dream writing, selection and evidence
 review on interpretations, never intake; hybrid grouping uses the interpreter.
 Without `--reflector` the interpreter still writes dream notes and the local model checks them. Salience and redundancy
-stay local. No automatic transport fallback. See [role configuration](../docs/memory-first.md#choosing-model-roles).
+stay local. No automatic transport fallback. See [role configuration](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#choosing-model-roles).
 
+CLI `dream` and `run` default to at most 512 new reflection generations per
+dream. The optional `--reflection-limit` (1–100000) overrides this. Only a
+`SourceRace` permits bounded automatic retry in `run` with remaining calls.
 Optional `run --incremental` is process-local. It requires a schedule,
 `--dream-revision`, `--full-every` and `--reflection-limit`. The existing
 owner dream request forces fresh reflection, including after an incremental
 failure blocks automatic runs. `DreamBudgetExceeded` is a failed run, never
 an empty result. No changes to payloads, grants or database schema. See
-[incremental dreaming](../docs/memory-first.md#incremental-dreaming).
+[incremental dreaming](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#incremental-dreaming).
 
 Only owner event detail exposes the original wording. An interpretation has
 one `body`, `created` and `salience` (integer 0–100; initially 50). `assessed`
@@ -170,7 +215,7 @@ defaults off; `3 <= trigger <= 1000000`, `1 <= target < trigger`, `0 <= days <= 
 - POST `/compaction` with `{previous,settings}`. Stopping new compactions does not release old groups.
 - POST `/compaction/restore` with `{previous}` disables compaction and returns `{restored}`. This releases all archived interpretations without changing card evidence.
 - POST `/compaction/pin` with `{memory,pinned,archived_by?}`. Supply the expected representative ID for archived observations. Pinning reopens the pinned member. A pin prevents compaction, not withdrawal or correction.
-- Derived rows expose `archived_by`, `compacted`, `pinned`. Use `membership=archived|compacted|pinned` on applicable records views. Stale settings or archive membership conflict (409). Existing owner checks apply. See [lifecycle](../docs/memory-first.md#experimental-lifecycle).
+- Derived rows expose `archived_by`, `compacted`, `pinned`. Use `membership=archived|compacted|pinned` on applicable records views. Stale settings or archive membership conflict (409). Existing owner checks apply. See [lifecycle](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#experimental-lifecycle).
 
 ## OpenClaw identity probe
 
@@ -264,7 +309,7 @@ block 1,800 UTF-8 bytes. Never truncate exceptions or cache a past reply.
 
 The broader four-field [snapshot test](../plugins/openclaw-observatory/tests/bridge.test.js)
 and `synthetic_prompt_v1` early control are offline comparisons only. Neither
-expands the socket grant. See [limitations](../docs/openclaw-connector.md).
+expands the socket grant. See [limitations](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector).
 
 ## Observatory → Distillery · fixture only
 
@@ -308,7 +353,9 @@ keeps the flag with the dataset. Earlier synthetic-only importers will reject
 false; upgrade the importer instead of changing the label. The simulated
 Observatory change feed remains an invented contract fixture.
 
-The importer checks message shape, duplicate prompts, source leakage across
+Before recording a valid ZIP, the exporter also requires training data, unique prompts after whitespace normalization and case folding, valid message and control-token checks, consistent source families, IDs and digests across splits and both size limits. Quoted Unicode line separators are escaped. These are preflight checks, not authority to import.
+
+The importer independently checks message shape, duplicate prompts, source leakage across
 splits and consistency with lineage. Checksums detect mismatches; they don't
 prove permission. Keep the same bundle ID for manual withdrawal. Do not send
 the lineage file to workers or post it publicly.
@@ -326,17 +373,43 @@ Forge; no public evaluation-result feed or automatic deployment exists.
 ### Hybrid notebook extension (unreleased)
 
 `dream` and non-incremental `run` default to hybrid (`--hybrid` remains valid).
-`--classic` selects the earlier field taxonomy. `--incremental` implies classic.
-Explicit hybrid conflicts with either flag. Classic cannot replace an active
+`--classic` selects the earlier field taxonomy. Bare `--incremental` selects classic;
+`--hybrid --incremental` opts into journal-aware reuse. Classic cannot replace an active
 journal. Changing the default does not change capture, schedules or providers.
-The interpreter also sees eligible journal entries for grouping; the reflector
+The interpreter also sees eligible journal entries for strict paraphrase checks and grouping; the reflector
 selects representatives. No new endpoint. Owner card bodies additionally have
 `journal:[{value,citations,verdict}]` (supported or reflection) and `themes`
-(mapping slot to one-based entry number in that revision). Both are owner-only,
+(mapping slot to a one-based entry number, or with `--semantic-themes`, an
+ordered pair `[first,second]` in that revision). A joint theme ends with both
+unchanged values separated by one space and cites their ordered, deduplicated
+union. No index can back two slots. `theme_status` may additionally show
+`duplicate` for a temporarily hidden authored theme. Both journal and links are owner-only,
 not embedded. Five nullable foundation keys per perspective are listed in
 `FOUNDATIONS`; only assigned `theme_01` through `theme_15` slots appear.
-Linked cards and mentions use the existing single tentative value per key.
+Direct cards additionally accept a single `{"foundation":"..."}` instead of
+`{"tentative":"..."}` on an allowed direct field, including an adjusted classic field. Never both. Mentions
+accept tentative values only. A foundation is explicitly
+owner-authored background, never permission or a remembered event.
 Titles are part of the value, not keys. Unknowns, citations, journal and theme
 indices never cross the linked boundary. Use a matching connector. A hybrid
 perspective's populated JSON map is bounded at 20,000 bytes in addition to the
 individual text limits; oversize output fails rather than clipping a rule.
+
+### Cold notebook maintenance (offline)
+
+[Maintenance](../docs/notebook-maintenance.md) accepts stopped, matched schema
+20, 21 or 22 trees, not live WALs. `backup` produces the `observatory-cold-v1`
+manifest plus both mounts. `validate` checks a disposable copy. `restore`
+keeps the schema; `upgrade` supports 20 or 21 → 22. Both require an unused
+output path and reset capture plus control generations across spaces. No
+normal startup migration or new network endpoint. Journal recovery and
+paraphrase selection do not change the serialized card or citation format.
+
+### Embedded WebChat with enriched context
+
+The [coexistence protocol](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/M14-coexistence) does not change the
+socket payloads. A nonempty host prepend requires original prompt binding,
+matching boundary receipt, a verified human profile and plain source, and an
+unambiguous exact suffix. Capture additionally requires the matching host
+projection replay. No memory provider, label or visible delimiter can replace
+account checks. Exclude prior-turn mention context for enriched dispatches.

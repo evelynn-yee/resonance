@@ -14,7 +14,7 @@ from .memory_text import valid_source
 
 
 def revision(model):
-    return os.getenv('OBSERVATORY_EMBED_REVISION') or model.profile.model
+    return getattr(model, 'revision', None) or os.getenv('OBSERVATORY_EMBED_REVISION') or model.profile.model
 
 
 def steward(db):

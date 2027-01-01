@@ -36,12 +36,20 @@ def _hybrid_card(body, kind, sources):
     for field, refs in body['citations'].items():
         citations(refs)
         memory_store.check_text(body['fields'][field])
+    seen = set()
     for field, index in slots.items():
-        require(type(index) is int and 1<=index<=len(notes))
-        note = notes[index-1]
-        require(body['citations'].get(field)==note['citations'] and
-                body['fields'][field].endswith(': '+note['value']))
-    require(len(set(slots.values()))==len(slots))
+        if isinstance(index,list):
+            require(len(index)==2)
+            indices = index
+        else:
+            indices = [index]
+        for i in indices:
+            require(type(i) is int and 1<=i<=len(notes) and i not in seen)
+            seen.add(i)
+        parts = [notes[i-1] for i in indices]
+        refs = list(dict.fromkeys(k for note in parts for k in note['citations']))
+        require(body['citations'].get(field)==refs and
+                body['fields'][field].endswith(': '+' '.join(note['value'] for note in parts)))
 
 
 def _journals(db):
@@ -58,12 +66,12 @@ def _journals(db):
         _hybrid_card(body, 'soul' if view=='self' else view, sources)
 
 
-def verify(store, *, root=True):
+def verify(store, *, root=True, version=SCHEMA_VERSION):
     store.settings()
     if root:
         for row in spaces.registry(store):
             child = spaces.lookup(store, row["id"])
-            verify(child, root=False)
+            verify(child, root=False, version=version)
             with child.connection() as local:
                 subjects = {item[0] for item in local.execute("SELECT subject FROM identities")}
             with store.connection() as db:
@@ -75,7 +83,7 @@ def verify(store, *, root=True):
         raise RuntimeError("Missing database")
     with store.connection() as db:
         db.execute('BEGIN')
-        if db.execute('PRAGMA user_version').fetchone()[0]!=SCHEMA_VERSION:
+        if db.execute('PRAGMA user_version').fetchone()[0]!=version:
             raise RuntimeError("Unexpected database schema")
         if db.execute('PRAGMA integrity_check').fetchall()[0][0]!='ok':
             raise RuntimeError("SQLite integrity check failed")
@@ -91,6 +99,9 @@ def verify(store, *, root=True):
             raise RuntimeError('Invalid archive or recall membership; check the cold backup') from exc
         episodes.verify(db)
         _journals(db)
+        if version == 22:
+            from . import foundations
+            foundations.verify(db, root=root)
         revisions = set(db.execute('SELECT revision FROM activations UNION SELECT active FROM runtime '
                                    'UNION SELECT revision FROM jobs'))
     for (revision,) in revisions:

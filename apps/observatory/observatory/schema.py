@@ -1,4 +1,4 @@
-"""Schema 21. One receipt per perspective, no synthetic witnesses."""
+"""Schema 22. One receipt per perspective, no synthetic witnesses."""
 PROCESSOR_SCHEMA = (
     """CREATE TABLE jobs (
         id TEXT PRIMARY KEY, scope TEXT NOT NULL, event_id TEXT NOT NULL,
@@ -173,4 +173,19 @@ LIFECYCLE = (
        DELETE FROM memory_pins WHERE memory=NEW.id;
        DELETE FROM relevance WHERE memory=NEW.id OR representative=NEW.id;
        END''',
+)
+
+# Separate from memories, supports and recall_terms. Each row is an immutable
+# owner snapshot, including persistent tombstones for displaced starting values.
+FOUNDATION_SCHEMA = (
+    '''CREATE TABLE foundation_versions (
+        id INTEGER PRIMARY KEY, subject TEXT NOT NULL REFERENCES identities(subject),
+        kind TEXT NOT NULL CHECK(kind IN ('soul','person','relationship')),
+        created TEXT NOT NULL, dream INTEGER REFERENCES dream_runs(id),
+        body TEXT NOT NULL CHECK(json_valid(body)))''',
+    'CREATE INDEX foundation_by_card ON foundation_versions(subject,kind,id DESC)',
+    '''CREATE TRIGGER immutable_foundation BEFORE UPDATE ON foundation_versions
+        BEGIN SELECT RAISE(ABORT,'immutable foundation'); END''',
+    '''CREATE TRIGGER preserve_foundation BEFORE DELETE ON foundation_versions
+        BEGIN SELECT RAISE(ABORT,'immutable foundation'); END''',
 )

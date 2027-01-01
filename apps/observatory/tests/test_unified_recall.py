@@ -59,6 +59,11 @@ class Unified(Setup):
         self.assertFalse(empty['memories'])
         self.assertTrue(self.put('held', 'unsure never-leak: paper flowers'))
         seed_unified(self.store, 'fern')
+        held = self.reader.project(query)
+        self.assertNotIn('never-leak', json.dumps(held))
+        self.assertFalse(held['cards']['person'])
+        self.assertFalse(held['memories'])
+        ms.withdraw(self.store, 'held')
         answer = self.reader.project(query)
         self.assertNotIn('never-leak', json.dumps(answer))
         self.assertEqual(answer['cards']['soul'], {'values': [

@@ -1,0 +1,10 @@
+# Optional override for one authorized, local-only model endpoint. No second app.
+services:
+  observatory:
+    network_mode: !reset null
+    networks: [models]
+    environment:
+      PILOT_MODEL_NETWORK: internal
+networks:
+  models:
+    internal: true

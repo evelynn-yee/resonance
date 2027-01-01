@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 from pydantic import Field
 
-from . import compaction, episodes, memory_store as ms, spaces
+from . import compaction, episodes, foundations, memory_store as ms, spaces
 from .identities import Exact
 from .policy import Identifier
 from .memory_text import valid_source
@@ -170,6 +170,27 @@ def install(app, root, guard):
                         compaction=compaction.settings(db),
                         events=counts, current=kinds, scope=scope[0] if scope else None,
                         vectors=db.execute('SELECT count(*) FROM memory_vectors').fetchone()[0])
+
+    @router.get('/foundations')
+    def foundation(subject: Identifier, kind: foundations.Kind,
+                   before: int = Query(2**63-1, ge=1, le=2**63-1), store=Depends(local)):
+        with store.connection() as db:
+            db.execute('BEGIN')
+            return foundations.describe(db, subject, kind, before)
+
+    @router.post('/foundations')
+    def edit_foundation(item: foundations.Edit, store=Depends(local)):
+        with store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            foundations.save(db, item)
+            return foundations.describe(db, item.subject, item.kind)
+
+    @router.post('/foundations/override')
+    def adjust_card(item: foundations.Adjustment, store=Depends(local)):
+        with store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            foundations.adjust(db, item)
+            return foundations.describe(db, item.subject, item.kind)
 
     @router.get('/records')
     def records(view: str, before: int = Query(0, ge=0, le=2**63-1), subject: str = '',

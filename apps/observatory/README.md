@@ -1,6 +1,6 @@
 # Observatory · Unraid handoff
 
-**Unreleased source, schema 21.** Published **0.5.1** is the synthetic scoring
+**Unreleased source, schema 22.** Published **0.5.1** is the synthetic scoring
 pilot, not this notebook build. Version strings and the local Compose image tag
 have not been bumped. Record the exact build; do not use a registry override
 or a floating image for this upgrade. For the published pilot, follow the
@@ -12,8 +12,8 @@ It does not train models or send data to Distillery. Choose a workflow:
 - **Dashboard** (`/`): run 18 preset cases offline or configure a llama.cpp
   scoring profile and review Inbox jobs. This sandbox does not feed the notebook.
 - **Memory notebook** (`/notebook`): manage observer spaces, contacts and
-  linked accounts, queue original reports and inspect the resulting memories.
-  Processing needs a separate worker. Compose starts neither that worker nor
+  linked accounts, edit optional [foundations](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#dream-0), queue original reports and inspect the resulting memories.
+  Processing needs a separate worker. Default Compose starts neither that worker nor
   an OpenClaw reader or writer. Collection is off by default.
 
 Use invented examples for trials. Keep authorized personal data outside the
@@ -22,9 +22,11 @@ its active scorer and the notebook worker sends text to its configured models.
 Check saved prompts and destinations first. The included prompt is a generic
 demo; no private scoring policy, credentials or model weights are included.
 
-## Schema 21 · fresh stores only
+## Schema 22 · new mounts
 
-This is a new baseline, not a migration. Preserve previous configuration and
+Startup never migrates a database. For a stopped schema 20 or 21 installation,
+see the [offline upgrade and cold restore guide](../../docs/notebook-maintenance.md).
+For an isolated single-container notebook rehearsal see the [pilot guide](../../docs/pilot-deployment.md). Preserve previous configuration and
 data directories as a stopped pair with their matching build. Use **new empty
 paths** for both mounts. Never erase old data or edit a schema number to make
 it load. Recreate and check links explicitly. FTS5 is required.
@@ -41,15 +43,15 @@ releases all archive links. Archived readings still inform future dreams.
 
 ## Memory notebook
 
-Full dreams now use [hybrid dreaming](../../docs/memory-first.md#hybrid-dreaming)
+Full dreams now use [hybrid dreaming](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#hybrid-dreaming)
 by default. Check processing permissions for journal candidates before restarting.
 For the earlier taxonomy use `--classic` on `run` or `dream` in a classic space.
-Incremental workers still use the classic path. No automatic worker launch.
+Bare `--incremental` stays classic; use `--hybrid --incremental` for journal-aware reuse. No automatic worker launch.
 
-[Episode capture](../../docs/memory-first.md#conversation-episodes) is experimental
+[Episode capture](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes) is experimental
 and off by default. It requires **Allow episodes** rather than **Allow capture**,
 plus explicit plugin and writer configuration. Use invented material only for
-now. The first [evaluation](../../docs/experiments/episodes.md) found missed
+now. The first [evaluation](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-episodes) found missed
 boundaries and unreliable transfer across topics.
 
 Choose **+ New space** for a stable observer ID. In **Contacts & linked
@@ -67,7 +69,7 @@ recall also disables capture. Resuming or showing recall does not re-enable
 capture. These controls do not start services or recall requests already sent.
 The dashboard pause is independent.
 
-For an isolated development setup, see the [worker and connector guide](../../docs/memory-first.md)
+For an isolated development setup, see the [worker and connector guide](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first)
 and [owner API](../../contracts/README.md#external-identity-mapping) in the
 matching Resonance checkout. Only plugin mode `unified` with an explicit
 `OBSERVATORY_RECALL=unified` on the reader is supported. Old modes fail closed.
@@ -213,7 +215,7 @@ those copies. Confirm the paths and exact image before running:
     docker compose run --rm --no-deps observatory python -m observatory.verify
 
 The verifier does not migrate. Use the pre-upgrade verifier for old backups,
-not this branch's verifier. Schema 21 checks the registry and spaces, SQLite
+not this branch's verifier. Schema 22 checks the registry and spaces, SQLite
 integrity, foreign keys, memory indexes and referenced profiles. Stop on any
 error. Before starting a restored service, check destinations, permissions and
 links (a backup can restore revoked access). Check the instance name, diagnostic

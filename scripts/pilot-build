@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Explicit, operator-run build. Never copy a working tree or a private .env.
+set -euo pipefail
+cd "$(dirname "$0")/../apps/observatory"
+base=${1:-}
+if [[ $# != 1 || ! $base =~ ^python:3\.13(\.[0-9]+)?-slim(-[a-z]+)?@sha256:[a-f0-9]{64}$ ]]; then
+  echo 'Supply one reviewed python:3.13-slim@sha256:<64 lowercase hex> base' >&2
+  exit 2
+fi
+revision=$(git rev-parse --verify HEAD)
+git --no-optional-locks diff --quiet "$revision" -- . ../../plugins/openclaw-observatory ../../scripts/pilot-build || {
+  echo 'Use an unchanged, reviewed application, connector and build script' >&2; exit 1;
+}
+image="resonance-observatory-pilot:$revision"
+# Stage only committed inputs. Add the launcher under the existing Python
+# allowlist without broadening the ordinary scoring image or its .dockerignore.
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+git -C ../.. archive "$revision:apps/observatory" Dockerfile .dockerignore requirements.txt \
+  LICENSE LICENSE-CC-BY-SA-4.0 LICENSING.md observatory deploy/pilot.py | tar -xf - -C "$tmp"
+test ! -e "$tmp/observatory/_pilot.py"
+mv "$tmp/deploy/pilot.py" "$tmp/observatory/_pilot.py"
+docker build --build-arg "PYTHON_BASE=$base" --build-arg "PILOT_REVISION=$revision" -t "$image" "$tmp"
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  "$image" python -B -c '
+import sqlite3, sqlite_vec
+from observatory import _pilot, main, learning, linked, memory_worker
+with sqlite3.connect(":memory:") as db:
+    db.execute("CREATE VIRTUAL TABLE probe USING fts5(body)")
+    db.enable_load_extension(True)
+    sqlite_vec.load(db)
+    db.execute("SELECT vec_version()")'
+docker image inspect --format '{{.Id}}' "$image"

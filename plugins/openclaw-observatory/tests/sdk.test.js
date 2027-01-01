@@ -203,7 +203,7 @@ test("unified registration: two private sockets, exact 64 KiB boundary, explicit
     requesterOrigin: { sessionKey: ctx.sessionKey, chatType: "direct", messageProvider: "webchat", operatorProfileId: "kit" } };
   async function run(config, tail = []) {
     const [check, attach, end] = register({ mode: "unified", instance: "studio", ...config });
-    check.handler({}, ctx);
+    check.handler({ prompt: "Where next?" }, ctx);
     const result = await attach.handler(event, ctx);
     await end.handler({ success: true, messages: [...event.messages, ...tail] }, ctx);
     return result;
