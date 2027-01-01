@@ -13,7 +13,7 @@ import registry
 from images import IMAGES, ROOT
 from release import DIGEST, check, git, prepare, push_images
 
-BRANCH = 'refs/heads/development'
+BRANCH = 'refs/heads/develop'
 SHA = r'[0-9a-f]{64}'
 OUT = ROOT / 'artifacts' / 'beta'
 SHARED = {'LICENSE', 'LICENSE-CC-BY-SA-4.0', 'LICENSING.md', '.gitea/workflows/beta.yml',
@@ -29,13 +29,13 @@ def affected(paths):
 
 def selection(env, revision):
     check(env['BETA_REF'] == BRANCH and re.fullmatch(SHA, revision) and
-          revision == env['BETA_SHA'] and revision != '0' * 64, 'Wrong development checkout')
+          revision == env['BETA_SHA'] and revision != '0' * 64, 'Wrong develop checkout')
     if env['BETA_EVENT'] == 'workflow_dispatch':
         app = env['BETA_COMPONENT']
         check(app in IMAGES or app == 'all', 'Unknown beta component')
         check(env['BETA_ACTION'] in ('rehearse', 'publish'), 'Unknown beta action')
         return list(IMAGES) if app == 'all' else [app]
-    check(env['BETA_EVENT'] == 'push', 'Not a development push')
+    check(env['BETA_EVENT'] == 'push', 'Not a push to develop')
     before = env['BETA_BEFORE']
     check(re.fullmatch(SHA, before), 'Missing push base')
     if before == '0' * 64:
@@ -84,12 +84,12 @@ def package(app, revision, host, owner):
 def current(host, repo, revision):
     conn = http.client.HTTPSConnection(host, timeout=30)
     try:
-        conn.request('GET', f'/api/v1/repos/{repo}/branches/development',
+        conn.request('GET', f'/api/v1/repos/{repo}/branches/develop',
                      headers={'Cache-Control': 'no-cache'})
         response = conn.getresponse()
-        check(response.status == 200, 'Cannot confirm development tip')
+        check(response.status == 200, 'Cannot confirm tip of develop')
         branch = json.loads(response.read())
-        check(branch['name'] == 'development' and branch['protected'] is True and
+        check(branch['name'] == 'develop' and branch['protected'] is True and
               branch['commit']['id'] == revision, 'Unprotected or superseded development build')
     finally:
         conn.close()

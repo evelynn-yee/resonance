@@ -1,7 +1,7 @@
 # Releasing on Gitea
 
 Use **one reviewed component tag** per release. Branch pushes never publish stable versions. Both branches run CPU tests.
-`development` also has an independent, opt-in [beta channel](betas.md). Keep the Actions variable
+`develop` also has an independent, opt-in [beta channel](betas.md). Keep the Actions variable
 `PUBLISH_IMAGES=false` until the team has reviewed the workflow, checked the
 runner and approved a first release.
 Never tag the three imported pilot versions: the publisher refuses them.

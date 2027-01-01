@@ -1,7 +1,7 @@
 name: Development betas
 on:
   push:
-    branches: [development]
+    branches: [develop]
   workflow_dispatch:
     inputs:
       component:
@@ -11,7 +11,7 @@ on:
         required: true
         default: observatory
       operation:
-        description: Rehearse without credentials or explicitly publish the development tip
+        description: Rehearse without credentials or explicitly publish the tip of develop
         type: choice
         options: [rehearse, publish]
         required: true
@@ -19,7 +19,7 @@ on:
 
 jobs:
   beta:
-    if: ${{ gitea.ref == 'refs/heads/development' && (gitea.event_name == 'workflow_dispatch' || (gitea.event_name == 'push' && vars.PUBLISH_BETAS == 'true')) }}
+    if: ${{ gitea.ref == 'refs/heads/develop' && (gitea.event_name == 'workflow_dispatch' || (gitea.event_name == 'push' && vars.PUBLISH_BETAS == 'true')) }}
     runs-on: release
     permissions:
       code: read

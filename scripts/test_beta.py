@@ -41,7 +41,8 @@ class Selection(unittest.TestCase):
     def test_manual_and_wrong_events(self):
         self.assertEqual(b.selection(MANUAL, REV), ['forge'])
         self.assertEqual(b.selection(dict(MANUAL, BETA_COMPONENT='all'), REV), list(b.IMAGES))
-        for key, val in [('BETA_REF', 'refs/heads/main'), ('BETA_REF', 'refs/tags/forge/v0.2.1'),
+        for key, val in [('BETA_REF', 'refs/heads/development'),
+                         ('BETA_REF', 'refs/heads/main'), ('BETA_REF', 'refs/tags/forge/v0.2.1'),
                          ('BETA_SHA', OLD), ('BETA_EVENT', 'pull_request'), ('BETA_COMPONENT', 'oops'),
                          ('BETA_ACTION', 'push')]:
             with self.assertRaises(RuntimeError):
@@ -52,8 +53,10 @@ class Selection(unittest.TestCase):
 
     def test_workflow_scope_and_secret_boundary(self):
         text = (b.ROOT / '.gitea/workflows/beta.yml').read_text()
-        self.assertIn('branches: [development]', text)
-        self.assertIn("gitea.ref == 'refs/heads/development'", text)
+        cpu = (b.ROOT / '.gitea/workflows/tests.yml').read_text()
+        self.assertIn('branches: [main, develop]', cpu)
+        self.assertIn('branches: [develop]', text)
+        self.assertIn("gitea.ref == 'refs/heads/develop'", text)
         self.assertNotIn('pull_request', text)
         self.assertNotIn('PUBLISH_IMAGES', text)
         self.assertNotIn('secrets.', text.split('scripts/beta.py prepare')[0])
@@ -134,10 +137,12 @@ class Packages(unittest.TestCase):
             response = conn.return_value.getresponse.return_value
             response.status = 200
             for protected, tip in [(False, REV), (True, OLD), (True, REV)]:
-                response.read.return_value = json.dumps(dict(name='development', protected=protected,
+                response.read.return_value = json.dumps(dict(name='develop', protected=protected,
                                                               commit={'id': tip}))
                 if protected and tip == REV:
                     b.current(HOST, REPO, REV)
+                    self.assertEqual(conn.return_value.request.call_args.args[:2],
+                                     ('GET', f'/api/v1/repos/{REPO}/branches/develop'))
                 else:
                     with self.assertRaises(RuntimeError):
                         b.current(HOST, REPO, REV)
