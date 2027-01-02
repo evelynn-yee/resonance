@@ -16,7 +16,27 @@ suite() {
         *) echo "Usage: scripts/test [observatory|distillery|forge]" >&2; exit 2 ;;
     esac
     echo "Testing $1"
-    (cd "apps/$1" && "$py" -m unittest discover -s tests -v)
+    (
+        cd "apps/$1"
+        app=$1
+        set -- "$py" -m unittest discover -s tests -v
+        if [ "$app" = observatory ] && [ "$(id -u)" = 0 ]; then
+            # Match pilot-ci. Create fixtures *after* dropping privileges so the
+            # real supervisor and its tests share a non-root owner and private HOME.
+            exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \
+                env -i PATH="$PATH" TMPDIR="$TMPDIR" PYTHONDONTWRITEBYTECODE=1 \
+                HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 OMP_NUM_THREADS=1 \
+                ENABLE_OPENAI=no LLAMA_ORIGIN='' OPENAI_API_KEY='' LLAMA_KEY='' \
+                sh -ec '
+                    test "$(id -ru):$(id -rg)" = 1000:1000
+                    HOME=$(mktemp -d "$TMPDIR/obs.XXXXXXXX")
+                    export HOME TMPDIR="$HOME"
+                    trap '\''rm -rf -- "$HOME"'\'' EXIT
+                    "$@"
+                ' sh "$@"
+        fi
+        exec "$@"
+    )
 }
 if [ "$#" -eq 0 ]; then
     python3 scripts/test_release.py
