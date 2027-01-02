@@ -1,10 +1,11 @@
 """Synthetic journal boundaries. The scripted judge is not a model quality test."""
 import json
+from model_fixture import models
 import unittest
 from unittest.mock import Mock, patch
 
 from observatory import (dreaming, hybrid, incremental, journal, learning, llama,
-                         memory_inference as mi, memory_models as mm, memory_store as ms, verify)
+                         memory_models as mm, memory_store as ms, verify)
 from observatory.fields import FOUNDATIONS
 from test_memory_first import Script, Setup
 
@@ -14,10 +15,8 @@ def note(text, *refs, verdict='supported'):
 
 
 def scripted(test, generate, **options):
-    test.enterContext(patch.dict('os.environ', clear=True, LLAMA_ORIGIN='http://localhost'))
     profile = llama.Profile(url='http://localhost', model='local', context=16384)
-    role = mi.Interpreter(provider='llama', model='organizer')
-    return (incremental.Models if options else mm.Models)(role, profile, generate=generate, **options)
+    return models(profile, 'llama/organizer', generate=generate, **options)
 
 
 class Distinct(unittest.TestCase):
@@ -37,7 +36,7 @@ class Distinct(unittest.TestCase):
         self.assertEqual(json.dumps(self.entries), before)
         checkpoint.assert_called_once_with()
         role, prompt, payload, _ = self.send.call_args.args
-        self.assertEqual(role, self.model.role)
+        self.assertEqual(role, self.model.organizer)
         self.assertTrue(prompt.endswith(journal.EQUIVALENT))
         self.assertEqual(payload, dict(entries=[dict(number=i, text=n['value'])
                                               for i, n in enumerate(self.entries, 1)]))
@@ -76,7 +75,7 @@ class Distinct(unittest.TestCase):
                 journal.distinct(self.entries, self.model, None)
 
     def test_batched_calls_use_reflection_budget(self):
-        model = scripted(self, self.send, policy=incremental.Policy('fixture', 2, 1), hybrid=True)
+        model = scripted(self, self.send, policy=incremental.Policy('fixture', 2, 1))
         with self.assertRaises(incremental.DreamBudgetExceeded), model.cycle('synthetic'):
             model.select('fern')
             journal.distinct(self.entries * mm.MAX_BATCH, model, lambda: None)
@@ -104,8 +103,7 @@ class Recovery(Setup):
         with self.store.connection() as db:
             ms.retire(db, ms.active(db, 'kite', 'self', ('card',)))
             card = dict(fields=dict.fromkeys(FOUNDATIONS['soul']), citations={}, inputs=list(self.items))
-            if notes is not None:
-                card.update(journal=notes, themes={})
+            card.update(journal=notes, themes={})
             return ms.add(db, 'kite', 'self', 'card', json.dumps(card), self.worker.vector('fixture'),
                           sources=list(self.items))
 
@@ -134,9 +132,9 @@ class Recovery(Setup):
         ms.withdraw(self.store, 'b')
         self.assertEqual(self.recover(self.snapshot()), [])
 
-    def test_classic_revision_is_also_a_fence(self):
+    def test_empty_journal_is_also_a_fence(self):
         self.publish([self.keep])
-        self.publish(None)
+        self.publish([])
         ms.withdraw(self.store, 'b')
         self.assertEqual(self.recover(self.snapshot()), [])
 

@@ -18,7 +18,7 @@ import adapter from '../index.js';
 import { snapshot } from './snapshot.js';
 
 const { HOME, OPENCLAW_STATE_DIR, OPENCLAW_ROOT, LOSSLESS_ROOT } = process.env;
-assert.equal(HOME, resolve('../m14'));
+assert.equal(HOME, resolve('../coexistence'));
 assert.equal(OPENCLAW_STATE_DIR, join(HOME, 'state'));
 const version = root => JSON.parse(readFileSync(join(root, 'package.json'))).version;
 assert.equal(version(OPENCLAW_ROOT), '2026.12.14');
@@ -35,7 +35,7 @@ writeFileSync(join(workspace, 'memory', 'ships.md'), 'A liner arrives at the har
 const agentId = 'rook', sessionKey = 'agent:rook:main';
 const activeConfig = { enabled: true, agents: [agentId], mode: 'escalate', toolsAllow: ['memory_search'] };
 const slot = 'paper-memory';
-const memorySearch = { enabled: true, provider: 'm14-offline', model: 'paper-vectors', fallback: 'none',
+const memorySearch = { enabled: true, provider: 'test-offline', model: 'paper-vectors', fallback: 'none',
   sources: ['memory'], sync: { watch: false, onSessionStart: false, onSearch: false },
   query: { hybrid: { enabled: true } } };
 const config = { agents: { defaults: { workspace, memorySearch }, entries: { [agentId]: { workspace } } },
@@ -124,12 +124,12 @@ const binding = 'e'.repeat(64);
 const field = tentative => [{ tentative }];
 const cards = { soul: { self_understanding: field('Amber-soul'), theme_15: field('Amber-theme') },
   person: { preferences: field('Indigo-person ' + '紙'.repeat(245) + ' unless wet.') },
-  relationship: { boundaries: field('Cedar-boundary'), trust: field('Cedar-trust') } };
+  relationship: { boundaries: field('Cedar-boundary'), closeness: field('Cedar-closeness') } };
 for (const [kind, card] of Object.entries(cards)) {
   for (let i = 1; i <= 15; i++) card['theme_' + String(i).padStart(2, '0')] ??= field(`Theme-canary-${kind}-${i}`);
 }
 const optional = 'Tentative-optional', mention = 'Hazel-mention';
-const markers = ['Observatory ·', 'Amber-soul', 'Indigo-person', 'Cedar-boundary', 'Amber-theme', 'Theme-canary', 'Cedar-trust', optional, mention, binding];
+const markers = ['Observatory ·', 'Amber-soul', 'Indigo-person', 'Cedar-boundary', 'Amber-theme', 'Theme-canary', 'Cedar-closeness', optional, mention, binding];
 function clean(value) {
   const json = JSON.stringify(value);
   for (const marker of markers) assert.ok(!json.includes(marker), 'retained ' + marker);
@@ -151,7 +151,7 @@ async function socket(write) {
     const scope = { observer, sender }, expiresAt = Date.now() + 900;
     const reply = revoked ? { scope, expiresAt, cards: null, memories: [], mentions: [] } :
       { scope, expiresAt, binding, cards, memories: [{ kind: 'interpretation', value: optional }],
-        mentions: [{ label: 'Leaf', person: { interests: field(mention) }, relationship: {} }] };
+        mentions: [{ label: 'Leaf', person: { context: field(mention) }, relationship: {} }] };
     res.end(JSON.stringify(write ? { accepted: true } : reply));
   });
   await new Promise(resolve => server.listen(path, resolve)); servers.push(server);
@@ -288,7 +288,7 @@ try {
   } finally { db.close(); }
   assert.equal(readFileSync(profile, 'utf8'), approved + '\n' + denied);
   assert.equal(readFileSync(note, 'utf8'), activeText);
-  console.log(`M14 SDK coexistence: ${reads.length} reads, ${writes.length} episodes; Active Memory skip/trigger, Lossless history, workspace and MemoryIndexManager (synthetic vectors) passed`);
+  console.log(`SDK coexistence: ${reads.length} reads, ${writes.length} episodes; Active Memory skip/trigger, Lossless history, workspace and MemoryIndexManager (synthetic vectors) passed`);
 } finally {
   resetGlobalHookRunner();
   for (const server of servers) await new Promise(resolve => server.close(resolve));

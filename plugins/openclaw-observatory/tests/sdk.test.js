@@ -6,10 +6,9 @@ import { resolveAgentHarnessBeforePromptBuildResult as build } from "openclaw/pl
 import plugin from "../index.js";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { syntheticRead } from "../fixture.js";
 import { mkdtempSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { host, audience, request } from "./support.js";
+import { host, request } from "./support.js";
 
 const dir = mkdtempSync(join(tmpdir(), "obs-sdk-"));
 const socket = join(dir, "test.sock");
@@ -17,20 +16,21 @@ let mode = "ok";
 const server = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
-  const scope = JSON.parse(body);
+  const { observer, sender } = JSON.parse(body);
   if (mode === "stall") return;
   if (mode === "redirect") return res.writeHead(302, { Location: "/other" }).end();
   res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   if (mode === "malformed") return res.end("{");
-  if (mode === "oversized") return res.end(" ".repeat(4097));
-  const cards = { person: syntheticRead(scope).cards.person };
-  if (mode === "extra") cards.soul = "Out of scope";
-  res.end(JSON.stringify({ scope, expiresAt: Date.now() + 950, cards }));
+  const scope = { observer, sender };
+  const reply = { scope, expiresAt: Date.now() + 950, cards: null, mentions: [],
+    memories: [{ kind: "interpretation", value: "A playful question" }] };
+  if (mode === "extra") reply.private = "Out of scope";
+  if (mode === "corrected") reply.memories[0].value = "Two options";
+  if (mode === "withdrawn") reply.memories = [];
+  res.end(JSON.stringify(reply).padEnd(mode === "oversized" ? 65537 : 0));
 });
 test.before(async () => {
   await new Promise(resolve => server.listen(socket, resolve));
-  process.env.OBSERVATORY_REHEARSAL_SOCKET = socket;
-  process.env.OBSERVATORY_REHEARSAL_TOKEN = "b".repeat(64);
 });
 test.after(async () => {
   await new Promise(resolve => server.close(resolve));
@@ -47,35 +47,22 @@ function register(pluginConfig) {
   return hooks;
 }
 
-test("off by default; synthetic modes register only preflight and request hooks", () => {
-  for (const config of [undefined, {}, { mode: "off" }, { mode: "live" },
-    { mode: "synthetic-identity", instance: "studio", discord: "all" }, { mode: "synthetic", discord: "direct" },
-    { mode: "synthetic-identity" }, { mode: "synthetic-identity", instance: "" },
-    { mode: "synthetic-active", instance: "studio" }, { mode: "synthetic", capture: true }]) assert.deepEqual(register(config), []);
-  for (const config of [{ mode: "synthetic" }, { mode: "synthetic-active" }, { mode: "synthetic-identity", instance: "studio" }]) {
-    assert.deepEqual(register(config).map(h => h.hookName), ["before_prompt_build", "before_model_request"]);
-  }
-});
-
-test("episodes require an explicit unified capture configuration", () => {
-  const base = { mode: "unified", instance: "studio", episodes: true };
-  for (const config of [base, { ...base, capture: false }, { ...base, capture: true, episodes: "true" },
-    { ...base, mode: "synthetic-identity", capture: true }, { mode: "synthetic", episodes: true }]) {
-    assert.equal(plugin.configSchema.safeParse(config).success, false);
-    assert.deepEqual(register(config), []);
-  }
-  assert.equal(plugin.configSchema.safeParse({ ...base, capture: true }).success, true);
-});
-
-test("retired modes fail schema validation and register no hooks, even with reader credentials", t => {
+function credentials(t) {
   process.env.OBSERVATORY_LINK_SOCKET = socket;
   process.env.OBSERVATORY_LINK_TOKEN = "a".repeat(64);
   t.after(() => {
     delete process.env.OBSERVATORY_LINK_SOCKET;
     delete process.env.OBSERVATORY_LINK_TOKEN;
   });
+}
+
+test("off by default; only unified with an instance can register", t => {
+  credentials(t);
   const reviewedProfile = { agentId: "rook", directives: ["Use plain paper."] };
-  for (const mode of ["linked", "cards"]) {
+  for (const config of [undefined, {}, { mode: "off" }, { mode: "off", reviewedProfile }]) {
+    assert.deepEqual(register(config), []);
+  }
+  for (const mode of ["linked", "cards", "synthetic", "synthetic-active", "synthetic-identity", "live"]) {
     for (const extra of [{}, { capture: true }, { reviewedProfile }]) {
       const config = { mode, instance: "studio", ...extra };
       assert.equal(plugin.configSchema.safeParse(config).success, false, mode);
@@ -84,79 +71,74 @@ test("retired modes fail schema validation and register no hooks, even with read
   }
   const config = { mode: "unified", instance: "studio" };
   assert.equal(plugin.configSchema.safeParse(config).success, true);
-  assert.deepEqual(register({ mode: "unified" }), []);
+  for (const invalid of [{ mode: "unified" }, { ...config, instance: "" }, { ...config, discord: "all" }]) {
+    assert.equal(plugin.configSchema.safeParse(invalid).success, false);
+    assert.deepEqual(register(invalid), []);
+  }
   delete process.env.OBSERVATORY_LINK_TOKEN;
-  // Rehearsal credentials must never supply a missing notebook reader.
   assert.deepEqual(register(config), []);
   assert.deepEqual(register({ ...config, reviewedProfile }).map(h => h.hookName), ["agent:bootstrap"]);
 });
 
-function setup(t, withAudience = true) {
-  const typedHooks = register({ mode: "synthetic" });
-  const check = typedHooks[0].handler;
-  if (withAudience) typedHooks[0].handler = (event, ctx) => check(event, { ...ctx, ...audience() });
+test("episodes require an explicit unified capture configuration", () => {
+  const base = { mode: "unified", instance: "studio", episodes: true };
+  for (const config of [base, { ...base, capture: false }, { ...base, capture: true, episodes: "true" },
+    { ...base, mode: "off", capture: true }, { episodes: true }]) {
+    assert.equal(plugin.configSchema.safeParse(config).success, false);
+    assert.deepEqual(register(config), []);
+  }
+  assert.equal(plugin.configSchema.safeParse({ ...base, capture: true }).success, true);
+});
+
+function setup(t) {
+  credentials(t);
+  const typedHooks = register({ mode: "unified", instance: "studio" });
   initializeGlobalHookRunner({ typedHooks });
-  t.after(() => resetGlobalHookRunner());
+  t.after(() => { resetGlobalHookRunner(); mode = "ok"; });
   return getGlobalHookRunner();
 }
 
-test("SDK prompt stays clean; request without audience proof gets nothing", async t => {
-  const runner = setup(t, false);
-  const { prompt } = await build({ ctx: host(), messages: [], prompt: "What now?",
-    developerInstructions: "Policy." });
+test("SDK prompt stays clean; request without sender proof gets nothing", async t => {
+  const runner = setup(t);
+  const { prompt } = await build({ ctx: host(), messages: [], prompt: "What now?", developerInstructions: "Policy." });
   assert.equal(prompt, "What now?");
-  assert.equal(await runner.runBeforeModelRequest(request(), host()), undefined);
+  const event = request();
+  delete event.messages[0].__openclaw.senderIdentity;
+  assert.equal(await runner.runBeforeModelRequest(event, host()), undefined);
 });
 
-test("SDK request replacement is copy-on-write, not a transcript or policy change", async t => {
+test("SDK request replacement is copy-on-write; re-read corrections and withdrawal", async t => {
   const runner = setup(t);
-  const event = request();
-  const saved = structuredClone(event);
-  const ctx = { ...host(), ...audience() };
-  const preflight = async change => {
-    const built = await build({ ctx: { ...host(), ...change }, messages: [],
-      prompt: "What now?", developerInstructions: "Policy." });
-    assert.equal(built.prompt, "What now?");
-    assert.equal(built.developerInstructions, "Policy.");
-  };
-  for (let i = 0; i < 2; i++) {
-    await preflight();
+  const event = request(), saved = structuredClone(event), ctx = host();
+  const built = await build({ ctx, messages: [], prompt: "What now?", developerInstructions: "Policy." });
+  assert.equal(built.prompt, "What now?");
+  assert.equal(built.developerInstructions, "Policy.");
+  for (const [revision, marker, absent] of [["ok", "playful question", "Two options"],
+    ["corrected", "Two options", "playful question"]]) {
+    mode = revision;
     const { payload } = await runner.runBeforeModelRequest(event, ctx);
     assert.deepEqual(event, saved);
     assert.deepEqual(payload.messages[0], saved.payload.messages[0]);
-    assert.equal(payload.messages.at(-1).content.split("playful question").length, 2);
+    assert.equal(payload.messages.at(-1).content.split(marker).length, 2);
+    assert.ok(!payload.messages.at(-1).content.includes(absent));
     assert.ok(payload.messages.at(-1).content.endsWith("What now?"));
-    assert.equal(await runner.runBeforeModelRequest(event, ctx), undefined);
   }
-  for (const change of [{ modelProviderId: "fallback" }, { senderId: "other" },
-    { sessionId: "new" }, { trigger: "heartbeat" }]) {
-    await preflight();
-    assert.equal(await runner.runBeforeModelRequest(event, { ...ctx, ...change }), undefined);
-  }
-  for (const turnTainted of [true, undefined]) {
-    await preflight({ turnTainted });
-    assert.equal(await runner.runBeforeModelRequest(event, ctx), undefined);
-  }
+  mode = "withdrawn";
+  assert.equal(await runner.runBeforeModelRequest(event, ctx), undefined);
+  assert.deepEqual(event, saved);
 });
-
 
 test("socket errors and broader-than-granted replies omit context without cached fallback", async t => {
   const runner = setup(t);
-  t.after(() => { mode = "ok"; });
   for (mode of ["ok", "extra", "redirect", "malformed", "oversized", "stall"]) {
     await build({ ctx: host(), messages: [], prompt: "What now?", developerInstructions: "Policy." });
-    const out = await runner.runBeforeModelRequest(request(), { ...host(), ...audience() });
+    const out = await runner.runBeforeModelRequest(request(), host());
     assert.equal(Boolean(out?.payload), mode === "ok", mode);
   }
 });
 
 test("unified: only the model request hook gets the bounded read budget plus validation time", t => {
-  process.env.OBSERVATORY_LINK_SOCKET = socket;
-  process.env.OBSERVATORY_LINK_TOKEN = "a".repeat(64);
-  t.after(() => {
-    delete process.env.OBSERVATORY_LINK_SOCKET;
-    delete process.env.OBSERVATORY_LINK_TOKEN;
-  });
+  credentials(t);
   const config = { mode: "unified", instance: "studio" };
   for (const readTimeoutMs of [0, -1, 2001, 100.5, "1500"]) {
     assert.deepEqual(register({ ...config, readTimeoutMs }), []);
@@ -169,7 +151,6 @@ test("unified: only the model request hook gets the bounded read budget plus val
     assert.equal(build.timeoutMs, 500);
     assert.equal(request.timeoutMs, budget + 200);
   }
-  assert.equal(register({ mode: "synthetic" })[1].timeoutMs, 500);
 });
 
 test("unified registration: two private sockets, exact 64 KiB boundary, explicit capture only", async t => {
@@ -198,12 +179,8 @@ test("unified registration: two private sockets, exact 64 KiB boundary, explicit
     OBSERVATORY_CAPTURE_SOCKET: capture, OBSERVATORY_CAPTURE_TOKEN: "b".repeat(64) };
   Object.assign(process.env, env);
   t.after(() => { for (const key of Object.keys(env)) delete process.env[key]; });
-  assert.deepEqual(register({ mode: "synthetic-identity", instance: "studio", capture: true }), []);
-  const ctx = { agentId: "rook", sessionKey: "agent:rook:main", sessionId: "page", runId: "run", trigger: "user",
-    channel: "webchat", messageProvider: "webchat", turnTainted: false, hookInvocation: { assertActive() {} } };
-  const event = request("Where next?");
-  event.messages[0].__openclaw = { senderId: "kit", senderIdentity: { type: "profile", id: "kit" },
-    requesterOrigin: { sessionKey: ctx.sessionKey, chatType: "direct", messageProvider: "webchat", operatorProfileId: "kit" } };
+  const ctx = { ...host(), hookInvocation: { assertActive() {} } };
+  const event = request("Where next?", ctx);
   async function run(config, tail = []) {
     const [check, attach, end] = register({ mode: "unified", instance: "studio", ...config });
     check.handler({ prompt: "Where next?" }, ctx);

@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from pydantic import ValidationError
 
 from . import foundations, identities, spaces
-from .processor import Reject
+from .common import Reject
 
 
 class FirstContact(spaces.Contact):

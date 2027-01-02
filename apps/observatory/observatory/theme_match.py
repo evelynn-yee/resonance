@@ -77,17 +77,14 @@ def _relations(worker, kind, entries, checkpoint, *, seed_pass=False):
     checkpoint()
     pairs = _pairs(worker.embedder,entries,checkpoint,seed_pass=seed_pass)
     results, pending = {}, []
-    cache = getattr(model,'theme_cache',None)
     for i,j in pairs:
         a,b = entries[i],entries[j]
         payload = dict(left=a['text'],right=b['text'])
         refs = tuple(dict.fromkeys(a['refs'] + b['refs']))
-        key = None
-        if cache:
-            key,hit = cache(kind,role,COMPARE,payload,refs,worker.embedder,seed_pass)
-            if hit is not None:
-                results[i,j] = hit
-                continue
+        key, hit = model.theme_cache(kind,role,COMPARE,payload,refs,worker.embedder,seed_pass)
+        if hit is not None:
+            results[i,j] = hit
+            continue
         pending.append(((i,j),payload,key,refs))
     while pending:
         data, schema = {}, {}

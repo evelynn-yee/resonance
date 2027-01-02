@@ -1,107 +1,32 @@
-# Observatory · Unraid handoff
+# Observatory · owner notebook
 
-**Development source · schema 22.** The published **0.5.1** scoring pilot does
-not include this notebook. Use the README inside that release for installation.
-The source version and local `observatory:0.5.1` tag still match the pilot;
-neither identifies a compatible database. Record the full commit and image ID.
-
-Choose **one** installation path:
-
-- **Source checkout:** [Fresh install](#fresh-install) below uses the ordinary
-  `compose.yaml`. It starts the web service only, on loopback port 8765 by default.
-- **Development beta ZIP:** verify the checksum, read `BETA.txt` and use the
-  supplied commit-tagged image, not `--build` or a stable registry override.
-  Copy `.env.example` to `.env`, set a new password and prepare separate mounts
-  as below, using the beta paths (`observatory-beta`) and port (18765).
-  Run `docker compose -p observatory-beta config -q`, then
-  `docker compose -p observatory-beta pull` and
-  `docker compose -p observatory-beta up -d --no-build`. Keep that project name
-  on subsequent commands. See `docs/betas.md` in the checkout.
-- **Private notebook rehearsal:** use the separate pilot guide in `docs/pilot-deployment.md`
-  or the source starter's own README. Its single container uses Unix sockets,
-  no published ports and optional supervised processes. The ordinary web ZIP
-  does not contain that launcher, its overlays or `set-model.sh`.
-
-Observatory uses SQLite WAL and separate config and data mounts. It does not
-train models or send data to Distillery. Choose a workflow:
-
-- **Dashboard** (`/`): run 18 preset cases offline or configure a llama.cpp
-  scoring profile and review Inbox jobs. This sandbox does not feed the notebook.
-- **Memory notebook** (`/notebook`): manage observer spaces, contacts and
-  linked accounts, edit optional [foundations](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#dream-0), queue original reports and inspect the resulting memories.
-  Processing needs a separate worker. Default Compose starts neither that worker nor
-  an OpenClaw reader or writer. Collection is off by default.
-
-Use invented examples for trials. Keep authorized personal data outside the
-checkout. A scope label is **not** a network control: Inbox sends evidence to
-its active scorer and the notebook worker sends text to its configured models.
-Check saved prompts and destinations first. The included prompt is a generic
-demo; no private scoring policy, credentials or model weights are included.
+Open `/` or `/notebook` to keep an observer’s account of what happened and
+how their understanding changed. You can create a space, add starting cards
+and record an invented report without a model. **The web service alone does
+not interpret reports, run dreams, connect to OpenClaw or train a model.**
 
 ## Schema 22 · new mounts
 
-Startup never migrates a database. For a stopped schema 20 or 21 installation,
-follow `docs/notebook-maintenance.md` in the matching checkout.
-Preserve both stopped directories and their matching build. For a fresh install,
-use **new empty paths** and create links explicitly. For a restore or upgrade,
-verify the new pair and review existing links before enabling access. Never
-erase old data or edit a schema number to make it load. FTS5 is required.
+Start with **two new empty, non-nested directories** for config and data.
+Use a local filesystem with SQLite WAL support. The application requires FTS5. There is no
+upgrade path. For [cold recovery](#cold-backup-and-restore), keep the exact
+build, both mounts and your private deployment settings together. Record the
+full commit and image ID. Neither a version label nor a schema number alone
+identifies a compatible build.
 
-The four memory values are original experience, original interpretation,
-mutable salience (0–100) and creation time. Supported mundane observations
-are kept. Dreaming rates them in context, then writes a cited paragraph or
-unknown for each card field. It never treats earlier cards as fresh evidence.
-Optional compaction hides redundant readings behind an original example; it
-is reversible, off by default, and does not save disk space. At first use the
-trigger is 5,000 visible readings, target 3,500 and age floor 30 days. Pinning
-protects an interpretation from compaction. **Restore all & turn off compaction**
-releases archive links; a cold backup restore preserves the compaction policy.
-Archived readings still inform future dreams.
+Choose one installation:
 
-## Memory notebook
-
-Full dreams now use [hybrid dreaming](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#hybrid-dreaming)
-by default. Check processing permissions for journal candidates before restarting.
-For the earlier taxonomy use `--classic` on `run` or `dream` in a classic space.
-For standalone scheduled `run`, `--incremental` selects classic unless you also
-pass `--hybrid`. Supply the interval, revision, full-pass cycle and reflection
-limit. The private pilot launcher always selects hybrid when processing is on.
-
-[Episode capture](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes) is experimental
-and off by default. It requires **Allow episodes** rather than **Allow capture**,
-plus explicit plugin and writer configuration. Use invented material only for
-now. The first [evaluation](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-episodes) found missed
-boundaries and unreliable transfer across topics.
-
-Choose **+ New space** for a stable observer ID. You can add starting values
-and a first contact at creation. In **Contacts, foundations & linked accounts**,
-add local contacts, then link the observer's agent account and
-partners' exact accounts. Display names and aliases do not authenticate anyone.
-Use **+ New report** for original wording only. Person means the contact's
-report; Soul and Relationship require the observer's own report. Confirm
-permission for storage and all configured processors. Inspect receipts,
-queue outcomes, interpretations, contextual scores, cited cards and dream runs.
-Use **View & edit card** to adjust or hide an eligible value. **Reset** removes
-an override. These edits change presentation, not evidence. Correct or withdraw
-the original report to fix a source error. Pending or held updates can withhold
-an affected card until review or a successful dream.
-
-Under **Collection, recall & dreaming**, pausing stops intake and processing,
-clears capture and cancels a pending dream, but leaves reads separate. Hiding
-recall also disables capture. Resuming or showing recall does not re-enable
-capture. These controls do not start services or recall requests already sent.
-The dashboard pause is independent.
-
-For an isolated development setup, see the [worker and connector guide](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first)
-and **Owner notebook** in `contracts/README.md` in the
-matching Resonance checkout. Only plugin mode `unified` with an explicit
-`OBSERVATORY_RECALL=unified` on the reader is supported. Old modes fail closed.
-Do not enable it on a production profile.
+- **Source or development beta:** follow [Fresh install](#fresh-install) below.
+  This starts only the web notebook.
+- **Private pilot:** use the matching source starter’s `README.md` and
+  `operator-guide.md` instead, or `docs/pilot-deployment.md` in the repository.
+  Its single container can also run the notebook worker and private connector
+  sockets. The web ZIP does not include the pilot launcher or model installer.
 
 ## Fresh install
 
-For an ordinary **source** install use Docker Compose v2 with build access to
-Python's image and PyPI. No host Python or GPU is needed for the web service.
+Use Docker Compose v2. A source build needs access to the Python base image
+and PyPI. The web service needs neither a host Python installation nor a GPU.
 Keep source outside the two mounts. Include dotfiles. In `apps/observatory`
 or the standalone directory run `cp -n .env.example .env`.
 Set `OBSERVATORY_PASSWORD` to a unique random ASCII password of 16+ characters
@@ -116,129 +41,126 @@ run as administrator:
     # Replace 23001:23001 with the dedicated IDs configured in .env.
     install -d -m 0700 -o 23001 -g 23001 /mnt/cache/appdata/observatory/config /mnt/cache/appdata/observatory/data
 
-The example binds 127.0.0.1:8765 on Unraid. Use a secure tunnel, or set BIND_IP
-to your Unraid LAN address on a trusted private network. HTTP Basic auth is NOT
-encryption: prefer TLS or a tunnel, never expose this service to the internet.
+Keep `BIND_IP=127.0.0.1`. Use a secure tunnel for remote access; HTTP Basic
+authentication does not encrypt traffic. Never expose the service to the internet.
 Only the two health endpoints are anonymous. Docker administrators can see
 environment secrets. Run one web process and at most one notebook worker per space.
 
-## Start
+### Start from source
 
-For the source checkout only, make sure the local `observatory:0.5.1` tag is
-not needed by another installation. Stop on a failed build; do not start an
-older image against the new mounts.
+Check that the local image tag in `compose.yaml` is not needed elsewhere.
+Stop on a failed build; do not run an older image against the new mounts.
 
-    docker compose config -q
-    docker compose build observatory
-    docker compose up -d --no-build --pull never
-    docker compose ps
-    docker compose logs --tail 40 observatory
+```sh
+docker compose config -q
+docker compose build observatory
+docker compose up -d --no-build --pull never
+docker compose ps
+docker compose logs --tail 40 observatory
+```
 
-Open http://YOUR-UNRAID-IP:8765/ for a LAN bind, or the forwarded local address
-for a tunnel. Log in as owner. Readiness checks storage and the dashboard
-queue thread, not the model. No active profile is expected initially. The ordinary
-Compose service uses `restart: unless-stopped`; stop it explicitly for maintenance.
+Open `http://127.0.0.1:8765/` locally or forward that port over SSH.
 
-### Connect an existing llama.cpp server
+### Start from a development beta ZIP
 
-Either use your host LAN address and llama.cpp's published port, or attach to
-the existing user-defined Docker bridge. For the bridge set SHARED_NETWORK in
-.env to its exact name and use the following form for **every** command:
+Verify the ZIP checksum before extraction. Read `BETA.txt` and follow the
+mount and password steps above with separate beta paths and port 18765.
+Use the supplied commit-tagged image, not a local build or stable override:
 
-    docker compose -f compose.yaml -f compose.network.yaml config -q
-    docker compose -f compose.yaml -f compose.network.yaml build observatory
-    docker compose -f compose.yaml -f compose.network.yaml up -d --no-build --pull never
+```sh
+docker compose -p observatory-beta config -q
+docker compose -p observatory-beta pull
+docker compose -p observatory-beta up -d --no-build
+docker compose -p observatory-beta ps
+```
 
-Use the server's Docker network alias and internal port, e.g.
-http://llama-server:8080. Localhost inside Observatory is not the model container.
-Optional LLAMA_ORIGIN locks scoring to one exact origin (scheme, hostname, port,
-no /v1, no trailing slash). Set it if using LLAMA_KEY: that key is sent only
-to this origin. Do not put credentials in URLs or profiles. No proxy inheritance,
-redirects, cloud fallback or model installation. With no origin lock, the owner
-can choose a destination in Profiles. Verify it before every live experiment.
+Open `http://127.0.0.1:18765/` locally or through a tunnel. Keep
+`-p observatory-beta` on subsequent commands.
 
-### Scoring sandbox workflow
+## Try a notebook
 
-1. **Overview:** Rename instance and Run check. Note the check ID. Check 18 cases
-   runs preset scores locally; expect 18/18, including 11 retained records,
-   two REVIEW and two PROTECT (four open assessments). Repeated runs reuse IDs.
-   These are not model accuracy numbers.
-2. **Profiles:** enter a URL, Find models, select the intended ID (the first
-   suggestion may be an embedding model). Review the exact prompt. Save draft
-   writes one working copy; keep working profiles out of uploads.
-   Validate live tests a hidden constraint and one synthetic response. Activate
-   repeats validation and saves an immutable snapshot. A successful response
-   validates format, not judgment. The active pointer and history are in SQLite;
-   drafts and content-addressed revisions are under /config. Do not edit a
-   revision in place. Restore the original file or activate a new validated copy.
-3. **Test bench:** clone active, change the KEEP threshold or prompt, and run
-   one observation or 18 synthetic fixtures with Compare checked. The bench uses
-   the editor's current working copy, not necessarily the saved draft. It sends
-   evidence, never reference answers, and displays flags, changes, latency and raw
-   output without creating jobs or records. Each compared case makes two requests,
-   sequentially. The examples are generic sandbox versions, not the private suite.
-   The run stops on invalid output. No tuning or selection is automatic.
-4. **Output:** select either a closed JSON Schema (required fields only; no
-   external references) or GBNF producing JSON. Rename or nest fields using a
-   map such as {"E":"ratings.emotion"}. Update the prompt too. Routing always
-   requires seven 0–3 integers, three booleans and a short reason. Unsupported
-   shapes may fail validation; no unconstrained fallback. Notes are documentation.
-   Threshold changes affect only KEEP, not REVIEW/PROTECT precedence.
-   Roll back by selecting a saved revision. Earlier records keep their decisions.
-5. **Inbox:** choose the data type for one observation or import JSONL with a `scope` on each line (`personal` or `synthetic`). For a
-   reflection supply a parent job ID. A parent link does not copy its text;
-   include only relevant prior evidence separately. An import is sequential
-   (100 lines, 1 MB max); earlier accepted lines remain if one fails. Retry
-   unmodified lines with their stable IDs. Correct conflicting IDs explicitly.
-   Search and filter by UTC date, origin, outcome or revision. Click a job to
-   inspect its scores, rule and links. PASS drops the working text and reason;
-   this is not secure erasure of SQLite pages. Use opaque non-content IDs.
-   Human assessments are separate audit notes, not automatic promotions,
-   deletions or policy edits. An unresolved live REVIEW can be retried as a
-   linked new job with the current profile. Neither job replaces the other.
-6. Pause prevents new live work; an in-flight request may finish. Transport
-   and validation failures send the item to REVIEW and pause further inference.
-   Restore connectivity and Resume (revalidates). Earlier queued jobs keep their
-   original server and revision. Local diagnostics and browsing still work.
+1. Log in as `owner`. Choose **+ New space**, use `wren` as the observer
+   and add `kit` as a contact with the label `Kit`. Optional starting values are the owner’s
+   background notes, not learned facts. Under **Contacts, foundations &
+   linked accounts**, check the space ID and contact. No account links are
+   required for a manual report.
+2. Choose **+ New report**. For an invented Person report from Kit, try
+   *I prefer paper maps when the trail is unfamiliar.* Use synthetic scope.
+   Person means the contact spoke; Soul and Relationship require the observer’s
+   own report. Confirm authority to store and process the text. A scope label
+   alone does not authorize a model destination.
+3. Check the receipt. **Pending is expected without a worker.** Recreate the
+   web service using `docker compose up -d --no-build --force-recreate` and
+   verify the same space and receipt return. Check `/health/ready` for web
+   readiness, not model availability. If the notebook looks empty, check
+   both mount paths and their owners before entering more data.
+4. With an authorized worker, follow the receipt to its interpretation or
+   review outcome. Compare the wording with the source. Correct or withdraw
+   the report to fix a source error. **View & edit card** changes only the
+   direct display; **Reset** removes an adjustment. Neither changes evidence.
+   Pending or held updates can withhold a card.
 
-### API and testing
+### Dreaming and review
 
-Owner-authenticated `/openapi.json` describes the routes. Send `X-Observatory: 1`
-on writes and on **every** directory and notebook API call, including GET.
-The header does not replace owner authentication. Optionally set
-`OBSERVATORY_INGEST` to a distinct random 24+ character
-token for POST /api/v1/intake only (Authorization: Bearer TOKEN). It cannot
-browse, edit or override. Grant it only to an intake client trusted to submit data to the configured scorer.
-With an active profile, this example prompts for the owner password:
+Under **Collection, recall & dreaming**, **Dream now** asks the running worker
+for an incremental pass. It can reuse unchanged work even when the dream
+interval is blank. **Full rebuild** bypasses salience and reduction caches,
+reconsiders all current interpretations (including archived ones) and rechecks
+surviving journal candidates. It does not reinterpret or delete original
+reports, change starting values or rewrite past revisions. Adjustments to learned
+text expire when that card is replaced. Choose **Cancel dream** to cancel either
+pending request. No button starts a worker or schedules recurring dreams.
 
-    head -n 1 examples.jsonl | curl -fsS -u owner -H 'X-Observatory: 1' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8765/api/v1/intake
+Dreams assess salience in context and publish cited foundations and themes
+alongside an owner-only journal. A previous card is never new evidence.
+Optional compaction groups redundant readings behind an original example;
+it is off by default and does not save disk space. Pin an interpretation to
+protect it from compaction. **Restore all & turn off compaction** releases
+archive links; a cold backup restore preserves the policy.
 
-Expect 202 and an id. GET /api/v1/jobs/ID reports status. The older /api/v1/jobs
-POST is for preset case IDs, not live inference. The separate host-only
-observatory.submit module is a mock diagnostic; its privileged overrides are not
-available over HTTP. Run the integration suite from the source folder in a
-Python 3.13 environment with requirements.txt installed:
+### Optional processing and OpenClaw
 
-    python -m unittest discover -s tests -v
+The private pilot starts with the web interface only. **Model setup**
+(`/model-setup`) prepares commands, not credentials or live settings. The
+worker needs all ten per-role model bindings. Review recipients, budget and
+pending work first. Direct OpenAI calls require explicit authorization.
 
-For optional live evaluation, use only a trusted local llama.cpp endpoint.
-Run `python -m observatory.evaluate --url http://127.0.0.1:8080 --model MODEL_ID`
-in the same environment. This sends the generic demo prompt and built-in
-synthetic cases only. It does not accept external policy bundles.
+Test the [OpenClaw connector](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector)
+with `unified`, invented accounts and a disposable host. Link exact observer
+and contact accounts; display names and aliases do not authenticate anyone.
+Reading and writing use separate private sockets. New spaces permit recall,
+but the reader is off by default. Check all linked accounts before starting
+it. Collection is off by default.
+**Allow capture** is for eligible human messages only. [Episode capture](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes)
+requires a matching plugin and writer plus **Allow episodes** to include the
+final assistant reply. Pausing stops intake and processing, disables capture
+and cancels a pending dream but leaves recall separate. Changing recall also
+disables capture. Resuming does not reauthorize it or retract sent requests.
 
-### Cold backup and restore
+## Owner API and tests
 
-Pause both live scoring and notebook work. Stop the connector, reader,
-writer, worker and web service (`docker compose stop` for ordinary Compose).
-Disable restarts and verify clean shutdown. A web-only restart **can process
-queued scoring jobs** independently of notebook permissions. Keep network
-access blocked until destinations and pending jobs have been reviewed.
+Use owner authentication for `/openapi.json`. Send `X-Observatory: 1` in
+addition to Basic authentication on every directory and notebook API request,
+including GET. For example, this prompts for the owner password:
 
-Use `docs/notebook-maintenance.md` in the
-matching checkout. For a standalone schema 22 source tree the same modules
-are included. From the app directory with Python 3.13 and `requirements.txt`
-installed, set `BUILD` to the recorded full lowercase commit or `sha256:` image
-ID and `CONFIG_PATH` and `DATA_PATH` to the actual stopped mounts in your shell.
+```sh
+curl -fsS -u owner -H 'X-Observatory: 1' http://127.0.0.1:8765/api/v1/spaces
+```
+
+For the full contract see `contracts/README.md` in the matching checkout.
+Run the offline suite from the app directory with Python 3.13 and
+`requirements.txt` installed: `python -m unittest discover -s tests -v`.
+
+## Cold backup and restore
+
+Disable restarts and stop all access, including any connector, reader, writer,
+worker and web service (`docker compose stop` for ordinary Compose). Verify
+clean shutdown. `--stopped` is your confirmation, not a lock. The web service
+uses `restart: unless-stopped`; stop it explicitly before copying state.
+
+The maintenance commands are included in the standalone source tree. From the
+app directory with Python 3.13 and `requirements.txt` installed, set `BUILD`
+to the recorded full lowercase commit or `sha256:` image ID and `CONFIG_PATH` and `DATA_PATH` to the actual stopped mounts in your shell.
 Use existing private parents and **unused** output paths outside the checkout.
 Do not source `.env` or include credentials in the snapshot.
 
@@ -261,26 +183,8 @@ Stop on any error. Never delete SQLite sidecars to pass a check. Compare
 start on the snapshot. Restore disables capture, not recall or queued work.
 Check ownership, links, withdrawals, grants and known markers on the new pair
 before repointing **both** mounts while stopped. Restore with the matching
-build; the verifier does not migrate. Keep older schemas with their original
-builds unless following the separate schema 20/21 upgrade procedure.
-
-### Unraid acceptance checklist (still requires Docker host)
-
-- Build and confirm healthy. Test authenticated LAN/tunnel access.
-- Save an instance name and add a check. Run `docker compose up -d --force-recreate`
-  and verify both the name and check ID survive.
-- Connect to the separate llama.cpp container. Activate, submit a synthetic
-  example and inspect the result. A valid PASS has no retained record.
-- Verify rollback and old decisions. Restore a stopped backup into new paths,
-  compare markers, submit another example. Do not use real private material.
-
-Troubleshooting: missing mount → pre-create both paths and check IDs.
-401 → username owner and password in the running container; recreate after
-.env changes. Invalid settings → repair or restore settings.json; do not
-discard the database. No models → check bridge alias, port, origin lock,
-credentials and /v1/models. A listed alias can be unloaded. Invalid constraint
-→ check llama.cpp build, prompt, grammar and field mapping. Context budget is a
-conservative UTF-8 estimate plus response allowance, not exact tokenization;
-reduce input or verify server capacity before increasing it. No auto-truncation.
+build only. Reconcile corrections, withdrawals and permissions since the
+snapshot before reconnecting anything. If a check fails, leave both originals
+intact and consult `docs/notebook-maintenance.md` in the matching checkout.
 
 [Licensing](LICENSING.md) · Software: AGPL-3.0-only · Documentation: CC BY-SA 4.0

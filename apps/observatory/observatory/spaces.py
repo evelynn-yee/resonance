@@ -7,8 +7,8 @@ from uuid import uuid4
 from pydantic import Field, field_validator
 
 from .policy import Identifier, Strict
-from .processor import Reject
-from .storage import SCHEMA_VERSION, Store
+from .common import Reject
+from .storage import Store
 
 Label = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$")]
 
@@ -65,21 +65,14 @@ def lookup(root, sid):
 
 def require_current(root):
     """Services attach only to a consistent installation."""
-    def check(store):
-        with store.connection() as db:
-            if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
-                raise RuntimeError('Choose fresh or upgraded schema 22 stores before starting notebook services')
-
-    check(root)
+    root.status()
     for row in registry(root):
-        check(lookup(root, row['id']))
+        lookup(root, row['id']).status()
 
 
 def recover(root):
     for row in registry(root):
-        store = lookup(root, row["id"])
-        store.settings()
-        store.start()
+        lookup(root, row['id']).start()
 
 
 def create(root, agent, *, contact=None, cards=()):

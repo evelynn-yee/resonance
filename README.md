@@ -28,13 +28,10 @@ We don't yet know how reliably the second works.
 
 ## Three tools, three decisions
 
-1. **[Observatory](apps/observatory/README.md) · What should we remember?** Inspect
-   how a memory processor handles observations, conflicting evidence
-   and uncertainty. Try its 18 preset cases without a model. The separate
-   [development notebook](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first) manages spaces, account links
-   and optional starting cards alongside learned ones. Schema 22 starts on new mounts or a
-   [verified offline copy](docs/notebook-maintenance.md) of schema 20 or 21.
-   Keep earlier databases with their original build.
+1. **[Observatory](apps/observatory/README.md) · What should we remember?** Create an
+   [notebook](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first) for an observer, link accounts and record what someone said. Inspect
+   how a worker interprets reports and builds a cited view of the observer,
+   a person or their relationship. Correct or withdraw a source when needed.
 2. **[Distillery](apps/distillery/README.md) · What could we learn?** Read a proposed
    interpretation next to its counterexamples. Revise or reject it, then review
    individual training examples before exporting them.
@@ -51,18 +48,22 @@ Distillery can export a ZIP that Forge imports manually. No step deploys a model
 
 ## Choose a build
 
-- **Published Observatory 0.5.1:** scoring exercises only. Follow the README
-  included with that release, not the notebook instructions on `develop`.
-- **Development source or a [beta](docs/betas.md) of this revision:** the web
-  app also includes the schema 22 notebook. The default Compose stack starts
-  neither the notebook worker nor the OpenClaw reader or writer.
-- **[Private notebook pilot](docs/pilot-deployment.md):** a separate build
-  runs one container with independently enabled roles. Start with the web
-  interface only. The [OpenClaw plugin](plugins/openclaw-observatory/README.md)
-  runs in the host, not in that container.
+Start Observatory with **two new, empty mounts** for schema 22. Record the
+exact commit and image ID; a version label alone cannot identify a compatible
+build. [Cold recovery](docs/notebook-maintenance.md) restores a matched pair
+with the same build only. There is no upgrade path.
+
+- **[Web notebook](apps/observatory/README.md)** — use source or a [development
+  beta](docs/betas.md) of this revision. Open `/` or `/notebook` to create a
+  space and try an invented report. No model is needed. Reports wait for a
+  worker; the web service alone does not process them.
+- **[Private notebook pilot](docs/pilot-deployment.md)** — start with the same
+  owner interface, then enable a worker, reader or writer as needed in one
+  supervised container. The [OpenClaw plugin](plugins/openclaw-observatory/README.md)
+  runs separately in the host. Test `unified` with invented accounts first.
 
 Conversation capture is off by default. It requires a verified identity,
-a separate writer and per-space permission. Human-only capture queues the
+a successful bound read, a separate writer and per-space permission. Human-only capture queues the
 original message for screening. Episode capture additionally requires explicit
 permission to include the final visible reply. Neither mode trains a model.
 
@@ -79,7 +80,7 @@ permission to include the final visible reply. Neither mode trains a model.
 
 ### Versioned operating guides
 
-- [Notebook pilot](docs/pilot-deployment.md) · [Unraid quick start](apps/observatory/deploy/unraid.md) · [Cold backup, upgrade and restore](docs/notebook-maintenance.md)
+- [Notebook pilot](docs/pilot-deployment.md) · [Unraid quick start](apps/observatory/deploy/unraid.md) · [Cold backup, validation and restore](docs/notebook-maintenance.md)
 - [OpenClaw setup and offline checks](plugins/openclaw-observatory/README.md) · [Owner API](contracts/README.md#owner-notebook-schema-22)
 
 [Deployment](deploy/README.md) · [Testing and contributions](CONTRIBUTING.md) ·

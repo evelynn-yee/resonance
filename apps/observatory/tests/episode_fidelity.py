@@ -1,8 +1,40 @@
 """Offline, single-scope episode rehearsal. No model, store or connector."""
 from collections import Counter
+from dataclasses import dataclass
 import re
 
-from test_connector_rehearsal import Turn, group
+
+@dataclass(frozen=True)
+class Turn:
+    source: str
+    agent: str = "rook"
+    participant: str = "kit"
+    session: str = "studio"
+    window: str = "first-opt-in"
+    task: str = "repair"
+    correction: bool = False
+    delivered: bool = True
+    contribute: bool = True
+
+
+def group(turns):
+    """Use supplied task and correction labels, never infer a topic from message count."""
+    accepted = {}
+    for turn in turns:
+        source = turn.agent, turn.participant, turn.session, turn.source
+        if source in accepted and accepted[source] != turn:
+            raise ValueError("conflicting replay")
+        accepted[source] = turn
+    episodes = {}
+    for turn in accepted.values():
+        if not turn.delivered or not turn.contribute:
+            continue
+        key = (turn.agent, turn.participant, turn.session, turn.window, turn.task)
+        episode = episodes.setdefault(key, {"sources": [], "review": []})
+        episode["sources"].append(turn.source)
+        if turn.correction:
+            episode["review"].append(turn.source)
+    return episodes
 
 
 def episode(messages):

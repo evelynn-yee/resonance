@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { formatUnified } from './current-cards.js';
-import { exact } from './reader.js';
+import { exact } from './shape.js';
 import { boundHooks, conversation } from './identity.js';
 
 const cueUnits = 2000; // UTF-16 units per cue, not the episode code point limit.

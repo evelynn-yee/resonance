@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 import test_foundation
 from observatory import identities, spaces, storage
 from observatory.verify import verify
-from observatory.processor import Reject
+from observatory.common import Reject
 
 
 def account(key, kind="human", harness="paper", instance="stage"):

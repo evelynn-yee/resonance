@@ -6,11 +6,11 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from . import corrections, memory_store as ms, spaces
-from .fields import FOUNDATIONS, HYBRID_PROJECTED, PROJECTED, THEMES
+from .fields import FOUNDATIONS, PROJECTED, THEMES
 from .memory_text import WITHDRAWAL
 from .identities import Exact
 from .policy import Identifier
-from .processor import Reject, now
+from .common import Reject, now
 
 Kind = Literal['soul', 'person', 'relationship']
 
@@ -341,8 +341,7 @@ def _verify_overrides(db, subject, kind, state, edits):
         if not row:
             raise ValueError('Missing card')
         body = json.loads(row[0])
-        allowed = HYBRID_PROJECTED if 'journal' in body else PROJECTED
-        if not edits.learned.keys() <= set(allowed[kind]):
+        if not edits.learned.keys() <= set(PROJECTED[kind]):
             raise ValueError('Unknown field')
         for field,value in edits.learned.items():
             _validate(body['fields'][field],value)

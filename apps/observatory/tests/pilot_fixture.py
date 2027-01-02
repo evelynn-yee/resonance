@@ -1,5 +1,4 @@
 """Synthetic fixture I/O shared by the local tests and the isolated Docker probe."""
-import json
 import secrets
 
 import httpx
@@ -19,9 +18,11 @@ class PilotIO:
         save(root/'REVISION', REVISION)
         for folder in ('config', 'data', 'keys', 'sockets'):
             (root/folder).mkdir(mode=0o700)
-        for role in ('web', 'reader', 'writer', 'worker'):
+        from observatory.model_routes import AREAS
+        for role in ('web', 'reader', 'writer'):
             save(root/'keys'/role, secrets.token_hex(32))
-        save(root/'keys/profile.json', json.dumps(dict(url='http://pilot-model:8080', model='fixture')))
+        for area in AREAS:
+            save(root/'keys'/('model-'+area), 'llama/fixture\n'+secrets.token_hex(32))
         return root
 
     def path(self, role):

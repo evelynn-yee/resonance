@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from . import spaces
 from .policy import Identifier
-from .processor import Reject
+from .common import Reject
 
 
 class Exact(BaseModel):

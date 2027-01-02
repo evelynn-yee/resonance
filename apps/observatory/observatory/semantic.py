@@ -1,14 +1,12 @@
 """Batch embeddings for the memory worker and bounded single-cue queries for recall."""
 import json
 import math
-import os
 import threading
 import time
 from concurrent.futures import Future
 
 import httpx
 
-from .llama import Profile
 from .policy import _unique
 
 
@@ -32,23 +30,20 @@ def vectors(data, model, count):
 
 
 class Semantic:
-    def __init__(self, profile, budget_ms=100, *, key=None, revision=None, context=None, timeout=None):
+    def __init__(self, profile, budget_ms=100, *, key, revision, context=None, timeout):
         if not 1 <= budget_ms <= 150:
             raise ValueError('Embedding budget must be 1–150 ms')
         self.profile = profile
         self._origin = profile.url
         self._context = context  # Optional conservative per-input UTF-8 byte budget.
-        self._timeout = timeout if timeout is not None else (
-            60 if revision and revision.startswith('openai:') else .25)
+        self._timeout = timeout
         self.budget = budget_ms / 1000
         self.gate = threading.Lock()
         self.retry = 0
-        headers = {}
+        if not key or not revision:
+            raise ValueError('Expected a credential and embedding revision')
         self.revision = revision
-        if key is not None:
-            headers['Authorization'] = 'Bearer ' + key
-        elif os.getenv('LLAMA_KEY') and profile.url == os.getenv('LLAMA_KEY_ORIGIN'):
-            headers['Authorization'] = 'Bearer ' + os.environ['LLAMA_KEY']
+        headers = {'Authorization': 'Bearer ' + key}
         self.client = httpx.Client(headers=headers, trust_env=False, follow_redirects=False, timeout=self._timeout)
 
     def embed(self, texts):
@@ -97,10 +92,3 @@ class Semantic:
         except TimeoutError:
             self.retry = time.monotonic() + 5
             return None
-
-
-def configured():
-    url = os.getenv('OBSERVATORY_EMBED_URL')
-    if url:
-        return Semantic(Profile(url=url, model=os.environ['OBSERVATORY_EMBED_MODEL']),
-                        int(os.getenv('OBSERVATORY_EMBED_MS', '100')))

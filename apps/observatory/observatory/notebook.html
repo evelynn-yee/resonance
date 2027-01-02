@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Memory notebook · Observatory</title>
-<link rel="stylesheet" href="/static/dashboard.css">
+<link rel="stylesheet" href="/static/base.css">
 <link rel="stylesheet" href="/static/notebook.css">
 <script defer src="/static/notebook.js"></script>
 </head>
 <body>
-<header><div class="wrap bar"><a class="brand" href="/">✦ Observatory</a><a href="/model-setup">Model setup</a><a href="/">Dashboard ↗</a></div></header>
+<header><div class="wrap bar"><a class="brand" href="/">✦ Observatory</a><a href="/model-setup">Model setup</a></div></header>
 <main class="wrap">
 <div class="heading"><div><p class="eyebrow">Owner · Unified memory</p><h1>Memory notebook</h1></div>
 <div class="nb-row"><label>Observer <select id="space" disabled></select></label>
@@ -30,6 +30,8 @@
 <details id="controls"><summary>Collection, recall &amp; dreaming</summary>
 <p>These permissions apply to this space only. They do not start services. Capture needs a separate writer, plugin and validated read. Allow capture saves human text only. Allow episodes also saves the final assistant reply. Only allow a mode if all eligible material is cleared for storage and every configured processor.</p>
 <div id="switches" class="nb-row"></div>
+<p><strong>Dream now</strong> reviews current interpretations and reuses unchanged work when available. <strong>Full rebuild</strong> recalculates scores and rechecks journal entries without reusing cached results. It can take longer and cost more.</p>
+<p>Both requests wait for the worker to finish intake. Original reports and starting values stay intact. A new card revision ends adjustments to the previous learned text.</p>
 <p>Pause stops intake and worker processing, clears capture permission and cancels a queued dream. Recall stays separate. Requests already sent to a provider cannot be recalled. Stop external services separately.</p>
 </details>
 <details id="compaction"><summary>Compaction <span id="compactStatus"></span></summary>
@@ -67,7 +69,7 @@
 <div id="seedOverrides"></div>
 <div id="seedFields"></div>
 <div class="nb-row spread"><h2>Custom themes</h2><button type="button" id="addTheme" class="secondary">+ Add theme</button></div>
-<small>Give independent interests their own labels so each can develop separately. Up to 15 themes share space with learned ones. If semantic matching is enabled, dreams compare these descriptions using the configured embedding service and local scorer.</small>
+<small>Give independent interests their own labels so each can develop separately. Up to 15 themes share space with learned ones. If semantic matching is enabled, dreams compare these descriptions using the configured embedding service and comparison model.</small>
 <div id="seedThemes"></div>
 <details id="seedPreview"><summary>Compare with today’s card</summary><div id="seedCurrent"></div></details>
 <div class="nb-row" id="seedHistory"></div>

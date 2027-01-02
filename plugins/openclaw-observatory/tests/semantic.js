@@ -76,5 +76,5 @@ try {
   assert.ok(sent.includes('flower') && sent.includes('vessel'));
   assert.ok(sent.every(input => !input.includes(marker)));
   paths.forEach((p, i) => assert.equal(readFileSync(join(workspace, p), 'utf8'), notes[i]));
-  console.log('M14 memory-core: two nonlexical vector controls before, during, after dispatch and on reopen passed');
+  console.log('memory-core: two nonlexical vector controls before, during, after dispatch and on reopen passed');
 } finally { await close(); }

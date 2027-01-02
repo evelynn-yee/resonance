@@ -16,7 +16,7 @@ class Notebook(Setup):
         sid = spaces.registry(self.root)[0]['id']
         self.base = f'/api/v1/spaces/{sid}/notebook'
         password = 'synthetic-owner-login'
-        with patch.dict(os.environ, OBSERVATORY_PASSWORD=password, OBSERVATORY_INGEST=''):
+        with patch.dict(os.environ, OBSERVATORY_PASSWORD=password):
             app = main.create_app(self.root.config,self.root.data)
         self.client = self.enterContext(TestClient(app))
         self.client.auth = ('owner',password)
@@ -214,7 +214,7 @@ class Notebook(Setup):
             self.drain()
         readings = {r['event']:r for r in self.get('/records?view=interpretations')['items']}
         reading = readings[report['event']]
-        paragraphs = {'interests':('Paper folding is a recurring interest.',[reading['id']]),
+        paragraphs = {'context':('Paper folding is a recurring interest.',[reading['id']]),
                       'preferences':('Small boats seem especially appealing.',[readings['second']['id']])}
         def reflect(kind,field,items,*,checkpoint):
             checkpoint()
@@ -226,7 +226,7 @@ class Notebook(Setup):
         self.assertEqual((run['trigger'],run['revised']),('requested',1))
         card = self.get('/memory/'+str(run['cards'][0]))
         body = card['body']
-        self.assertEqual(set(body),{'fields','citations','inputs'})
+        self.assertEqual(set(body),{'fields','citations','inputs','journal','themes'})
         self.assertEqual(len(body['inputs']),2)
         self.assertCountEqual(card['sources'],body['inputs'])
         self.assertEqual(set(body['citations']),set(paragraphs))
@@ -248,6 +248,25 @@ class Notebook(Setup):
         self.assertEqual(original['links'][0]['event'],'b'*32)
         self.post('resolve',action='withdraw',event='b'*32)
         self.post('resolve',409,action='withdraw',event='b'*32)
+
+    def test_rebuild_is_exclusive_cancellable_and_scoped_to_current_generation(self):
+        before = self.get()['controls']
+        state = self.control('rebuild')
+        self.assertEqual(state['dream_mode'], 'rebuild')
+        self.assertTrue(state['requested'])
+        self.control('dream', 409)
+        self.control('rebuild', 409)
+        self.assertIsNone(self.control('cancel')['dream_mode'])
+        self.assertEqual(self.control('dream')['dream_mode'], 'incremental')
+        self.control('rebuild', 409)
+        self.assertIsNone(self.control('pause')['dream_mode'])
+        self.control('rebuild', 409)
+        self.control('resume')
+        self.assertGreater(self.get()['controls']['generation'], before['generation'])
+        self.control('rebuild')
+        dreaming.due(self.worker, 100)
+        self.assertEqual(self.get('/records?view=dreams')['items'][0]['trigger'], 'rebuild')
+        self.assertIsNone(self.get()['controls']['dream_mode'])
 
     def test_failed_dream_redaction_and_queue(self):
         self.put('error','private toy source')

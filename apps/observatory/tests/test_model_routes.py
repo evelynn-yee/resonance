@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import httpx
 
-from observatory import llama, memory_models as mm, memory_worker as cli, memory_store as ms
+from observatory import hybrid, incremental, llama, memory_models as mm, memory_worker as cli, memory_store as ms
 from observatory.model_routes import AREAS, Routes, Role, LOCAL, validate_origin
 
 APP = Path(__file__).resolve().parents[1]
@@ -35,7 +35,7 @@ class ModelRoutes(unittest.TestCase):
     def test_same_model_independent_role_credentials_and_origins(self):
         for remote in ((), AREAS, AREAS[::2], AREAS[1::2]):
             routes = self.bindings(remote)
-            brain = cli.routed_models(routes, reflection_limit=64)
+            brain = cli.routed_models(routes, policy=incremental.Policy(max_calls=64))
             roles = dict(interpretation=brain.role, classification=brain.classifier, salience=brain.scorer,
                          fit_review=brain.fit_reviewer, organization=brain.organizer, reflection=brain.reflector,
                          evidence_review=brain.reviewer, consolidation=brain.consolidator,
@@ -114,7 +114,7 @@ class ModelRoutes(unittest.TestCase):
         with self.assertRaises(ValueError):
             Routes(self.folder,allow_openai=True)
 
-    @unittest.skipUnless((APP/'deploy/set-model.sh').is_file(), 'host tool not in scoring release')
+    @unittest.skipUnless((APP/'deploy/set-model.sh').is_file(), 'host tool unavailable')
     def test_private_prompt_rotation(self):
         self.bindings(())
         for area in AREAS:
@@ -240,10 +240,10 @@ class ModelRoutes(unittest.TestCase):
         brain = cli.routed_models(Routes(self.folder))
         brain.profile = brain.profile.model_copy(update=dict(url='https://unbound.invalid'))
         with patch.object(llama,'request_json') as post, self.assertRaisesRegex(ValueError, 'origin changed'):
-            brain._call(brain.scorer, 'Test.', {}, {})
+            brain._call(brain.scorer, 'Test.', {}, mm._object(ok={'type':'boolean'}))
         post.assert_not_called()
 
-    @unittest.skipUnless((APP/'deploy/set-model.sh').is_file(), 'host tool not in scoring release')
+    @unittest.skipUnless((APP/'deploy/set-model.sh').is_file(), 'host tool unavailable')
     def test_installer_validates_before_rotation_and_pins_explicit_origin(self):
         origin = 'https://models.example:8443'
         def install(area, provider, *opts, check=True):
@@ -274,7 +274,7 @@ class ModelRoutes(unittest.TestCase):
         brain = cli.routed_models(routes)
         self.assertEqual(brain.reflector.settings.reasoning_effort,'low')
         with patch.object(llama, 'request_json', side_effect=llama.Failure('http-500')) as post, self.assertRaises(llama.Failure):
-            brain._call(brain.scorer, 'Test.', {}, {})
+            brain._call(brain.scorer, 'Test.', {}, mm._object(ok={'type':'boolean'}))
         self.assertEqual(post.call_count, 1)
         self.assertEqual(post.call_args.args[:2], (origin+'/v1/chat/completions',{'Authorization':'Bearer synthetic-salience'}))
         self.assertEqual(post.call_args.args[2]['max_tokens'],256)
@@ -291,7 +291,6 @@ class ModelRoutes(unittest.TestCase):
                 self.assertEqual(path.read_bytes(),before)
 
     def test_first_pass_cache_and_preflight_match_role_context(self):
-        from observatory import incremental
         self.bindings(())
         policy = incremental.Policy('r1', 2, 1)
         items = [dict(id=i,value='x'*550) for i in range(1,10)]
@@ -300,7 +299,7 @@ class ModelRoutes(unittest.TestCase):
             with brain.cycle('space'):
                 brain.select('fern')
                 key = brain._key('fern',brain.reflector,'Prompt',{'items':items},items)
-                with patch.object(mm, 'passes', return_value=[({},'Final','Prompt')]), \
+                with patch.object(hybrid, 'passes', return_value=[({},'Final','Prompt')]), \
                         patch.object(brain, '_leaf', return_value=None) as leaf:
                     brain._reduce(brain.reflector,{},'items',items,'Final','Prompt',None)
                     decks = {('fern','person'):{i['id']:i for i in items}}

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import tempfile
@@ -11,15 +12,32 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .migrations import inspect_copy, prepare_copy
-from .storage import Store
+from . import spaces
+from .storage import SCHEMA_VERSION, Store
+from .verify import verify
 
 FORMAT = 'observatory-cold-v1'
 BUILD = re.compile(r'(?:[a-f0-9]{40}|(?:sha256:)?[a-f0-9]{64})')
 SPACE = r'(?:spaces/[a-f0-9]{32}/)?'
-FOLDER = re.compile(r'(?:config|data)/(?:spaces|spaces/[a-f0-9]{32})|config/' + SPACE + 'profiles')
-FILE = re.compile(r'config/' + SPACE + r'(?:settings\.json|draft\.json|profiles/[a-f0-9]{64}\.json)'
-                  r'|data/' + SPACE + r'(?:asterkeep\.db|learning\.lock)')
+FOLDER = re.compile(r'(?:config|data)/(?:spaces|spaces/[a-f0-9]{32})')
+FILE = re.compile(r'data/' + SPACE + r'(?:observatory\.db|learning\.lock)')
+
+
+def inspect_copy(root):
+    verify(root)
+    return [root, *(spaces.lookup(root, row['id']) for row in spaces.registry(root))]
+
+
+def _reset_capture(store):
+    with store.connection() as db:
+        db.execute('BEGIN IMMEDIATE')
+        # An increment could replay a binding minted after the old snapshot.
+        # Choose a fresh generation in the range of exact browser integers.
+        previous = db.execute('SELECT generation FROM notebook').fetchone()[0]
+        generation = secrets.randbelow(2**52) + 1
+        if generation == previous:
+            generation += 1
+        db.execute('UPDATE notebook SET capture=0,episodes=0,dream_request=NULL,generation=?', (generation,))
 
 
 def _directory(path):
@@ -95,7 +113,7 @@ def _manifest(folder, build):
     record = json.loads(path.read_bytes(), object_pairs_hook=_unique)
     if (not isinstance(record, dict) or set(record) != {'format', 'created_utc', 'build', 'schema', 'files'}
             or record['format'] != FORMAT or record['build'] != build
-            or type(record['schema']) is not int or record['schema'] not in (20, 21, 22)
+            or type(record['schema']) is not int or record['schema'] != SCHEMA_VERSION
             or not isinstance(record['files'], dict)):
         raise ValueError('Unknown backup format, schema or mismatched build')
     datetime.strptime(record['created_utc'], '%Y-%m-%dT%H:%M:%SZ')
@@ -159,8 +177,6 @@ def run(args):
         inputs = (backup,)
         manifest = _manifest(backup, args.build)
         mounts = _mounts(backup)
-        if action == 'upgrade' and (not BUILD.fullmatch(args.target_build) or args.target_build == args.build):
-            raise ValueError('Supply a distinct target build')
     output = None if action == 'validate' else args.output
     scratch = (args.scratch or backup.parent) if action == 'validate' else None
     with _stage(inputs, output, scratch) as stage:
@@ -171,23 +187,22 @@ def run(args):
         if _inventory(copied) != files:
             raise ValueError('Incomplete copy')
         root = Store(copied['config'], copied['data'])
-        version, stores = inspect_copy(root, manifest['schema'] if manifest else None)
+        stores = inspect_copy(root)
         if _inventory(copied) != files:
             raise ValueError('Verification changed the snapshot')
         now = datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
-        result = dict(action=action, schema=version, build=args.build, spaces=len(stores)-1)
+        result = dict(action=action, schema=SCHEMA_VERSION, build=args.build, spaces=len(stores)-1)
         if action == 'backup':
-            manifest = dict(format=FORMAT, created_utc=now, schema=version, build=args.build, files=files)
+            manifest = dict(format=FORMAT, created_utc=now, schema=SCHEMA_VERSION, build=args.build, files=files)
             _write_record(stage / 'manifest.json', manifest)
             if _manifest(stage, args.build) != manifest:
                 raise ValueError('Invalid written manifest')
         result['manifest_sha256'] = _digest((stage if action == 'backup' else backup) / 'manifest.json')
-        if action in ('restore', 'upgrade'):
-            upgrade = action == 'upgrade'
-            prepare_copy(root, version, stores, upgrade=upgrade)
-            result.update(source_schema=version, source_build=args.build, capture=False,
-                          schema=22 if upgrade else version, build=args.target_build if upgrade else args.build,
-                          created_utc=now)
+        if action == 'restore':
+            for store in stores:
+                _reset_capture(store)
+            verify(root)
+            result.update(source_schema=SCHEMA_VERSION, source_build=args.build, capture=False, created_utc=now)
             _write_record(stage / 'maintenance.json', result)
         if _inventory(mounts) != files or (action != 'backup' and _manifest(backup, args.build) != manifest):
             raise ValueError('Source changed during maintenance')
@@ -197,7 +212,7 @@ def run(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
-    for name in ('backup', 'validate', 'restore', 'upgrade'):
+    for name in ('backup', 'validate', 'restore'):
         cmd = commands.add_parser(name, allow_abbrev=False)
         cmd.add_argument('--stopped', action='store_true', required=True,
                          help='confirm all services, connectors and writers are stopped')
@@ -211,13 +226,11 @@ def main(argv=None):
             cmd.add_argument('--scratch', type=Path, help='private scratch parent (default: beside backup)')
         else:
             cmd.add_argument('--output', type=Path, required=True, help='new directory under a private parent')
-        if name == 'upgrade':
-            cmd.add_argument('--target-build', required=True, help='pinned schema 22 build')
     args = parser.parse_args(argv)
     try:
         result = run(args)
     except Exception:
-        # Validation exceptions may contain paths, profile data or private text.
+        # Validation exceptions may contain paths or private text.
         parser.exit(1, 'Maintenance failed. Check offline state, paths, capacity, build, schema and integrity.\n')
     print(json.dumps(result, sort_keys=True))
 

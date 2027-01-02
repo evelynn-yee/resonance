@@ -99,9 +99,9 @@ def reader(grant):
 
 
 def cue_model():
-    from . import model_routes, semantic
+    from . import model_routes
     if not (folder := os.getenv('OBSERVATORY_CUE_KEYS')):
-        return semantic.configured(), None
+        return None, None
     space = os.environ['OBSERVATORY_CUE_SPACE']
     if not re.fullmatch('[0-9a-f]{32}', space):
         raise ValueError('Set a specific notebook for semantic recall')
@@ -113,10 +113,6 @@ def cue_model():
         raise ValueError('Check cue provider')
     revision = os.environ['OBSERVATORY_EMBED_REVISION']
     model = routes.embedder(revision, budget_ms=int(os.environ['OBSERVATORY_EMBED_MS']))
-    if os.getenv('OBSERVATORY_CUE_LEGACY') == 'yes':
-        if approved or routes.llama_origin != model_routes.LOCAL:
-            raise ValueError('Local legacy index required')
-        model.revision = revision  # Pre-role worker stores the unprefixed revision.
     return model, space
 
 

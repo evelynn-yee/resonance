@@ -1,6 +1,5 @@
 """Private Compose entry point. One Linux supervisor, separate credentials and Unix sockets."""
 import fcntl
-import json
 import multiprocessing
 import os
 from pathlib import Path
@@ -13,7 +12,6 @@ import time
 from contextlib import ExitStack
 
 
-ORIGIN = 'http://pilot-model:8080'
 ROUTES = {'web': '/health/ready', 'reader': '/local/v1/linked', 'writer': '/local/v1/observe'}
 
 
@@ -86,47 +84,31 @@ def serve(role, path):
         os.close(fd)
 
 
-def worker_config(settings, profile, reserved=()):
-    from observatory import llama, model_routes
-    from observatory.policy import _unique
-    revision = settings['PILOT_EMBED_REVISION']
+def worker_config(settings, keys, reserved=()):
+    from observatory import model_routes
+    from observatory.incremental import Policy
+    require(settings.get('PILOT_PROCESS') == 'roles', 'Processing not authorized')
+    revision = settings.get('PILOT_EMBED_REVISION', '')
     require(re.fullmatch(r'[\w.:/+-]{1,180}', revision), 'Set an embedding revision')
-    limit = int(settings['PILOT_REFLECTION_LIMIT'])
-    require(1 <= limit <= 100000, 'Set a per-dream call limit')
-    argv = ['observatory.memory_worker', settings['PILOT_SPACE'], 'run', '--hybrid',
-            '--reflection-limit', str(limit)]
-    env = dict(OBSERVATORY_EMBED_REVISION=revision)
-    if settings.get('PILOT_PROCESS') == 'roles':
-        remote = settings.get('PILOT_ALLOW_OPENAI') == 'yes'
-        origin = settings.get('PILOT_LLAMA_ORIGIN') or ORIGIN
-        routes = model_routes.Routes(profile.parent, allow_openai=remote, reserved=reserved, llama_origin=origin)
-        env['OBSERVATORY_LLAMA_ORIGIN'] = origin
-        require(routes.external == remote, 'OpenAI authorization must match configured roles')
-        argv += ['--model-keys', str(profile.parent)]
-        if remote:
-            argv.append('--allow-openai')
-    else:
-        require(settings.get('PILOT_PROCESS') == 'local', 'Processing not authorized')
-        private(profile)
-        spec = json.loads(profile.read_text(), object_pairs_hook=_unique)
-        require(set(spec) <= {'url', 'model', 'tokens', 'context', 'timeout'} and spec['url'] == ORIGIN,
-                'Use only the dedicated pilot model origin')
-        local = llama.Profile(**spec)
-        embed = settings['PILOT_EMBED_MODEL']
-        llama.Profile(url=ORIGIN, model=embed)
-        argv += ['--interpreter', 'llama/' + local.model, '--profile', str(profile)]
-        env.update(LLAMA_ORIGIN=ORIGIN, LLAMA_KEY_ORIGIN=ORIGIN,
-                   OBSERVATORY_EMBED_URL=ORIGIN, OBSERVATORY_EMBED_MODEL=embed)
+    defaults = Policy()
+    policy = Policy(settings.get('PILOT_DREAM_REVISION') or defaults.revision,
+                    int(settings.get('PILOT_FULL_EVERY') or defaults.refresh_every),
+                    int(settings.get('PILOT_REFLECTION_LIMIT') or defaults.max_calls))
+    remote = settings.get('PILOT_ALLOW_OPENAI') == 'yes'
+    origin = settings.get('PILOT_LLAMA_ORIGIN') or model_routes.LOCAL
+    routes = model_routes.Routes(keys, allow_openai=remote, reserved=reserved, llama_origin=origin)
+    require(routes.external == remote, 'OpenAI authorization must match configured roles')
+    env = dict(OBSERVATORY_EMBED_REVISION=revision, OBSERVATORY_LLAMA_ORIGIN=origin)
+    argv = ['observatory.memory_worker', settings['PILOT_SPACE'], 'run', '--model-keys', str(keys),
+            '--dream-revision='+policy.revision, '--full-every', str(policy.refresh_every),
+            '--reflection-limit', str(policy.max_calls)]
+    if remote:
+        argv.append('--allow-openai')
     if settings.get('PILOT_SEMANTIC_THEMES') == 'on':
         argv.append('--semantic-themes')
     if seconds := settings.get('PILOT_DREAM_SECONDS'):
         require(1 <= int(seconds) <= 31536000, 'Invalid dream interval')
         argv += ['--dream-seconds', str(int(seconds))]
-    if settings.get('PILOT_INCREMENTAL') == 'on':
-        from observatory.incremental import Policy
-        require(seconds, 'Incremental dreaming requires a schedule')
-        policy = Policy(settings.get('PILOT_DREAM_REVISION'), int(settings.get('PILOT_FULL_EVERY') or 0), limit)
-        argv += ['--incremental', '--dream-revision='+policy.revision, '--full-every', str(policy.refresh_every)]
     if similarity := settings.get('PILOT_SIMILARITY'):
         require(0 < float(similarity) <= 1, 'Set similarity in (0, 1]')
         argv += ['--similarity', str(float(similarity))]
@@ -139,7 +121,7 @@ def enabled(settings):
     process = settings.get('PILOT_PROCESS', 'off')
     require(reader in ('off', 'on'), 'Invalid reader switch')
     require(capture in ('off', 'synthetic', 'personal'), 'Invalid capture scope')
-    require(process in ('off', 'local', 'roles'), 'Invalid processing switch')
+    require(process in ('off', 'roles'), 'Invalid processing switch')
     allow = settings.get('PILOT_ALLOW_OPENAI', 'no')
     network = settings.get('PILOT_MODEL_NETWORK')
     require(allow in ('yes', 'no'), 'Invalid OpenAI switch')
@@ -150,12 +132,6 @@ def enabled(settings):
         require(reader == 'on' and network in ('internal','external'), 'Semantic recall needs reader and model network')
     if cues == 'yes':
         require(semantic == 'on' and allow == 'yes', 'External cues require explicit authorization')
-    reuse = settings.get('PILOT_INCREMENTAL','off')
-    require(reuse == 'off' or (reuse == 'on' and process != 'off'), 'Invalid incremental processing switch')
-    require(reuse == 'on' or not (settings.get('PILOT_DREAM_REVISION') or settings.get('PILOT_FULL_EVERY')),
-            'Dream cache settings require incremental processing')
-    if process == 'local':
-        require((settings.get('PILOT_LLAMA_ORIGIN') or ORIGIN) == ORIGIN, 'Legacy local profile requires fixed origin')
     if allow == 'yes' or network == 'external':
         require(allow == 'yes' and network == 'external' and (process == 'roles' or (process == 'off' and cues == 'yes')),
                 'External network requires explicit OpenAI role authorization')
@@ -184,11 +160,11 @@ def plan(settings, roles, keys, config, data):
     jobs = {}
     seen = set()
     for role in roles:
-        if role == 'worker' and settings.get('PILOT_PROCESS') == 'roles':
+        if role == 'worker':
             # Also protect connector tokens when their services are disabled.
             reserved = seen | {credential(keys/name) for name in ('reader', 'writer')
                                if name not in roles and (keys/name).exists()}
-            argv, env = worker_config(settings, keys/'profile.json', reserved)
+            argv, env = worker_config(settings, keys, reserved)
             env.update(OBSERVATORY_CONFIG=str(config), OBSERVATORY_DATA=str(data))
             jobs[role] = env, argv
             continue
@@ -199,9 +175,6 @@ def plan(settings, roles, keys, config, data):
         argv = None
         if role == 'web':
             env.update(OBSERVATORY_PASSWORD=key)
-        elif role == 'worker':
-            argv, extra = worker_config(settings, keys/'profile.json')
-            env.update(extra, LLAMA_KEY=key)
         else:
             require(re.fullmatch('[0-9a-f]{64}', key), 'Expected a 32-byte lowercase hex token')
             env.update(OBSERVATORY_INSTANCE=settings['PILOT_INSTANCE'])
@@ -217,8 +190,8 @@ def plan(settings, roles, keys, config, data):
         # Validate before starting web; the reader itself only loads the embedding binding.
         from observatory import model_routes
         remote = settings.get('PILOT_CUE_OPENAI') == 'yes'
-        origin = settings.get('PILOT_LLAMA_ORIGIN') or ORIGIN
-        reserved = seen | {credential(keys/name) for name in ('writer','worker') if (keys/name).exists()}
+        origin = settings.get('PILOT_LLAMA_ORIGIN') or model_routes.LOCAL
+        reserved = seen | ({credential(keys/'writer')} if (keys/'writer').exists() else set())
         routes = model_routes.Routes(keys, embedding_only=True, allow_openai=remote,
                                      llama_origin=origin, reserved=reserved)
         require(routes.external == remote, 'Cue authorization must match embedding provider')
@@ -226,13 +199,9 @@ def plan(settings, roles, keys, config, data):
         budget = int(settings.get('PILOT_EMBED_MS') or 100)
         require(1 <= budget <= 150 and re.fullmatch(r'[\w.:/+-]{1,180}', revision),
                 'Set a 1–150 ms query budget and embedding revision')
-        legacy = settings.get('PILOT_PROCESS') == 'local'
-        if legacy:
-            require(routes.roles['embedding'].model == settings['PILOT_EMBED_MODEL'], 'Match legacy embedding model')
         jobs['reader'][0].update(OBSERVATORY_CUE_KEYS=str(keys), OBSERVATORY_CUE_SPACE=settings['PILOT_SPACE'],
                                  OBSERVATORY_CUE_OPENAI='yes' if remote else 'no', OBSERVATORY_LLAMA_ORIGIN=origin,
-                                 OBSERVATORY_EMBED_REVISION=revision, OBSERVATORY_EMBED_MS=str(budget),
-                                 OBSERVATORY_CUE_LEGACY='yes' if legacy else 'no')
+                                 OBSERVATORY_EMBED_REVISION=revision, OBSERVATORY_EMBED_MS=str(budget))
     return jobs
 
 

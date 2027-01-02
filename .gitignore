@@ -40,5 +40,4 @@ datasets/
 *.pt
 *.bin
 *.jsonl
-!apps/observatory/examples.jsonl
 !examples/synthetic/*.jsonl

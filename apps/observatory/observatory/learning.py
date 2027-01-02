@@ -2,11 +2,12 @@
 import os
 import secrets
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import Field, ValidationError
 
-from . import episodes, identities, incremental, memory_store as ms, spaces
+from . import episodes, identities, memory_store as ms, spaces
 from .linked import WRAPPED, controls
 from .private_reader import private_reader
 from .storage import Store
@@ -90,12 +91,21 @@ class Interrupted(Exception):
     """The previously selected work no longer has valid inputs."""
 
 
+@contextmanager
+def worker_lock(store):
+    """Serialize model work per notebook, including one-shot repairs and dreams."""
+    import fcntl
+    with (store.data/'learning.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
 class Worker:
     def __init__(self, store, models, embedder, *, similarity=.56, dream_interval=None, semantic_themes=False):
         if not 0 < similarity <= 1 or (dream_interval is not None and not 1 <= dream_interval <= 31536000):
             raise ValueError('Invalid similarity or dreaming setting')
-        if type(semantic_themes) is not bool or (semantic_themes and getattr(models,'hybrid',False) is not True):
-            raise ValueError('Semantic themes require hybrid dreaming')
+        if type(semantic_themes) is not bool:
+            raise ValueError('Expected a semantic comparison switch')
         self.semantic_themes = semantic_themes
         self.store, self.models, self.embedder = store, models, embedder
         self.similarity, self.interval = similarity, dream_interval
@@ -137,11 +147,9 @@ class Worker:
         with self.store.connection() as db:
             db.execute('BEGIN')
             if ms.paused(db):
-                if isinstance(self.models, incremental.Models):
-                    self.models.clear()
+                self.models.clear()
                 return False
-            if isinstance(self.models, incremental.Models):
-                self.models.prune(db)
+            self.models.prune(db)
             waiting = set()
             for row in db.execute("""SELECT e.*,x.thread FROM experiences e LEFT JOIN exchanges x USING(event)
                                   WHERE e.state='pending' ORDER BY e.rowid"""):
@@ -172,11 +180,9 @@ class Worker:
         return True
 
     def run(self, stop, *, poll=1):
-        import fcntl
         import logging
         from .dreaming import due
-        with (self.store.data/'learning.lock').open('a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with worker_lock(self.store):
             next_check = 0
             while not stop.is_set():
                 busy = self.step()

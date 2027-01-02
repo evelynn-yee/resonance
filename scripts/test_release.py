@@ -48,7 +48,7 @@ class ReleaseTests(unittest.TestCase):
         # Inspect the same Git index as the release, independently of bundle.files.
         # Check known route/fixture inputs even if accidentally deleted from Git.
         required = {
-            "observatory/index.html", "observatory/notebook.html", "examples.jsonl",
+            "observatory/notebook.html", "observatory/incremental.py", "observatory/dreaming.py",
             "observatory/fields.py", "observatory/memory_inference.py",
         }
         tracked = subprocess.check_output([
@@ -61,9 +61,6 @@ class ReleaseTests(unittest.TestCase):
             for rule in ('!observatory/', '!observatory/*.html', '!observatory/*.py',
                          '!observatory/static/', '!observatory/static/*.css', '!observatory/static/*.js'):
                 self.assertIn(rule, exclusions)
-            for retired in ('cards.html', 'card_api.py', 'library.py', 'interpretation_index.py',
-                            'shadow.py', 'current_cards.py', 'static/cards.css', 'static/cards.js'):
-                self.assertNotIn('observatory/observatory/' + retired, archive.namelist())
             missing = {"observatory/" + name for name in required} - set(archive.namelist())
             self.assertFalse(missing, sorted(missing))
             for name in required:
@@ -99,14 +96,18 @@ sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "tests")]
 from observatory.main import app
 from observatory import memory_worker, linked, memory_models, fields
 
-paths = ["/", "/notebook"]
+paths = ["/", "/notebook", "/model-setup"]
 auth = ("owner", os.environ["OBSERVATORY_PASSWORD"])
 with TestClient(app, follow_redirects=False) as client:
-    for path in ("/cards", "/spaces", "/static/cards.js", "/api/v1/cards"):
-        assert client.get(path, auth=auth).status_code == 404, path
     headers = {"X-Observatory": "1"}
     sid = client.post("/api/v1/spaces", json={"agent":"test"}, auth=auth, headers=headers).json()["id"]
     assert client.get(f"/api/v1/spaces/{sid}/notebook", auth=auth, headers=headers).json()["observer"] == "test"
+    book = f"/api/v1/spaces/{sid}/notebook"
+    for action, expected in [('dream', 'incremental'), ('cancel', None), ('rebuild', 'rebuild')]:
+        state = client.get(book, auth=auth, headers=headers).json()['controls']
+        reply = client.post(book+'/controls', auth=auth, headers=headers,
+                            json=dict(action=action, generation=state['generation']))
+        assert reply.status_code == 200 and reply.json()['dream_mode'] == expected, reply.text
     for path in paths:
         assert client.get(path).status_code == 401, path
         page = client.get(path, auth=auth)

@@ -2,11 +2,11 @@
 import argparse
 import hashlib
 import json
-import os
+from pathlib import Path
 
 import episode_cases as cases
 from episode_holdout import ART
-from observatory import dreaming, learning, llama, memory_worker, semantic, verify
+from observatory import dreaming, learning, llama, memory_worker, model_routes, verify
 from test_capture_binding import Binding
 
 
@@ -53,13 +53,14 @@ def run(name, bursts, enabled, brain, embedder, *, reflect=True):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--local-model',required=True)
+    p.add_argument('--model-keys', required=True, type=Path)
+    p.add_argument('--embed-revision', required=True)
     args = p.parse_args()
-    profile = llama.Profile(url=os.environ['LLAMA_ORIGIN'],model=args.local_model,context=16384)
-    if profile.url != os.environ['OBSERVATORY_EMBED_URL']:
-        raise ValueError('Use the same approved local endpoint')
-    brain = memory_worker.models(profile,'llama/'+profile.model)
-    embedder = semantic.configured()
+    routes = model_routes.Routes(args.model_keys)
+    if any(r.provider != 'llama' for r in routes.roles.values()):
+        p.error('Use local bindings for every role')
+    brain = memory_worker.routed_models(routes)
+    embedder = routes.embedder(args.embed_revision)
     for name,bursts in [('art',ART),('teaching',cases.TEACH),('editing',cases.EDIT)]:
         for enabled in (False,True):
             run(name,bursts,enabled,brain,embedder)

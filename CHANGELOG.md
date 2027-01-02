@@ -2,9 +2,13 @@
 
 ## Unreleased · development builds
 
-- The [Observatory notebook](apps/observatory/README.md) uses schema 22. The
-  published 0.5.1 scoring pilot is not a notebook upgrade. Use fresh mounts or
-  a [verified offline copy](docs/notebook-maintenance.md) of schema 20 or 21.
+- [Observatory](apps/observatory/README.md) opens the owner notebook at `/`
+  and `/notebook`. It replaces the scoring dashboard and intake API. Use fresh
+  schema 22 mounts; [cold restore](docs/notebook-maintenance.md) requires the
+  same build. No upgrades.
+- The worker uses per-role model bindings. Requested and scheduled dreams reuse
+  eligible work; request a rebuild to reassess everything. OpenClaw uses one
+  `unified` connector for invented tests and authorized notebook use.
 - Distillery and Forge distinguish invented from personal or mixed material.
   Distillery checks reviewed ZIPs against Forge’s import limits before export.
   [Transfer and withdrawal](contracts/README.md) remain manual.
@@ -18,14 +22,15 @@
 
 - First standalone Observatory bundle with a registry Compose override.
 - Fixed Compose startup with only the new password variable set.
-- See [release notes](apps/observatory/RELEASE.md) for upgrade precautions.
+- See the [release record](apps/observatory/RELEASE.md#published-051--first-resonance-pilot)
+  and use the README shipped in that ZIP for upgrade precautions.
 
 ## Unreleased · Resonance import
 
 - Brought the research and three independent applications together. Previous
   application versions identify the source baselines, not new published releases.
-- Renamed Asterkeep 0.5.0 to Observatory. See [migration notes](apps/observatory/README.md)
-  for Compose, client headers, database paths and the generic human origin.
+- Renamed Asterkeep 0.5.0 to Observatory. The import changed Compose,
+  client headers, database paths and the generic human origin.
 - Renamed Distillery 0.7.0's fictional exercise to Night Shift to avoid confusing
   it with the upstream application.
 - Kept Forge 0.2.0 controller, agent, training and standalone recovery together.

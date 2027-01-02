@@ -1,16 +1,15 @@
 """Consecutive hybrid dreams with an offline transport and real SQLite commits."""
 import json
-import os
+from model_fixture import models
 from unittest.mock import patch
 
-from observatory import dreaming, incremental, learning, llama, memory_worker, memory_store, verify
+from observatory import dreaming, incremental, learning, llama, memory_store, verify
 from test_memory_first import Setup, Script
 
 
 class Budget(Setup):
     def setUp(self):
         super().setUp()
-        self.enterContext(patch.dict(os.environ, clear=True, LLAMA_ORIGIN='http://localhost'))
         self.profile = llama.Profile(url='http://localhost', model='local', context=16384)
         self.submit('reading')
         self.arrivals = []
@@ -27,10 +26,8 @@ class Budget(Setup):
         while intake.step():
             pass
 
-    def start(self, limit, *, reuse=True):
-        args = dict(policy=incremental.Policy('route', 3, limit)) if reuse else dict(reflection_limit=limit)
-        self.brain = memory_worker.models(self.profile, 'llama/local', hybrid=True, **args)
-        self.brain.generate = self.respond
+    def start(self, limit):
+        self.brain = models(self.profile, policy=incremental.Policy('route', 3, limit), generate=self.respond)
         self.worker = learning.Worker(self.store, self.brain, self.model, dream_interval=1)
 
     def respond(self, role, prompt, data, schema):
@@ -68,7 +65,7 @@ class Budget(Setup):
                 self.assertEqual(state['current'],{'context':[{'foundation':text}]})
         verify.verify(self.root)
 
-    def test_warm_full_refresh_partial_invalidation_and_cold_only(self):
+    def test_warm_full_refresh_partial_invalidation(self):
         self.submit('extra', 33)
         for tick, hits in enumerate((0, 4, 4, 0), 1):
             self.queries.clear()
@@ -82,18 +79,13 @@ class Budget(Setup):
         memory_store.withdraw(self.store, 'reading0')
         self.assertEqual(dreaming.due(self.worker, 6), 1)
         self.assertFalse(self.brain.hits)
-        self.start(10, reuse=False)
-        for tick in (7, 8):
-            self.assertEqual(dreaming.due(self.worker, tick), 0)
-            self.assertFalse(self.brain._previous)
-            self.assertEqual(self.brain.calls, 6)
         verify.verify(self.root)
 
     def test_reject_before_score_or_mid_cycle_and_no_unattended_retry(self):
         self.submit('extra', 33)
         for limit in (3, 5):
             self.queries.clear()
-            self.start(limit, reuse=False)
+            self.start(limit)
             with patch.object(self.brain, 'score', wraps=self.brain.score) as score:
                 with self.assertRaises(incremental.DreamBudgetExceeded):
                     dreaming.due(self.worker, 1)
@@ -135,7 +127,7 @@ class Budget(Setup):
         self.assertEqual(len(self.queries), 1)
 
     def test_shared_limit_stops_retry_before_first_overrun(self):
-        self.start(2, reuse=False)
+        self.start(2)
         self.arrivals.append('new')
         with self.assertRaises(dreaming.SourceRace):
             dreaming.due(self.worker, 1)

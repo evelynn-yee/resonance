@@ -5,7 +5,7 @@ from unittest.mock import patch
 import test_episodes
 import test_search
 from episode_cases import EDIT
-from observatory import corrections, dreaming, memory_models as mm, memory_store as ms, verify
+from observatory import corrections, dreaming, hybrid, memory_models as mm, memory_store as ms, verify
 from test_linked import LinkedSetup
 from test_memory_models import item
 
@@ -51,9 +51,9 @@ class Chronology(unittest.TestCase):
                                       ('Do not share the draft.',[2],False),
                                       ('Today only, do not share the draft.',[2],True)]:
             with patch.object(self.model, '_call', return_value=dict(verdict='supported')) as call:
-                result = self.model._review('interaction', dict(value=claim,citations=refs),
-                                            readings, readings, False, None)
-                self.assertEqual(result, (claim,refs) if accepted else None)
+                result = hybrid._review(self.model, readings, claim, refs,
+                                        hybrid.QUESTIONS['interaction'], False, None)
+                self.assertEqual(result, 'supported' if accepted else None)
                 self.assertEqual([c.args[1] for c in call.call_args_list], [mm.VERIFY_FIELD,mm.CHECK_OMISSION])
 
     def test_mixed_grant_and_new_permission_never_win_even_with_positive_selector(self):
@@ -97,8 +97,8 @@ class CrossCue(unittest.TestCase):
             self.drain()
         self.assertEqual(self.sql('SELECT count(DISTINCT episode) FROM exchanges'), [(2,)])
         def reflect(kind, field, items, *, checkpoint):
-            for index, names in enumerate([('observations','observed_patterns','interaction'),
-                                           ('preferences','likes','comfort')]):
+            for index, names in enumerate([('context','self_understanding','interaction'),
+                                           ('preferences','aspirations','closeness')]):
                 if field in names:
                     return items[index]['value'], [items[index]['id']]
             if field == 'boundaries' and len(items)>2:

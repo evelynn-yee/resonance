@@ -1,13 +1,12 @@
-// Shared routing for identity probes and unified recall. Neither an account mapping nor a session key is a memory grant.
+// Neither an account mapping nor a session key is a memory grant.
 import { isDeepStrictEqual as equal } from "node:util";
 import { parseAgentSessionKey } from "openclaw/plugin-sdk/routing";
-import { exact } from "./reader.js";
 
 const id = value => typeof value === "string" && /^[a-zA-Z0-9._:-]{1,80}$/.test(value);
 const accountId = value => typeof value === "string" && value.length > 0 && value.length <= 200 &&
   value.trim() === value && !/[\p{C}\p{Zl}\p{Zp}]/u.test(value);
 
-// WebChat and sessions_send retain their original route allowlist. Never use
+// For WebChat and sessions_send, never use
 // resolveAgentIdFromSessionKey's fallback for missing or unscoped addresses.
 function sessionAgent(key) {
   if (typeof key !== "string" || key.length > 160) return;
@@ -108,25 +107,8 @@ export function conversation(instance, event, ctx, buildOrigin, policy = "off") 
   return { observer, sender: account("human", profile.id) };
 }
 
-// One matching build per lookup. No transcript, prompt, session key, run ID or
-// channel metadata goes to Observatory. The result is not a hook return value.
-export function identityHooks(instance, post, report, options) {
-  return boundHooks(instance, {
-    current: () => true,
-    lookup: pair => post(pair),
-    finish(result) {
-      if (!exact(result, ["scope", "expiresAt", "match"])) return;
-      const m = result.match;
-      if (m !== null && (!exact(m, ["space", "observer", "subject"]) || typeof m.space !== "string" ||
-          !/^[0-9a-f]{32}$/.test(m.space) || !id(m.observer) || !id(m.subject) || m.observer === m.subject)) return;
-      report(m);
-    },
-  }, options);
-}
-
-// A preflight is single-use for identity probes. Unified dispatch locks the turn
-// for retries, tool continuations and agent_end, renewing the same window on
-// each validated dispatch. Invalidation uses that window too.
+// A verified dispatch locks the turn for retries, tool continuations and
+// agent_end. Each validated dispatch renews the same window.
 const preflightMs = 5000;
 const turnWindowMs = 300000;
 
@@ -137,7 +119,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
   const denied = new Map();
   let suspendUntil = -1;
   function deny(run) {
-    if (!handler.observe || !run) return;
+    if (!run) return;
     const start = now();
     for (const [key, until] of denied) if (until <= start) denied.delete(key);
     if (denied.size >= 256) suspendUntil = start + turnWindowMs;
@@ -157,7 +139,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       const origin = p == null ? undefined : { kind: p.kind, sourceTool: p.sourceTool,
         sourceSessionKey: p.sourceSessionKey, sourceChannel: p.sourceChannel, jobId: p.jobId };
       if (origin && origin.kind !== "external_user" && !peer(origin, ctx.agentId)) return;
-      const original = handler.original?.(event, ctx);
+      const original = handler.original(event, ctx);
       // A repeated build of this run is not a new chance to bind a message.
       if (previous?.lock && previous.until > start) {
         if (previous.used || !equal(binding, previous.binding) || !equal(origin, previous.origin) ||
@@ -196,7 +178,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
     const { binding, origin, until } = item;
     const valid = () => pending.get(binding.runId) === item && now() < until && equal(route(ctx, discord), binding);
     const inspect = () => {
-      const frame = handler.frame ? handler.frame(event, Boolean(item.lock)) : event;
+      const frame = handler.frame(event, Boolean(item.lock));
       if (!frame) return;
       const pair = conversation(instance, frame, ctx, origin, discord);
       if (!pair) return;
@@ -211,7 +193,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
       const inspected = inspect();
       if (!inspected) return;
       const { pair, input } = inspected;
-      const lock = handler.lock?.(inspected);
+      const lock = handler.lock(inspected);
       if (item.lock && !equal(item.lock, lock)) return;
       let result;
       try { result = await handler.lookup(pair, input); } catch { /* A read failure is not a change of sender. */ }
@@ -249,7 +231,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
     if (!item) return;
     pending.delete(ctx.runId);
     try {
-      if (blocked || !handler.observe || item.used || !item.captureBinding || !item.lock?.observation || event?.success !== true || event.error != null ||
+      if (blocked || item.used || !item.captureBinding || !item.lock?.observation || event?.success !== true || event.error != null ||
           event.aborted === true || (ctx.completedTurn && ctx.completedTurn.sessionId !== item.binding.sessionId) ||
           now() >= item.until || !equal(route(ctx, discord), item.binding) || !Array.isArray(event.messages)) return;
       if (ctx.memoryAudience) ctx.assertMemoryAudienceCurrent();
@@ -273,5 +255,5 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
         { event, index, replay, proof: item.captureProof });
     } catch { /* No retry, logging of user material or effect on delivery. */ }
   }
-  return handler.lock ? { check, attach, end, boundary } : { check, attach };
+  return { check, attach, end, boundary };
 }
