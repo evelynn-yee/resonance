@@ -5,6 +5,9 @@ import { formatUnified } from './current-cards.js';
 import { exact } from './reader.js';
 import { boundHooks, conversation } from './identity.js';
 
+const cueUnits = 2000; // UTF-16 units per cue, not the episode code point limit.
+const receiptHistoryLimit = 256; // Per cache: acknowledged and unconfirmed events.
+
 function text(content) {
   if (typeof content === 'string') return content;
   if (Array.isArray(content) && content.length === 1 && ['text', 'input_text'].includes(content[0]?.type) &&
@@ -76,7 +79,7 @@ function priorExchange(event, input, ctx, origin, pair, discord) {
     parts.push(value);
   }
   const cue = parts.join('\n');
-  if (cue.length <= 2000) return cue;
+  if (cue.length <= cueUnits) return cue;
 }
 
 // On a tool continuation revalidate the original user in BOTH histories.
@@ -367,7 +370,7 @@ export function unifiedHooks(instance, post, options = {}) {
     },
     lookup(pair, input) {
       // A UTF-16 suffix can begin in the middle of a surrogate pair.
-      const request = { ...pair, cue: input.cue.slice(-2000).replace(/^[\udc00-\udfff]/u, '') };
+      const request = { ...pair, cue: input.cue.slice(-cueUnits).replace(/^[\udc00-\udfff]/u, '') };
       if (input.mentionCue) request.mentionCue = input.mentionCue;
       return post(request);
     },
@@ -384,14 +387,14 @@ export function unifiedHooks(instance, post, options = {}) {
       const attempt = digest(body);
       if (unconfirmed.has(data.event) && unconfirmed.get(data.event) !== attempt) return;
       unconfirmed.set(data.event, attempt);
-      if (unconfirmed.size > 256) unconfirmed.delete(unconfirmed.keys().next().value);
+      if (unconfirmed.size > receiptHistoryLimit) unconfirmed.delete(unconfirmed.keys().next().value);
       sending.add(data.event);
       try {
         const receipt = await options.observe(payload);
         if (!exact(receipt, ['accepted']) || receipt.accepted !== true) return;
         unconfirmed.delete(data.event);
         sent.add(data.event);
-        if (sent.size > 256) sent.delete(sent.values().next().value);
+        if (sent.size > receiptHistoryLimit) sent.delete(sent.values().next().value);
       } finally { sending.delete(data.event); }
     },
     finish(reply, event, input) {

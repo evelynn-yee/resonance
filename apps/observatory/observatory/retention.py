@@ -32,9 +32,9 @@ def _windows(vectors):
         return
     bands = []
     for b in range(8):
-        def signature(k):
+        def signature(k, band=b):
             dims, blob = vectors[k][-2:]
-            return sum(((blob[4*(((b + 8*i)*max(dims,128)//128) % dims)+3] >> 7) << i)
+            return sum(((blob[4*(((band + 8*i)*max(dims,128)//128) % dims)+3] >> 7) << i)
                        for i in range(16))
         signs = {k:signature(k) for k in keys}
         bands.append((signs, sorted((s,k) for k,s in signs.items())))

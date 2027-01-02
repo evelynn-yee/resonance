@@ -1,4 +1,4 @@
-// Identity-only routing. Neither an account mapping nor a session key is a memory grant.
+// Shared routing for identity probes and unified recall. Neither an account mapping nor a session key is a memory grant.
 import { isDeepStrictEqual as equal } from "node:util";
 import { parseAgentSessionKey } from "openclaw/plugin-sdk/routing";
 import { exact } from "./reader.js";
@@ -124,6 +124,12 @@ export function identityHooks(instance, post, report, options) {
   }, options);
 }
 
+// A preflight is single-use for identity probes. Unified dispatch locks the turn
+// for retries, tool continuations and agent_end, renewing the same window on
+// each validated dispatch. Invalidation uses that window too.
+const preflightMs = 5000;
+const turnWindowMs = 300000;
+
 export function boundHooks(instance, handler, { now = () => performance.now(), discord = "off" } = {}) {
   const pending = new Map();
   // Rebuilt prompts must not turn a rejected attempt into a fresh grant.
@@ -134,8 +140,8 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
     if (!handler.observe || !run) return;
     const start = now();
     for (const [key, until] of denied) if (until <= start) denied.delete(key);
-    if (denied.size >= 256) suspendUntil = start + 300000;
-    else denied.set(run, start + 300000);
+    if (denied.size >= 256) suspendUntil = start + turnWindowMs;
+    else denied.set(run, start + turnWindowMs);
   }
   function check(event, ctx) {
     const previous = pending.get(ctx?.runId);
@@ -157,7 +163,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
         if (previous.used || !equal(binding, previous.binding) || !equal(origin, previous.origin) ||
             !equal(original, previous.original)) return;
         pending.set(ctx.runId, previous);
-      } else pending.set(ctx.runId, { binding, origin, original, until: start + 5000 });
+      } else pending.set(ctx.runId, { binding, origin, original, until: start + preflightMs });
     } catch { /* Missing host evidence is not an identity. */ }
     finally {
       if (!pending.has(ctx?.runId) || previous?.used || (previous?.lock && previous !== pending.get(ctx?.runId))) deny(ctx?.runId);
@@ -225,7 +231,7 @@ export function boundHooks(instance, handler, { now = () => performance.now(), d
         }
         item.lock = lock;
         item.captureProof = input.captureProof;
-        item.until = now() + 300000;
+        item.until = now() + turnWindowMs;
         item.used = false;
       }
       return finished?.projection;

@@ -43,7 +43,7 @@ class ModelRoutes(unittest.TestCase):
             self.assertEqual(set(roles) | {'embedding'}, set(AREAS))
             calls = []
 
-            def fake(req):
+            def fake(req, calls=calls):
                 data = json.loads(req.content)
                 self.assertEqual(data['model'], 'fixture/shared')
                 self.assertNotIn('invented-', req.content.decode())
@@ -60,12 +60,12 @@ class ModelRoutes(unittest.TestCase):
                 return httpx.Response(200, json=result)
 
             client = httpx.Client
-            with patch.object(httpx,'Client',side_effect=lambda **kw:client(transport=httpx.MockTransport(fake),**kw)):
+            with patch.object(httpx,'Client',side_effect=lambda client=client, **kw: client(transport=httpx.MockTransport(fake), **kw)):
                 embedder = routes.embedder('fixture/r1')
                 self.addCleanup(embedder.client.close)
                 self.assertEqual(embedder.embed(['synthetic']),[(.6,.8)])
                 self.assertEqual(ms.revision(embedder), ('openai' if 'embedding' in remote else 'llama')+':fixture/r1')
-                for name, role in roles.items():
+                for role in roles.values():
                     self.assertEqual(brain._call(role, 'Test.', {}, mm._object(ok={'type':'boolean'})), {'ok':True})
             expected = []
             for area in ['embedding', *roles]:
@@ -187,10 +187,10 @@ class ModelRoutes(unittest.TestCase):
                 Routes(self.folder, allow_openai=True)
             client = httpx.Client
             calls = []
-            def fake(req):
+            def fake(req, calls=calls):
                 calls.append((str(req.url), req.extensions['timeout']['read']))
                 return httpx.Response(200,json=dict(model='fixture/shared',data=[dict(index=0,embedding=[3,4])]))
-            with patch.object(httpx, 'Client', side_effect=lambda **kw:client(transport=httpx.MockTransport(fake), **kw)):
+            with patch.object(httpx, 'Client', side_effect=lambda client=client, **kw: client(transport=httpx.MockTransport(fake), **kw)):
                 model = routes.embedder('r2', budget_ms=45)
                 self.addCleanup(model.client.close)
                 self.assertEqual(model.budget,.045)

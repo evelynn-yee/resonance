@@ -31,7 +31,7 @@ def run(name, bursts, enabled, brain, embedder, *, reflect=True):
                     raise ValueError('Rejected synthetic exchange')
             while worker.step(flush=True):
                 pass
-            def emit(**data):
+            def emit(*, stage=stage, **data):
                 print(json.dumps(dict(case=name,episodes=enabled,stage=stage,**data),ensure_ascii=False),flush=True)
             emit(readings=book.sql('''SELECT e.rowid,e.perspective,e.state,e.reason,m.id,m.body,
                  substr(coalesce(x.episode,v.episode),1,8) FROM experiences e LEFT JOIN exchanges x USING(event)

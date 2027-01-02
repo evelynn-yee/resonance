@@ -1,6 +1,5 @@
 """Synthetic fixture I/O shared by the local tests and the isolated Docker probe."""
 import json
-import os
 import secrets
 
 import httpx

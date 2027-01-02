@@ -101,7 +101,8 @@ class Episodes(unittest.TestCase):
         self.assertEqual(self.sql('SELECT count(DISTINCT episode) FROM exchanges'),[(2,)])
 
     def test_withdraw_one_turn_removes_all_views_and_cards(self):
-        a = self.send('a'); b = self.send('b','Follow diagram')
+        self.send('a')
+        b = self.send('b', 'Follow diagram')
         self.drain(); self.assertEqual(dreaming.consolidate(self.worker),3)
         with self.store.connection() as db:
             row = db.execute(notebook.EVENT_DETAIL+" WHERE e.perspective='self'").fetchone()

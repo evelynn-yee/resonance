@@ -623,6 +623,31 @@ test('unified: WebChat replay must match both clean content and verified dispatc
   }
 });
 
+test('unified: preflight expires at five seconds; retries renew the turn until end or expiry', async () => {
+  let now = 0;
+  const start = () => unified(turn(), undefined, { now: () => now });
+  const stale = start();
+  now += 5000;
+  assert.equal(await stale.attach(), undefined);
+  assert.deepEqual(stale.reads, []);
+
+  const renewed = start();
+  now += 4999;
+  assert.ok(await renewed.attach());
+  now += 299999;
+  assert.ok(await renewed.attach());
+  now += 299999;
+  await renewed.end();
+  assert.equal(renewed.writes.length, 1);
+  assert.equal(await renewed.attach(), undefined);
+  assert.equal(renewed.reads.length, 2);
+
+  const expired = start();
+  assert.ok(await expired.attach());
+  now += 300000;
+  await expired.end();
+  assert.deepEqual(expired.writes, []);
+});
 
 test('unified: rebuilding after invalid, tainted or overlapping attempts cannot rearm capture', async () => {
   for (const change of ['invalid','tainted','overlap']) {

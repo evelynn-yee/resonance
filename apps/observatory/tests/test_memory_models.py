@@ -432,13 +432,13 @@ class ModelsTest(unittest.TestCase):
     def test_cancel_between_batches_and_before_final_inference(self):
         items = [item(i, 'An entry.') for i in range(1, mm.MAX_BATCH + 2)]
         for stop in (1, 2, 3):
-            for attempt in (lambda: self.models.reflect('person', 'context', items, checkpoint=check),
-                            lambda: self.models.score(item(100), items, checkpoint=check)):
+            for attempt in (lambda check: self.models.reflect('person', 'context', items, checkpoint=check),
+                            lambda check: self.models.score(item(100), items, checkpoint=check)):
                 check = Mock(side_effect=[None] * (stop - 1) + [RuntimeError('paused')])
                 self.generate.reset_mock()
                 self.generate.side_effect = [note('Entry.', 1), note('Entry.', items[-1]['id'])]
                 with self.assertRaisesRegex(RuntimeError, 'paused'):
-                    attempt()
+                    attempt(check)
                 self.assertEqual(self.generate.call_count, stop - 1)
 
     def test_depth_bound_does_not_publish_a_partial_note(self):
