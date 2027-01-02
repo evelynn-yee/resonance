@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 from pydantic import Field
 
-from . import compaction, episodes, foundations, memory_store as ms, spaces
+from . import compaction, diagnostics, episodes, foundations, memory_store as ms, spaces
 from .identities import Exact
 from .policy import Identifier
 from .memory_text import valid_source
@@ -163,14 +163,14 @@ def install(app, root, guard):
     router = APIRouter(prefix='/api/v1/spaces/{sid}/notebook', dependencies=[Depends(guard)])
 
     @router.get('')
-    def summary(store=Depends(local)):
+    def summary(sid: str, store=Depends(local)):
         with store.connection() as db:
             db.execute('BEGIN')
             counts = dict(db.execute('SELECT state,count(*) FROM experiences GROUP BY state'))
             kinds = dict(db.execute("SELECT kind,count(*) FROM memories WHERE state='current' GROUP BY kind"))
             scope = db.execute('SELECT scope FROM experiences LIMIT 1').fetchone()
             return dict(observer=ms.steward(db), people=spaces.identities(db), controls=controls(db),
-                        compaction=compaction.settings(db),
+                        compaction=compaction.settings(db), health=diagnostics.summary(db, sid),
                         events=counts, current=kinds, scope=scope[0] if scope else None,
                         vectors=db.execute('SELECT count(*) FROM memory_vectors').fetchone()[0])
 

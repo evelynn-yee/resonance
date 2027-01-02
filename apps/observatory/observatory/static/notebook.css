@@ -49,3 +49,9 @@ footer{padding:24px 0 40px} [hidden]{display:none!important}
 #cardEntries p{margin:0;font-size:16px;color:inherit;white-space:pre-wrap;unicode-bidi:plaintext}#cardEntries button{padding:7px 12px}
 #cardForm>p{margin:0}#cardStatus{color:var(--mint)}#cardStatus:empty,#seedOverrides:empty{display:none}
 #cardEntries .adjusted,#seedOverrides h2{color:#d4b6ff}#cardEntries .adjusted{border-color:#79639a}
+#health summary{flex-wrap:wrap;gap:6px 15px}#healthRows{display:grid;grid-template-columns:1fr 3fr;gap:9px 18px;font-size:14px;line-height:1.5}
+#healthRows dt{color:var(--soft)}#healthRows dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#usageTotal{font-size:16px;margin-top:18px}#roleCosts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+#roleCosts article{min-width:0;padding:14px}#roleCosts h3{margin:0 0 4px;text-transform:capitalize;font-size:16px}#roleCosts label{flex:1;min-width:85px;margin-top:10px}
+#health #estimate{color:var(--mint);font-variant-numeric:tabular-nums}
+@media(max-width:600px){#healthRows{grid-template-columns:minmax(0,1fr);gap:2px}#healthRows dd{margin-bottom:9px}}

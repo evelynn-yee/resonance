@@ -19,6 +19,18 @@ if ENTRY.is_file():
 
 @unittest.skipUnless(ENTRY.is_file(), 'CI runner unavailable')
 class Rehearsal(unittest.TestCase):
+    def test_manual_dispatch_requires_reviewed_branch_tip(self):
+        workflow = (ENTRY.parents[3]/'.gitea/workflows/observatory-pilot.yml').read_text()
+        # Check the complete condition: a substring check could miss an extra
+        # alternative that bypasses the manual event or the reviewed SHA.
+        gate, = (line.strip() for line in workflow.splitlines() if line.strip().startswith('if:'))
+        self.assertEqual(gate, "if: ${{ gitea.event_name == 'workflow_dispatch' && "
+                               "(gitea.ref == 'refs/heads/ci/observatory-pilot' || "
+                               "gitea.ref == 'refs/heads/main' || gitea.ref == 'refs/heads/develop') "
+                               "&& gitea.event.inputs.revision == gitea.sha }}")
+        self.assertIn('test "$EXPECTED" = "$EVENT_SHA"', workflow)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$EXPECTED"', workflow)
+
     def test_guard(self):
         revision = 'f'*64
         with patch.dict(os.environ, {'GITEA_ACTIONS':'true','OPENAI_API_KEY':'fixture'}, clear=True):

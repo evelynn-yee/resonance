@@ -102,6 +102,7 @@ function overview() {
     control('Dream now','dream','Queue an incremental dream after pending reports are processed?');
     control('Full rebuild','rebuild','Rescore all current interpretations, including archived ones, and rebuild the cards? This may use substantially more model calls. Original reports stay intact. New card revisions end adjustments to older learned text.');
   }
+  health();
   compaction();
   options($('subject'), data.people, true);
   const choice = $('chooseCard'), selected = choice.value;
@@ -114,6 +115,90 @@ function overview() {
   if ([...choice.options].some(o => o.value === selected)) choice.value = selected;
   $('spaceId').textContent = sid;
   people();
+}
+// Prices stay in this tab. Never carry a rate into another space or pilot run.
+let rateSession, rates;
+function health() {
+  const {health:h, controls:c, events:e} = data, p = h.pilot;
+  const stamp = value => value ? new Date(typeof value === 'number' ? value*1000 : value).toLocaleString() : 'none';
+  const panel = $('healthRows');
+  panel.replaceChildren();
+  function line(label, detail, warn = false) {
+    panel.append(el('dt', label), el('dd', detail, warn ? 'warn' : ''));
+  }
+  const pending = e.pending || 0, review = (e.review || 0) - h.failed;
+  const attention = h.failed || h.retrying || h.dream?.failed || p?.incomplete ||
+    (p && !c.paused && (pending || c.requested) && p.services.worker==='off');
+  $('healthFlag').textContent = (attention ? 'Check processing · ' : 'As of ') + stamp(h.as_of);
+  $('healthFlag').className = attention ? 'warn' : '';
+  line('Intake', `${pending} pending (${h.retrying} retrying) · ${h.failed} failed · ${review} held for review`, h.failed || h.retrying);
+  line('Latest current interpretation', stamp(h.last_interpretation));
+  line('Last successful dream', stamp(c.last_success));
+  const d = h.dream;
+  if (d) line('Latest attempt', `${stamp(d.finished)} · ` + (d.failed ? 'Not committed — check Dreams' :
+    `${d.reflection_calls} reflection calls · ${d.reused_batches} batches and ${d.reused_pairs} comparisons reused`), d.failed);
+  line('Uncommitted dreams', `${h.failed_dreams} total, including cancelled runs and conflicts`);
+  if (p) {
+    const {services:s, writer:w, reads:r} = p;
+    const state = role => ({off:'off for this space', starting:'starting', started:'startup verified'})[s[role]];
+    line('Worker', `${state('worker')} · ${c.paused ? 'paused' : 'processing permitted'}`, !c.paused && (pending || c.requested) && s.worker==='off');
+    line('Recall', `${c.recall ? 'Allowed' : 'Disabled'} · reader ${state('reader')}`);
+    line('Linked lookups', `${r.lookups} answered · ${r.hits} with context · last lookup ${stamp(r.last)} · last with context ${stamp(r.last_hit)}`);
+    const mismatch = w && ((w.mode==='episodes') !== Boolean(c.episodes) || (data.scope && data.scope!==w.scope));
+    const blocked = c.capture && (!w || mismatch);
+    line('Capture', `${c.capture ? (c.episodes ? 'Episodes allowed' : 'Human text allowed') : 'Disabled'} · writer ${state('writer')}` +
+      (w ? ` (${w.mode}, ${w.scope})` : '') + (blocked ? ' · Check writer settings' : ''), blocked);
+    if (w) line('Writer acknowledgements', `Last accepted ${stamp(w.accepted)} · last declined ${stamp(w.declined)}`);
+    $('healthNote').textContent = `Pilot started ${stamp(p.started)}. Startup checks are not live probes. Lookups include empty results; a reply does not prove delivery. Accepted writes can include retries. Activity is best effort and resets on restart.`;
+  } else {
+    $('healthNote').textContent = 'Pilot activity unavailable. The web app alone cannot verify a worker, capture or recall. Permissions are not connection checks.';
+  }
+  const session = `${sid}/${p?.started}`;
+  if (session !== rateSession) { rateSession = session; rates = new Map(); }
+  usage(p?.usage || {}, p?.incomplete);
+}
+function usage(items, incomplete) {
+  const container = $('roleCosts'), rows = [];
+  container.replaceChildren();
+  const calls = Object.values(items).reduce((n, item) => n + item.calls, 0);
+  $('usageInfo').hidden = !calls;
+  $('meterWarning').hidden = !incomplete;
+  $('estimate').textContent = '';
+  if (!calls) {
+    $('usageTotal').textContent = data.health.pilot ? 'No model calls recorded this run.' : 'Pilot model usage unavailable.';
+    return;
+  }
+  $('usageTotal').textContent = `${calls} model ${calls===1 ? 'call' : 'calls'} this run`;
+  function price() {
+    let cost = 0, missing = 0, covered = 0;
+    for (const {item, fields} of rows) {
+      const valid = fields.every(({input, tokens}) => !tokens || (input.value !== '' && input.validity.valid));
+      missing += item.missing;
+      if (!valid) continue;
+      covered += item.calls - item.missing;
+      cost += fields.reduce((sum, f) => sum + f.tokens*Number(f.input.value)/1e6, 0);
+    }
+    const amount = cost > 0 && cost < .000001 ? '< $0.000001' : '$' + cost.toFixed(6);
+    $('estimate').textContent = (covered ? `${covered===calls && !incomplete ? 'Estimate' : 'Partial estimate'}: ${amount}` : 'Estimate unavailable') +
+      ` · ${covered} of ${calls} calls priced · ${missing} without usage`;
+  }
+  for (const [area,item] of Object.entries(items)) {
+    const name = area.replaceAll('_',' '), box = el('article'), fields = [];
+    box.append(el('h3',name),el('small',`${item.calls} ${item.calls===1 ? 'call' : 'calls'} · ${item.input} in · ${item.output} out · ${item.missing} without usage`));
+    const controls = row();
+    for (const side of area==='embedding' ? ['input'] : ['input','output']) {
+      const label = el('label', side==='input' ? 'Input rate' : 'Output rate');
+      const input = el('input'), key = `${area}/${side}`;
+      input.type = 'number'; input.step = 'any'; input.min = '0'; input.max = '1000000';
+      input.inputMode = 'decimal'; input.placeholder = 'USD / 1M'; input.autocomplete = 'off';
+      input.setAttribute('aria-label',`${name} ${side} USD per million`);
+      input.value = rates.get(key) ?? '';
+      input.oninput = () => { rates.set(key,input.value); price(); };
+      label.append(input); controls.append(label); fields.push({input,tokens:item[side]});
+    }
+    box.append(controls); container.append(box); rows.push({item,fields});
+  }
+  price();
 }
 function compaction() {
   const space = sid, {enabled,trigger,target,days,archived,representatives,pinned} = data.compaction;
@@ -325,7 +410,7 @@ function selectSpace() {
   $('records').replaceChildren();
   $('subject').replaceChildren();
   $('perspective').value=''; $('current').checked=true; $('membership').value='';
-  $('controls').open = $('directory').open = $('compaction').open = false;
+  $('health').open = $('controls').open = $('directory').open = $('compaction').open = false;
   $('search').value = '';
   $('people').replaceChildren();
   $('chooseCard').replaceChildren();

@@ -100,6 +100,19 @@ Open `http://127.0.0.1:18765/` locally or through a tunnel. Keep
    direct display; **Reset** removes an adjustment. Neither changes evidence.
    Pending or held updates can withhold a card.
 
+### Notebook health
+
+Open **Notebook health** and use **Refresh** to check intake retries, failed
+receipts, review holds and the latest interpretation and dream. A review hold
+alone is not a processing error. Inspect **Queue & review** or **Dreams** for
+the corresponding records. The web-only build has no pilot activity feed.
+
+The private pilot also shows service startup, recent linked reads, writer
+acknowledgements and model calls by role. These are observations, not proof
+of delivery. Enter optional input/output prices in USD per million tokens to
+estimate this run's usage. Rates stay in the tab, and missing usage or rates
+are not counted as free calls. Compare with provider billing before budgeting.
+
 ### Dreaming and review
 
 Under **Collection, recall & dreaming**, **Dream now** asks the running worker

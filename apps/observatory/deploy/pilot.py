@@ -224,7 +224,9 @@ def child(role, path, env, argv):
 def supervise(jobs, paths, data, settings):
     # The single-threaded Linux parent never runs an ASGI server or opens a
     # database. Fork before starting any child threads; inherit the mount locks.
+    from observatory import diagnostics, model_routes
     ctx = multiprocessing.get_context('fork')
+    diagnostics.pilot = diagnostics.Pilot(ctx, jobs, settings, model_routes.AREAS)
     children = []
     stopping = False
 
@@ -254,6 +256,7 @@ def supervise(jobs, paths, data, settings):
             while running():
                 try:
                     check(role, paths.get(role), data, settings)
+                    diagnostics.pilot.ready[len(children)-1] = 1
                     break
                 except Exception:
                     if time.monotonic() >= deadline:

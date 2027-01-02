@@ -8,7 +8,7 @@ on:
         required: true
 jobs:
   pilot:
-    if: ${{ gitea.event_name == 'workflow_dispatch' && (gitea.ref == 'refs/heads/ci/observatory-pilot' || gitea.ref == 'refs/heads/main') && gitea.event.inputs.revision == gitea.sha }}
+    if: ${{ gitea.event_name == 'workflow_dispatch' && (gitea.ref == 'refs/heads/ci/observatory-pilot' || gitea.ref == 'refs/heads/main' || gitea.ref == 'refs/heads/develop') && gitea.event.inputs.revision == gitea.sha }}
     permissions:
       contents: read
     runs-on: release

@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import Field, field_validator
 
+from . import diagnostics
 from .policy import Strict, _unique
 
 
@@ -60,7 +61,7 @@ def request_json(url, headers, body, timeout):
         raise Failure('invalid-envelope') from None
 
 
-def generate(p, message, *, key, top_p=None, top_k=None, seed=None):
+def generate(p, message, *, key, area=None, top_p=None, top_k=None, seed=None):
     if not key or not p.prompt or not p.output:
         raise Failure('missing-binding-or-schema')
     if len(p.prompt.encode()) + len(message.encode()) + 256 + p.tokens > p.context:
@@ -73,7 +74,8 @@ def generate(p, message, *, key, top_p=None, top_k=None, seed=None):
             body[name] = value
     body['response_format'] = dict(type='json_schema', json_schema=dict(
         name='notebook', strict=True, schema=p.output))
-    data = request_json(p.url + '/v1/chat/completions', {'Authorization': 'Bearer ' + key}, body, p.timeout)
+    data = diagnostics.measured(area, lambda: request_json(
+        p.url + '/v1/chat/completions', {'Authorization': 'Bearer ' + key}, body, p.timeout))
     try:
         choice, = data['choices']
         msg = choice['message']

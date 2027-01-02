@@ -1,9 +1,10 @@
+import multiprocessing
 import os
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from observatory import dreaming, learning, main, spaces
+from observatory import diagnostics, dreaming, learning, main, spaces
 from test_memory_first import DreamScript, Setup
 
 
@@ -180,6 +181,34 @@ class Notebook(Setup):
         self.post('compaction/restore',previous=settings)
         self.assertFalse(self.get()['compaction']['enabled'])
 
+    def test_diagnostics_isolate_traffic_without_read_side_effects(self):
+        sid = self.store.data.name
+        other = self.space('owl').data.name
+        pilot = diagnostics.Pilot(multiprocessing.get_context('fork'), ('reader','writer','worker'),
+                                  dict(PILOT_SPACE=sid, PILOT_CAPTURE_SCOPE='synthetic'), ('salience',))
+        with patch.object(diagnostics, 'pilot', pilot), self.store.connection() as db:
+            version = db.execute('PRAGMA data_version').fetchone()[0]
+            pilot.record_read(sid, True)
+            pilot.record_write(sid, True)
+            pilot.record_usage('salience', dict(input_tokens=15, output_tokens=2))
+            a = self.get()['health']['pilot']
+            b = self.client.get(f'/api/v1/spaces/{other}/notebook').json()['health']['pilot']
+            self.assertEqual((a['reads']['hits'], b['reads']['hits']), (1, 0))
+            self.assertIsNone(b['writer'])
+            self.assertEqual(b['services']['worker'], 'off')
+            self.assertEqual(b['usage'], {})
+            self.assertNotIn(sid, str(a))
+            with pilot.lock:
+                self.assertEqual(diagnostics.measured('salience', lambda: {'ok':1}), {'ok':1})
+                self.assertIsNone(self.get()['health']['pilot'])
+            self.assertTrue(self.get()['health']['pilot']['incomplete'])
+            self.assertFalse(pilot.snapshot(other)['incomplete'])
+            self.assertEqual(version, db.execute('PRAGMA data_version').fetchone()[0])
+            for i in range(128):
+                pilot.record_read(f'{i:032x}', False)
+            self.assertEqual(pilot.snapshot(sid)['reads']['lookups'], 0)
+            self.assertIsNone(pilot.snapshot(f'{127:032x}')['reads']['last_hit'])
+
     def test_control_interlocks(self):
         self.assertFalse(self.get()['controls']['capture'])
         self.assertTrue(self.control('allow')['capture'])
@@ -271,7 +300,13 @@ class Notebook(Setup):
     def test_failed_dream_redaction_and_queue(self):
         self.put('error','private toy source')
         with patch.object(self.model,'embed',side_effect=TimeoutError('secret')):
+            self.worker.step()
+            self.assertEqual(self.get()['health']['retrying'], 1)
             self.drain()
+        h = self.get()['health']
+        self.assertIsNone(h['pilot'])
+        self.assertIsNone(h['last_interpretation'])
+        self.assertEqual((h['retrying'], h['failed']), (0, 1))
         queue = self.get('/records?view=queue')['items']
         self.assertEqual(queue[0]['reason'],'TimeoutError')
         self.assertEqual(queue[0]['attempts'],3)
@@ -287,6 +322,11 @@ class Notebook(Setup):
             dreaming.due(self.worker,110)
         self.assertFalse(self.get()['controls']['requested'])
         result = self.get('/records?view=dreams')['items'][0]
+        h = self.get()['health']
+        self.assertTrue(h['last_interpretation'])
+        self.assertEqual((h['failed'], h['failed_dreams'], h['dream']['failed']), (0, 1, 1))
+        for private in ('secret', 'TimeoutError', 'private toy source'):
+            self.assertNotIn(private, str(h))
         self.assertEqual(result['failure'],'TimeoutError')
         self.assertNotIn('secret',str(result))
         self.assertFalse(result['cards'])
@@ -316,6 +356,7 @@ class Notebook(Setup):
         self.post('resolve',409,action='retry',event='one')
         self.post('resolve',422,action='close',event='one')
         self.assertEqual(self.get()['events'],{'review':1})
+        self.assertEqual(self.get()['health']['failed'], 0)
         self.assertNotIn('synthesis',self.get())
         self.assertEqual(self.client.get(self.base+'/records?view=understandings').status_code,422)
 

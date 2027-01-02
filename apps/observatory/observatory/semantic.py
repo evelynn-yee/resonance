@@ -7,6 +7,7 @@ from concurrent.futures import Future
 
 import httpx
 
+from . import diagnostics
 from .policy import _unique
 
 
@@ -52,6 +53,10 @@ class Semantic:
         if self._context is not None and any(len(text.encode()) > self._context for text in texts):
             raise ValueError('Embedding context exceeded')
         body = dict(input=texts, model=self.profile.model)
+        data = diagnostics.measured('embedding', lambda: self._request(body))
+        return vectors(data, self.profile.model, len(texts))
+
+    def _request(self, body):
         with self.client.stream('POST', self._origin + '/v1/embeddings', json=body) as r:
             if r.status_code != 200:
                 raise ValueError('embedding service unavailable')
@@ -60,7 +65,7 @@ class Semantic:
                 if len(raw) + len(block) > 2_000_000:
                     raise ValueError('oversize embeddings')
                 raw.extend(block)
-        return vectors(json.loads(raw, object_pairs_hook=_unique), self.profile.model, len(texts))
+        return json.loads(raw, object_pairs_hook=_unique)
 
     def query(self, cue, deadline):
         # Socket timeouts alone cannot bound DNS, streaming or JSON parsing.

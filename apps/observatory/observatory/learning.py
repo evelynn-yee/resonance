@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import Field, ValidationError
 
-from . import episodes, identities, memory_store as ms, spaces
+from . import diagnostics, episodes, identities, memory_store as ms, spaces
 from .linked import WRAPPED, controls
 from .private_reader import private_reader
 from .storage import Store
@@ -63,12 +63,15 @@ class Capture:
                 return None
             try:
                 if self.episode_mode:
-                    return dict(accepted=episodes.capture(space,item,match.subject,self.scope,generation))
-                accepted = ms.enqueue(space, event=item.event, subject=match.subject, text=item.text,
-                                      origin='user', authorized=True, scope=self.scope,
-                                      capture_generation=generation)
+                    accepted = episodes.capture(space, item, match.subject, self.scope, generation)
+                else:
+                    accepted = ms.enqueue(space, event=item.event, subject=match.subject, text=item.text,
+                                          origin='user', authorized=True, scope=self.scope,
+                                          capture_generation=generation)
             except ValueError:
                 return None
+        if diagnostics.pilot is not None:
+            diagnostics.pilot.record_write(match.space, accepted)
         return dict(accepted=accepted)
 
 
