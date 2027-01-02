@@ -16,7 +16,10 @@ root="$pool/observatory-test-a"
   echo 'Existing .env or test path. Refusing to overwrite or rotate anything.' >&2; exit 1; }
 command -v openssl >/dev/null
 [[ -f pilot.env.example ]]
-grep -Eq '^PILOT_REVISION=[a-f0-9]{64}$' pilot.env.example
+[[ -f REVISION && ! -L REVISION && ! -L pilot.env.example ]]
+revision=$(<REVISION)
+[[ $revision =~ ^[a-f0-9]{64}$ && $(grep '^PILOT_REVISION=' pilot.env.example) == "PILOT_REVISION=$revision" ]] || {
+  echo 'Mismatched or missing build revision. Use the complete matching ZIP.' >&2; exit 1; }
 mkdir -m 700 -- "$root"
 mkdir -m 700 -- "$root"/{config,data,keys,sockets}
 for role in web reader writer; do

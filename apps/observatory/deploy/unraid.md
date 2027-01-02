@@ -1,39 +1,42 @@
-# Observatory · one-container Unraid starter
+# Observatory · one image on Unraid
 
-For a **new, disposable notebook with invented data**. Not an upgrade or a live
-OpenClaw connection. The `observatory` service runs the owner UI and supervises
-any enabled reader, writer and learning worker. No other app container is needed.
-The optional model server is not bundled. No ports are published.
+Use the verified Observatory **ZIP and matching registry image**. No local
+Docker build, Git, Python, or second application image is needed. Choose the
+`beta` kit from `develop`, `stable` kit from `main`, or a new numbered release.
+In the repository only, substitute the selected channel (`beta`, `stable`
+or `release`) for the uppercase placeholder in the project and folder names.
+This is already done in the packaged README.
+The old 0.5.1 release is **not** compatible. Never reuse its data or keys.
 
-Use the **private source starter** made by `scripts/pilot-package`, not a
-web-only archive or the raw `deploy/` directory.
-In the extracted `observatory/` folder this file is `README.md`; the matching
-runbooks are `operator-guide.md` and `maintenance.md`. Verify the archive and
-full revision against the supplier's independent build record before use.
+Start with invented data. The one service runs the notebook and supervises
+optional reader, writer and learning processes. Models and the OpenClaw host
+are separate. Nothing is connected by default. No host ports are published.
+Keep the ZIP, checksum, `REVISION`, pulled image ID and private settings.
 
 ## First start
 
-1. Extract the folder to a private location outside the data directory. Keep
-   `build/.dockerignore`. Use Linux x86-64, Docker Engine, Compose v2.24.4+,
-   Bash, `mountpoint` and OpenSSL. Use a fresh host shell with no exported `PILOT_*` or
-   `COMPOSE_*` overrides. Don't combine with another stack. Ensure project name
-   `observatory-pilot` is unused. No Git or host Python needed.
-2. Choose a mounted local pool and dedicated non-root UID/GID. **Replace the
-   examples**. The helper rejects UID 99 and GID 100. The path
-   `/mnt/cache/observatory-test-a` must not exist yet.
-   Exclude it from shares, mover, indexing and sync. Never use `/mnt/user`.
-3. Run from the extracted directory as an authorized administrator. Stop on
-   any error. The build downloads a pinned Python base and dependencies, tests
-   imports and SQLite extensions locally and prints an image ID. Save that ID
-   with the revision and base digest. The builder refuses an existing tag;
-   do not delete or retag an earlier image to bypass that check.
+1. Check the ZIP against its `.sha256` before extracting to a **new private
+   folder**. In `observatory/`, compare `REVISION`, the `PILOT_REVISION` in
+   `pilot.env.example` and the publisher's full commit. `compose.yaml` already
+   pins the exact image. Never substitute a rolling alias or another checkout.
+2. Use Linux x86-64, Docker Engine, Compose v2.24.4+, Bash, `mountpoint` and
+   OpenSSL. Use a fresh shell without `PILOT_*` or `COMPOSE_*` overrides.
+   Check the Compose project `observatory-CHANNEL` is unused. Do not combine
+   stacks. The `PILOT_*` settings control roles in this image, not another image.
+3. As an authorized administrator, choose a mounted local pool and dedicated
+   non-root UID/GID. **Replace the examples**. Do not use UID 99 or GID 100.
+   `/mnt/cache/observatory-CHANNEL` must not exist yet. Exclude it from shares,
+   mover, indexing and sync. Never use `/mnt/user`. Stop on any error.
 
 ```bash
-bash build-image.sh
 bash setup.sh /mnt/cache 23001 23001
 docker compose config -q
 docker compose config --services  # observatory, nothing else
-docker compose up -d --wait
+docker compose pull
+image=$(docker compose config --images)
+docker image inspect --format '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
+# Check the printed revision against REVISION and record the image ID before continuing.
+docker compose up -d --no-build --pull never --wait
 docker compose ps -a
 ```
 
@@ -44,14 +47,14 @@ already used the earlier starter, leave those mounts alone; see operator-guide.m
 Check locally as the socket owner or authorized administrator:
 
 ```bash
-curl -fsS --unix-socket /mnt/cache/observatory-test-a/sockets/web/pilot.sock http://localhost/health/ready
+curl -fsS --unix-socket /mnt/cache/observatory-CHANNEL/sockets/web/pilot.sock http://localhost/health/ready
 ```
 
 Expect `{"status":"ready"}`. From your PC, substitute an SSH account allowed
 to reach that socket, your host and your pool name:
 
 ```bash
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18770:/mnt/cache/observatory-test-a/sockets/web/pilot.sock user@unraid-host
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18770:/mnt/cache/observatory-CHANNEL/sockets/web/pilot.sock user@unraid-host
 ```
 
 Open http://127.0.0.1:18770/ while connected. Login: `owner`; the
@@ -65,10 +68,10 @@ These commands assume the default web-only configuration. With an overlay,
 include `-f compose.yaml` followed by **one** of `-f compose.pilot-model.yaml`
 or `-f compose.pilot-openai.yaml` on every command, including stop and teardown.
 
-- Start: `docker compose up -d --wait`. Stop: `docker compose stop`, then
+- Start: `docker compose up -d --no-build --pull never --wait`. Stop: `docker compose stop`, then
   `docker compose ps -a` to confirm exit 0. `docker compose down` removes
   the container but keeps the bind mounts. It is not a backup.
-- Change `.env`, then `docker compose up -d --force-recreate --wait` to apply.
+- Change `.env`, then `docker compose up -d --no-build --pull never --force-recreate --wait` to apply.
   Restarting alone does not reload settings. No auto-start on reboot.
 - `PILOT_READER=off`, `PILOT_CAPTURE_SCOPE=off` and `PILOT_PROCESS=off` are
   intentional defaults. The owner notebook is available; nothing is connected.
@@ -86,7 +89,7 @@ or `-f compose.pilot-openai.yaml` on every command, including stop and teardown.
   `PILOT_REFLECTION_LIMIT` excludes intake, scoring and embeddings. Set spending
   controls separately. Processing does not authorize sending live recall cues.
 
-This source starter is not a prebuilt image. Running it is not a substitute for
+Read `notebook.md` for the notebook walkthrough. Startup does not replace
 the separate full host rehearsal and cold restore. The included reference docs
 also describe repository-only scripts and links. Cold maintenance requires a
 matching Python environment, not just this Compose setup. Retain the source,

@@ -7,10 +7,9 @@ from unittest.mock import Mock, patch
 
 from pilot_fixture import PilotIO, save
 import test_unified_recall
-from observatory import linked, model_routes, spaces
+from observatory import _pilot as pilot, linked, model_routes, spaces
 
 
-@unittest.skipUnless(Path('deploy/pilot.py').is_file(), 'development kit only')
 class Controls(PilotIO, unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -22,7 +21,6 @@ class Controls(PilotIO, unittest.TestCase):
         save(self.keys/'model-embedding','llama/search\ninvented-embedding')
 
     def launch(self, **opts):
-        from deploy import pilot
         spec = self.settings | opts
         return pilot.plan(spec, pilot.enabled(spec), self.keys, self.root/'config', self.root/'data')
 
@@ -38,7 +36,6 @@ class Controls(PilotIO, unittest.TestCase):
         return model
 
     def test_web_only_default_needs_just_the_owner_password(self):
-        from deploy import pilot
         for key in self.keys.iterdir():
             if key.name != 'web':
                 key.unlink()

@@ -19,10 +19,14 @@ jobs:
     runs-on: release
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        env:
+          GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
       - name: Verify SHA-256 checkout and Docker
         run: sh scripts/release-tools
+      - name: Install Compose for the supervised Observatory rehearsal
+        run: DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker-compose
       - run: scripts/bootstrap
       - run: scripts/test
       - name: Verify bundle and smoke-test local images without publishing

@@ -30,7 +30,7 @@ class Containers(Pilot):
                         PILOT_GID=str(options.gid), PILOT_REVISION=options.revision,
                         DOCKER_HOST='unix:///var/run/docker.sock')
         (self.tmp/'empty.env').touch()
-        image = 'resonance-observatory-pilot:'+options.revision
+        image = 'observatory:local-'+options.revision
         self.assertEqual(self.docker('image', 'inspect', '--format', '{{.Id}}', image), self.expected_image)
         self.assertFalse(self.docker('ps', '-aq', '--filter', 'label=com.docker.compose.project='+self.project))
         self.compose('config', '-q')
@@ -43,10 +43,10 @@ class Containers(Pilot):
         return self.docker('compose', '-p', self.project, '--env-file', str(self.tmp/'empty.env'),
                            *self.files(), *args)
 
-    def files(self):
-        flags = ['-f', str(PILOT)]
+    def files(self, base=PILOT):
+        flags = ['-f', str(base)]
         if self.env.get('PILOT_PROCESS') == 'roles':
-            flags += ['-f', str(PILOT.with_name('compose.pilot-model.yaml'))]
+            flags += ['-f', str(base.with_name('compose.pilot-model.yaml'))]
         return flags
 
     def install(self, name):

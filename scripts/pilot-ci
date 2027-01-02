@@ -6,7 +6,7 @@ revision=${1:-}
 [[ $# == 1 && $revision =~ ^[a-f0-9]{64}$ && $revision == "$(git rev-parse HEAD)" ]]
 [[ ${GITEA_ACTIONS:-} == true && -z ${DOCKER_CONTEXT:-} ]]
 base=python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
-image="resonance-observatory-pilot:$revision"
+image="observatory:local-$revision"
 probe=(apps/observatory/.venv/bin/python -I -B apps/observatory/deploy/runner_rehearsal.py "$revision")
 "${probe[@]}" --preflight
 # The Debian job installs packages as root. The launcher must never run as

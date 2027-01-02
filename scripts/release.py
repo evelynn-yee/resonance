@@ -17,7 +17,7 @@ import registry
 from bundle import bundle
 from images import IMAGES, ROOT, plan
 
-BASELINES = {"observatory/v0.5.0", "distillery/v0.7.0", "forge/v0.2.0"}
+BASELINES = {"observatory/v0.5.0", "observatory/v0.5.1", "distillery/v0.7.0", "forge/v0.2.0"}
 DIGEST = r"sha256:[0-9a-f]{64}"
 
 
@@ -43,6 +43,27 @@ def current_tag(app):
     return app + "/v" + match[1]
 
 
+def supervisor_probe(revision, *args):
+    check(re.fullmatch(r'[a-f0-9]{64}', revision) and not os.environ.get('DOCKER_CONTEXT'),
+          'Expected full revision and isolated Docker endpoint')
+    app = ROOT / 'apps/observatory'
+    subprocess.run([str(app / '.venv/bin/python'), '-I', '-B',
+                    str(app / 'deploy/runner_rehearsal.py'), revision, *args], cwd=ROOT, check=True)
+
+
+def rehearse_supervisor(revision, image, folder):
+    # Only a scratch tag: never run a mutable registry alias or replace someone else's build.
+    local = 'observatory:local-' + revision
+    check(not run('docker', 'image', 'ls', '-q', '--no-trunc', '--filter', 'reference=' + local),
+          'Existing Observatory rehearsal tag')
+    subprocess.run(['docker', 'tag', image, local], check=True)
+    supervisor_probe(revision, image, str(folder / 'compose.yaml'))
+    check(run('docker', 'image', 'inspect', '--format', '{{.Id}}', local) == image,
+          'Rehearsal tag changed')
+    # Keep this last reference on the disposable daemon until the next step
+    # publishes the tested image by ID. Never push the local tag.
+
+
 def prepare(app, images, assets, dest, revision, rehearsal, existing=None):
     dest.mkdir(parents=True, exist_ok=False)
     for name, data in assets.items():
@@ -56,12 +77,20 @@ def prepare(app, images, assets, dest, revision, rehearsal, existing=None):
             if existing and ref in existing:
                 continue
             iid = Path(tmp) / (name + ".iid")
-            subprocess.run(["docker", "build", "--iidfile", str(iid), "-f", dockerfile,
+            extra = []
+            if app == 'observatory':
+                check((Path(tmp) / app / 'REVISION').read_text() == revision + '\n',
+                      'Observatory kit does not match the build')
+                supervisor_probe(revision, '--preflight')
+                extra = ['--build-arg', 'PILOT_REVISION=' + revision]
+            subprocess.run(["docker", "build", "--iidfile", str(iid), "-f", dockerfile, *extra,
                             "--label", "org.opencontainers.image.revision=" + revision, "."],
                            cwd=Path(tmp) / app, check=True)
             image = iid.read_text().strip()
             check(re.fullmatch(DIGEST, image), "Missing Docker image ID")
             subprocess.run(["sh", str(ROOT / "scripts/rehearse"), name, image], check=True)
+            if app == 'observatory':
+                rehearse_supervisor(revision, image, Path(tmp) / app)
             ids[ref] = image
     if not rehearsal:
         (dest / "checked.json").write_text(json.dumps({"revision": revision, "images": ids}))
@@ -191,6 +220,14 @@ def push_images(host, user, token, ids, internal="", existing=None, revision=Non
                 label = '{{index .Config.Labels "org.opencontainers.image.revision"}}'
                 check(docker("image", "inspect", "--format", label, actual) == revision,
                       "Existing image revision mismatch")
+                if name.split('/')[1] == 'observatory':
+                    # Old development images can pass the HTTP check without
+                    # containing the launcher. Check the pulled ID, not the tag.
+                    embedded = docker('run', '--rm', '--pull=never', '--network=none', '--read-only',
+                                      '--cap-drop=ALL', '--security-opt=no-new-privileges',
+                                      '--entrypoint', 'python', actual, '-B', '-c',
+                                      'from observatory import _pilot; print(open("/app/REVISION").read().strip())')
+                    check(embedded == revision, 'Existing Observatory supervisor revision mismatch')
                 subprocess.run(["sh", str(ROOT / "scripts/rehearse"), name.split("/")[1], actual],
                                check=True)
             else:
@@ -207,7 +244,10 @@ def recovery(images, tag, head, draft_id, pins):
     check(re.fullmatch("[1-9][0-9]*", draft_id), "Expected draft ID")
     revision = git("rev-parse", "--verify", "refs/tags/" + tag + "^{commit}")
     git("merge-base", "--is-ancestor", revision, head)
-    git("diff", "--exit-code", "--quiet", revision, head, "--", "apps/" + tag.split("/")[0])
+    inputs = ["apps/" + tag.split("/")[0]]
+    if tag.startswith('observatory/'):
+        inputs.extend(['docs/pilot-deployment.md', 'docs/notebook-maintenance.md'])
+    git("diff", "--exit-code", "--quiet", revision, head, "--", *inputs)
     expected = json.loads(pins)
     refs = {ref.split("/")[-1].split(":")[0]: ref for _, _, ref in images}
     check(isinstance(expected, dict) and expected.keys() <= refs.keys() and
@@ -239,7 +279,7 @@ def main():
     existing = {}
     draft_id = ""
     if not rehearsal:
-        check(tag not in BASELINES, "Imported baselines are rehearsal-only")
+        check(tag not in BASELINES, "Already released or imported version: rehearsal only")
     if not rehearsal and os.environ.get("RELEASE_EVENT") == "workflow_dispatch":
         draft_id = os.environ.get("DRAFT_ID", "")
         revision, existing = recovery(images, tag, revision, draft_id, os.environ.get("PINS", ""))
@@ -248,7 +288,7 @@ def main():
               git("rev-parse", "--verify", "refs/tags/" + tag + "^{commit}") == revision,
               "Wrong release ref")
         git("merge-base", "--is-ancestor", revision, "refs/remotes/origin/main")
-    assets = bundle(app, version, images[0][2])
+    assets = bundle(app, version, images[0][2], revision)
     if args.mode != "publish":
         prepare(app, images, assets, args.output, revision, rehearsal, existing)
         return
