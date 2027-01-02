@@ -1,5 +1,14 @@
 # Change log
 
+## Unreleased · development builds
+
+- The [Observatory notebook](apps/observatory/README.md) uses schema 22. The
+  published 0.5.1 scoring pilot is not a notebook upgrade. Use fresh mounts or
+  a [verified offline copy](docs/notebook-maintenance.md) of schema 20 or 21.
+- Distillery and Forge distinguish invented from personal or mixed material.
+  Distillery checks reviewed ZIPs against Forge’s import limits before export.
+  [Transfer and withdrawal](contracts/README.md) remain manual.
+
 ## Distillery 0.7.1 and Forge 0.2.1 · release candidates
 
 - First standalone Resonance bundles with registry Compose overrides.

@@ -2,7 +2,7 @@
 
 > Memory-first development path: [setup, scheduled consolidation and synthetic example](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first). Off by default; do not enable on a production profile.
 
-### Unified notebook recall (opt-in)
+## Unified notebook recall (opt-in)
 
 `unified` is the only mode for reading an Observatory notebook. The plugin
 rejects the retired `linked` and `cards` settings. It does not migrate manual
@@ -40,11 +40,40 @@ destinations, and channel audiences before switching.
    workspace instructions. Stop the reader or rotate its token to revoke
    installation access. Unlink individual accounts in the owner UI.
 
-#### What crosses the socket
+### Registration and turn lifecycle
 
-Only text-based embedded requests are supported, not CLI or native app-server
-dispatch. Each eligible request, including a supported retry or tool
-continuation, makes one `POST /local/v1/linked` with `{observer,sender,cue}`.
+The manifest activates the plugin at startup, but an omitted mode or `off`
+registers no hooks. The entry point also checks combinations that the schema
+alone accepts: `instance` is required for `unified` and `synthetic-identity`
+and must be omitted for the other synthetic modes. Only those two modes with
+an instance accept `discord`. Only `unified` accepts `capture:true`. A rejected
+combination registers no hooks.
+
+Optional [reviewed workspace profile](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector#reviewed-workspace-profile-optional):
+`reviewedProfile` in unified mode projects only explicitly approved, still-present
+one-line directives before bootstrap injection for one agent. Off by default.
+This changes the prompt for **all bootstrap runs** of that agent, independently
+of account linkage. It does not edit files or approve memories. The `agent:bootstrap`
+hook filters the eligible workspace `USER.md` copy even when reader settings
+are missing. Stopping recall does not undo that filter.
+
+With a configured unified reader:
+
+- `before_prompt_build` records the route and, for WebChat, proof of the
+  original prompt. The first request must pass validation within five seconds.
+- `llm_input` can attest a WebChat prepend; it cannot authorize a read by itself.
+- `before_model_request` rechecks the route and input around each lookup.
+  A validated dispatch locks the turn for retries and tool continuations,
+  renewing a five-minute window even on a read miss.
+- `agent_end` consumes the pending turn even when capture is off. Only a
+  successful, still-authorized completion can reach the optional writer.
+
+### What crosses the socket
+
+The request must use the `embedded` runtime, not CLI or native app-server
+dispatch. The current user message must be a string or a single text block.
+Each eligible request, including a supported retry or tool continuation,
+makes one `POST /local/v1/linked` with `{observer,sender,cue}`.
 The read deadline defaults to **1,500 ms**. To change it, set `readTimeoutMs`
 under `plugins.entries.observatory.config` (integer, 1–2,000 ms). This does
 not extend the response lifetime (at most one second from receipt) or the
@@ -96,7 +125,7 @@ Only the outgoing user-message copy changes, not tool results, the original
 prompt, standing policy or stored history. The host and provider can retain
 information, and replies can still echo context.
 
-#### Optional observation of successful user turns
+### Optional observation of successful user turns
 
 **Off by default.** Only with separate authorization for processing and
 retaining user text, add `"capture":true` to **unified** config. Supply
@@ -134,9 +163,10 @@ The adapter remembers only digests for up to 256 unconfirmed events. This
 in-process check cannot survive eviction or restart. Capture failures do not
 affect the reply.
 
-Require an `external_user` source, a verified WebChat profile or an explicitly
-human Discord sender. Discord is separately opt-in as above. Missing or unknown
-Discord provenance, agents, bots, changed or unsuccessful turns are skipped.
+Capture requires `external_user` provenance **and** either a verified WebChat
+profile or an explicitly human Discord sender. Discord is separately opt-in.
+Missing or unknown Discord provenance, agents, bots, changed or unsuccessful
+turns are skipped.
 WebChat may save a version-1 replay envelope at turn end. For a plain turn
 require exact equality with the saved plain text. For an enriched turn require
 the same host message key and the exact pre-Observatory projection verified
@@ -145,7 +175,7 @@ Other projections are rejected. Account identity does **not** prove a human was 
 `agent_end` success does not prove delivery. Do not enable capture for shared
 or automated accounts. The adapter cannot detect all human-pasted echoes.
 
-#### Optional conversation episodes
+### Optional conversation episodes
 
 Only enable this if you also have permission to store and process **assistant
 replies** and correlate turns within a conversation. Use a compatible writer
@@ -185,6 +215,8 @@ only accepts one invented direct conversation and a fictitious embedded
 model route. Only a private Unix socket; no capture, transcript writes, tools, inference or
 reflection. It does not own the memory or context engine slot.
 
+The three synthetic modes register only `before_prompt_build` and
+`before_model_request`. Each eligible build authorizes at most one request.
 The prompt hook checks eligibility but contributes no content. The final
 request hook can add a reviewed synthetic preference to a copy of a matching
 request. The three synthetic modes require `OBSERVATORY_REHEARSAL_SOCKET` and
@@ -193,7 +225,8 @@ native Codex route or a claim that a provider retains nothing.
 
 `synthetic-active` is a separate read-only experiment for fictional Rook,
 Owl and Kit. It matches the direct partner first, then up to two other people
-named in the current message or previous exchange. Each observer gets only
+named in the current message, the immediately preceding visible assistant
+reply or the matching user message before that reply. Each observer gets only
 its own view. See [selection rules and limitations](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector#active-recall-offline)
 and the [socket contract](../../contracts/README.md#active-recall-synthetic-only).
 The default test command includes a disposable two-space SQLite → socket →
@@ -226,7 +259,7 @@ that same person. A Discord display name, mention, DM room or guild ID
 never identifies a contact. Lookups do not release memories to the channel.
 See [evidence and limits](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector#discord-account-lookup).
 
-### Tests
+## Tests
 
 Run from the Resonance root with the Observatory test environment ready,
 Node 24.22.1 and existing local packages:
@@ -267,6 +300,13 @@ isolated WebChat Gateway exercises. No live credentials are needed. Unset
 `TEST_LINKED` and `TEST_CARDS`: the script rejects either retired flag,
 even when combined with `TEST_UNIFIED`.
 
+`TEST_EPISODES=1` adds a separate unified WebChat rehearsal that checks the
+stored final reply after a tool continuation. `TEST_MEMORY_HOST=1` runs that
+scenario with memory-core, Active Memory and Lossless Claw, and checks the
+saved history for injected markers. Use the first command above for the
+episode flag and the second (with `LOSSLESS_ROOT`) for the memory-host flag.
+Neither flag requires setting `TEST_UNIFIED` separately.
+
 Run `TEST_AUTHORITY=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
 for the separate host-permission matrix. It creates eight disposable CLI
 homes, including a no-data native memory registration in test state only.
@@ -301,11 +341,5 @@ turn. A scripted tool call also sends a turn between two disposable agents.
 The packaged adapter uses a private identity-only reader; no memory grant is connected. Account authentication alone does not prove
 human presence. See the isolation notes before running this test.
 
-See docs/openclaw-connector.md in Resonance for results and remaining tests.
+See the [connector guide](../../docs/openclaw-connector.md) for results and remaining tests.
 Software: AGPL-3.0-only. Original documentation: CC BY-SA 4.0.
-
-Optional [reviewed workspace profile](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Openclaw-connector#reviewed-workspace-profile-optional):
-`reviewedProfile` in unified mode projects only explicitly approved, still-present
-one-line directives before bootstrap injection for one agent. Off by default.
-This changes the prompt for **all bootstrap runs** of that agent, independently
-of account linkage. It does not edit files or approve memories.

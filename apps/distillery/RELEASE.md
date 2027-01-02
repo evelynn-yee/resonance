@@ -3,8 +3,9 @@
 Review synthetic examples, compare interpretations and export approved work. No live Observatory sync. Use synthetic data only.
 
 Download both attachments and run `sha256sum -c distillery-0.7.1.zip.sha256` before extracting.
-Follow the included README.md for configuration and storage. To use the published
-service image after setup, run this in the extracted distillery directory:
+Follow the included README.md to configure `.env` and prepare storage. For the
+published image, **replace** the source build command with this command in the
+extracted distillery directory:
 
 ```sh
 docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build --pull always

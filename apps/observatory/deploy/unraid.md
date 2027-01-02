@@ -5,35 +5,46 @@ OpenClaw connection. The `observatory` service runs the owner UI and supervises
 any enabled reader, writer and learning worker. No other app container is needed.
 The optional model server is not bundled. No ports are published.
 
+Use the **private source starter** made by `scripts/pilot-package`, not a
+published scoring ZIP, a `BETA.txt` web build or the raw `deploy/` directory.
+In the extracted `observatory/` folder this file is `README.md`; the matching
+runbooks are `operator-guide.md` and `maintenance.md`. Verify the archive and
+full revision against the supplier's independent build record before use.
+
 ## First start
 
 1. Extract the folder to a private location outside the data directory. Keep
    `build/.dockerignore`. Use Linux x86-64, Docker Engine, Compose v2.24.4+,
-   Bash and OpenSSL. Use a fresh host shell with no exported `PILOT_*` or
+   Bash, `mountpoint` and OpenSSL. Use a fresh host shell with no exported `PILOT_*` or
    `COMPOSE_*` overrides. Don't combine with another stack. Ensure project name
    `observatory-pilot` is unused. No Git or host Python needed.
 2. Choose a mounted local pool and dedicated non-root UID/GID. **Replace the
-   examples**. The path `/mnt/cache/observatory-test-a` must not exist yet.
+   examples**. The helper rejects UID 99 and GID 100. The path
+   `/mnt/cache/observatory-test-a` must not exist yet.
    Exclude it from shares, mover, indexing and sync. Never use `/mnt/user`.
 3. Run from the extracted directory as an authorized administrator. Stop on
    any error. The build downloads a pinned Python base and dependencies, tests
-   imports and SQLite extensions locally and prints an image ID. Save it.
+   imports and SQLite extensions locally and prints an image ID. Save that ID
+   with the revision and base digest. The builder refuses an existing tag;
+   do not delete or retag an earlier image to bypass that check.
 
 ```bash
 bash build-image.sh
 bash setup.sh /mnt/cache 23001 23001
+docker compose config -q
 docker compose config --services  # observatory, nothing else
 docker compose up -d --wait
-docker compose ps
+docker compose ps -a
 ```
 
 `setup.sh` only prepares a fresh folder, independent random keys and one `.env`.
-It refuses an existing folder or `.env`. Don't rerun it for restarts. If you
+It refuses an existing folder or `.env`. On failure inspect partial outputs;
+do not overwrite an installation. Don't rerun setup for restarts. If you
 already used the earlier starter, leave those mounts alone; see operator-guide.md.
 Check locally as the socket owner or authorized administrator:
 
 ```bash
-curl --unix-socket /mnt/cache/observatory-test-a/sockets/web/pilot.sock http://localhost/health/ready
+curl -fsS --unix-socket /mnt/cache/observatory-test-a/sockets/web/pilot.sock http://localhost/health/ready
 ```
 
 Expect `{"status":"ready"}`. From your PC, substitute an SSH account allowed
@@ -50,18 +61,27 @@ the health check; do not change socket permissions or expose a LAN port.
 
 ## Everyday use
 
-- Start: `docker compose up -d --wait`. Stop: `docker compose down` (keeps data).
+These commands assume the default web-only configuration. With an overlay,
+include `-f compose.yaml` followed by **one** of `-f compose.pilot-model.yaml`
+or `-f compose.pilot-openai.yaml` on every command, including stop and teardown.
+
+- Start: `docker compose up -d --wait`. Stop: `docker compose stop`, then
+  `docker compose ps -a` to confirm exit 0. `docker compose down` removes
+  the container but keeps the bind mounts. It is not a backup.
 - Change `.env`, then `docker compose up -d --force-recreate --wait` to apply.
   Restarting alone does not reload settings. No auto-start on reboot.
 - `PILOT_READER=off`, `PILOT_CAPTURE_SCOPE=off` and `PILOT_PROCESS=off` are
   intentional defaults. The owner notebook is available; nothing is connected.
 - For optional functions see `operator-guide.md`. Use `.env` and `compose.yaml`
-  in place of the checkout's `pilot.env` and `compose.pilot.yaml`. Processing
-  requires an explicit network override. See [per-role models](operator-guide.md#per-role-models)
+  in place of the checkout's `pilot.env` and `compose.pilot.yaml`. Processing and semantic recall
+  each require an explicit network override. See **Per-role models** in `operator-guide.md`
   for `bash set-model.sh` and local, mixed or direct OpenAI settings. The
-  outbound override affects the entire container. Never put API keys in `.env`. All enabled processes share one container and stop together.
+  outbound override affects the entire container. Never put API keys in `.env`.
+  All enabled processes share one container and stop together.
 
 This source starter is not a prebuilt image. Running it is not a substitute for
 the separate full host rehearsal and cold restore. The included reference docs
-also describe repository-only scripts and links. Keep the source, settings,
-matching image ID and both data mounts together for rollback.
+also describe repository-only scripts and links. Cold maintenance requires a
+matching Python environment, not just this Compose setup. Retain the source,
+settings, actual image and its ID, and a verified cold backup of both mounts.
+Keep credentials separate; provision fresh keys and sockets for a restore.

@@ -25,7 +25,8 @@ Only proceed on a checksum match. Extract into a **new directory** and read
 `BETA.txt`. Use the supplied `compose.yaml` instead of building locally.
 Copy `.env.example` (`env.example` for Forge) to `.env`, set a new owner password,
 and review all mounts, ownership and ports. The beta sample suggests separate
-`/mnt/cache/appdata/<app>-beta/` paths and loopback ports 18765–18767. Create
+`/mnt/cache/appdata/<app>-beta/` paths and loopback ports 18765–18767.
+These are also the browser test ports: stop conflicting services first. Create
 fresh directories first; choose suitable private paths for your host. Do not
 reuse stable mounts, secrets, worker homes or operational data. Use a separate
 Compose project, for example from the extracted `observatory/` directory:
@@ -39,9 +40,20 @@ docker compose -p observatory-beta up -d --no-build
 The ZIP pins `observatory`, `distillery` or `forge-controller` to its exact
 `beta-<commit>` image. The Forge worker from that ZIP also selects the matching
 `forge-training` image without changing the protocol version. Keep the pair
-together. Use an isolated `FORGE_HOME`; no worker is paired automatically.
-Use `:beta` instead for an explicitly rolling test install, pulling again to
-update. A tag update does **not** restart a running container. Prefer the ZIP
+together. For the CPU rehearsal, use a separate desktop install. In each
+worker shell, run this **before** probing, pairing or starting the worker:
+
+```sh
+export FORGE_HOME="$HOME/.local/share/forge-beta"
+```
+
+Pair through a tunnel to the beta controller (default port 18767). Do not
+start the stable desktop service or use the stable local training image tag.
+
+For a rolling test install, change the service image tag in `compose.yaml` to
+`:beta` and pull again to update. Omit the registry override: it would restore
+the commit tag. This does not update the Forge worker or its training image.
+A tag update does **not** restart a running container. Prefer the ZIP
 when services, worker code or storage formats change. The application version
 alone may still match a stable pilot. Roll back using the previous ZIP and
 matching cold snapshot or a fresh data directory, never by downgrading a database.
@@ -70,17 +82,18 @@ matching cold snapshot or a fresh data directory, never by downgrading a databas
    `PUBLISH_BETAS` to exactly `true`. This enables **automatic publication on
    subsequent pushes to `develop`**. Changing the variable alone does not
    trigger a build. Dispatch `all` + `publish` once to seed all packages, or
-   select one component to publish it independently. Check the four image
-   digests and ZIP/checksum downloads. To pause, set the variable to `false`
-   and check for already-running jobs separately. Leave stable switches alone.
+   select one component to publish it independently. Check the selected image
+   digests (four for `all`) and ZIP/checksum downloads. To pause, set the
+   variable to `false` and check for already-running jobs separately. Leave
+   stable switches alone.
 
 ## Selection and failure handling
 
 - Automatic runs diff the entire push (`before` to event SHA), counting both
-  sides of moves. Changes under `apps/<app>/` rebuild that component. Shared
-  packaging, workflow, contract and license inputs select all; unrelated docs
-  select none. A new branch selects all. Invalid bases or non-fast-forwards
-  fail closed. Manual runs select exactly the requested component or all.
+  sides of moves. Changes under `apps/<app>/` rebuild that component. Changes
+  under `contracts/` or to files in `SHARED` in `scripts/beta.py` select all;
+  unrelated docs select none. A new branch selects all. Invalid bases or
+  non-fast-forwards fail closed. Manual runs select the requested component or all.
 - All selected images must pass before the publisher runs. It verifies the
   protected tip, pushes commit tags, pulls them back, checks image IDs and
   digests, uploads the ZIPs with checksums, and checks anonymous downloads

@@ -11,6 +11,20 @@ Use `python -m observatory.maintenance` from the **schema 22 maintenance build**
 
 **Do not start an app on the backup.** The backup preserves the original control flags. Only `restore` and `upgrade` clear capture, including episode capture where available, and replace the control generation in every database. This avoids deliberately replaying a generation used after an older snapshot. Recall visibility, pauses, queued work, dream requests, account links and compaction policy otherwise survive. Old permissions are **not** new consent.
 
+**Web-only is not a guarantee of no inference.** The web service starts the
+separate dashboard scoring queue. Pause live scoring before shutdown, review
+pending jobs and saved destinations and isolate the network before reopening
+a copy. The cold maintenance commands themselves make no provider requests.
+Rebuilding an embedding index is a **separate provider operation**, not part
+of `upgrade`. See **Changing the embedding space** in `docs/pilot-deployment.md`
+(`operator-guide.md` in the starter).
+
+**Limits of validation:** a successful check is not a complete audit of
+withdrawal history. In particular, missing support links on classic cards
+can go undetected. Before reconnecting a restored copy, reconcile it against
+your independent record of corrections and withdrawals. Keep it isolated if
+any expected retirement is missing.
+
 ## Before copying
 
 1. Inventory the exact running build, matching worker and connector, deployment configuration, credentials, model/revision, and named mounts. Preserve these privately outside the snapshot. A full lowercase Git object ID (40 or 64 hex) or `sha256:` image digest identifies the build, **not** a release label or floating tag. The operator supplies these IDs from a trusted deployment record. The tool checks their syntax and equality to the manifest, not what binary ran or will run.
@@ -20,13 +34,18 @@ Use `python -m observatory.maintenance` from the **schema 22 maintenance build**
 
 ## Backup and validate
 
-Example shell commands from the maintenance checkout. Replace the sample paths and set build IDs from the independent build inventory. The example source ID is the tested schema 20 revision; use the actual source build for schema 21 and 22 backups too.
+Run from `apps/observatory` in the maintenance checkout, with its Python 3.13
+`.venv` and `requirements.txt` installed. The private starter's `maintenance.md`
+is a reference copy; `setup.sh` does not create a Python environment. Replace
+the paths, create the private parent and scratch directories **only**, and set
+`SOURCE_BUILD` from your independent inventory. Never substitute the maintenance
+build for the actual source ID.
 
 ```sh
 set -eu
 umask 077
 py=.venv/bin/python
-source_build=cb9b380bac61342dabddc033095c3ea315ba1da9686d5c4835ec2a5f3c80e147
+source_build=${SOURCE_BUILD:?Set the recorded source commit or image ID}
 src=/private/stopped
 snapshot=/private/backups/notebook-001
 "$py" -m observatory.maintenance backup --stopped --build "$source_build" \
@@ -39,6 +58,9 @@ Record the printed `manifest_sha256` independently and compare it after transfer
 
 ## Restore, or upgrade once
 
+Choose one action per output pair, in the same shell as above. For schema 22
+use **restore** only. Rehearse rollback separately before any upgrade.
+
 ```sh
 # Cold restore / rollback rehearsal, same schema and build as the source.
 restored=/private/rehearsal/restored-001
@@ -49,7 +71,9 @@ restored=/private/rehearsal/restored-001
 (cd /private/builds/source/apps/observatory && \
   OBSERVATORY_CONFIG="$restored/config" OBSERVATORY_DATA="$restored/data" \
   .venv/bin/python -m observatory.verify)
+```
 
+```sh
 # Only for schema 20 or 21 predecessors. Set the independently
 # recorded target commit or image digest, not a tag.
 : "${TARGET_BUILD:?Set the pinned schema 22 build ID}"
@@ -61,6 +85,14 @@ OBSERVATORY_CONFIG="$next/config" OBSERVATORY_DATA="$next/data" \
 ```
 
 The new root contains `config/`, `data/` and a `maintenance.json` receipt with build IDs, schemas, time, space count and manifest digest. Files are created privately (0600 under 0700 directories), not with original owners, ACLs or extended attributes. Check service UID, permissions and paths before any switch. No command starts services, contacts a model, grants access or changes deployment configuration.
+
+For the private pilot, use the new root as `PILOT_ROOT` only after provisioning
+fresh `keys/` and `sockets/` directories alongside `config/` and `data/` (all
+four private, service-owned, 0700). Keep `maintenance.json` outside the mounts.
+Do not rerun the starter's `setup.sh` on a restore. Recreate with optional
+roles and model networks off; see the **Disable, stop and roll back** in `docs/pilot-deployment.md`
+(`operator-guide.md` in the starter). For ordinary web Compose, point
+`CONFIG_PATH` and `DATA_PATH` at the two subdirectories, not their parent.
 
 Check the instance and diagnostic token, known job/revision, space count and IDs, linked accounts, aliases, holds, evidence and citations, pins, archive membership, model and embedding revision. Reconcile foundation edits and displacements, every correction, withdrawal and revocation since the snapshot before allowing reads or work. In isolation rehearse a synthetic correction and withdrawal on separate synthetic state. Verify the exact paired builds, destinations, role configuration and separate read/write grants. See the [notebook guide](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first). Only then deliberately repoint **both** mounts while stopped. Restore services selectively. Explicitly opt into capture per space only after fresh authorization.
 

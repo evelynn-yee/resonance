@@ -1,13 +1,27 @@
 # Observatory · Unreleased changes since 0.5.1
 
 **Breaking development baseline, schema 22.** Use new empty paths or a verified
-[offline schema 20 or 21 copy](../../docs/notebook-maintenance.md), never an in-place upgrade. Preserve old mounts with the old build. No release or tag change.
+offline schema 20 or 21 copy, never an in-place upgrade. See
+`docs/notebook-maintenance.md` at the matching commit. Preserve old mounts
+with the old build. No release or tag change.
 
-One original interpretation per receipt. Contextual scores and field-by-field
-reflection replace persistent synthesis. The unified reader can fill unknowns in direct cards with explicitly marked
-owner foundations. These are not memories. Compaction uses reversible membership,
-not generated summaries. Update connector and reader together. FTS5 required.
-See [setup instructions](README.md#schema-22--new-mounts).
+- The ordinary web build includes the scoring dashboard and `/notebook`.
+  It does not launch connector sockets or a learning worker. The separate
+  private pilot (`docs/pilot-deployment.md` in the checkout) can supervise these roles in
+  one container. Update the connector and reader together; use `unified`.
+- Link exact accounts per observer. Human capture and optional episodes
+  (including the final assistant reply) need separate, explicit authorization.
+  Neither permission is implied by recall. FTS5 is required.
+- Hybrid dreams use current interpretations to revise contextual scores and
+  publish cited cards with an owner journal. Starting values and direct card
+  edits are not new evidence. Compaction is reversible, not deletion.
+- Model setup prepares commands only. Processing, scheduled reuse, semantic
+  theme matching and live query embeddings are separate choices. Review
+  destinations and costs before enabling them. A scorer change can trigger
+  reassessment; a changed embedding space requires reindexing.
+
+See [setup instructions](README.md#schema-22--new-mounts). A development ZIP
+with `BETA.txt` uses its own commit-tagged web image, **not** the release below.
 
 ## Published 0.5.1 · First Resonance pilot
 
