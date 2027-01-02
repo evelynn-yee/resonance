@@ -5,7 +5,7 @@ x-bind: &bind
   bind: {create_host_path: false}
 services:
   observatory:
-    image: resonance-observatory-pilot:${PILOT_REVISION:?Set the full build commit}
+    image: observatory:local-${PILOT_REVISION:?Set the full build commit}
     pull_policy: never
     user: "${PILOT_UID:?Set a dedicated UID}:${PILOT_GID:?Set a dedicated GID}"
     read_only: true

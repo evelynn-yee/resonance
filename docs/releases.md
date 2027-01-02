@@ -1,10 +1,11 @@
 # Releasing on Gitea
 
-Use **one reviewed component tag** per release. Branch pushes never publish stable versions. Both branches run CPU tests.
-`develop` also has an independent, opt-in [beta channel](betas.md). Keep the Actions variable
+Use **one reviewed component tag** per numbered release. The [branch channels](betas.md)
+publish affected images and ZIPs from `develop` (`beta`) and `main` (`latest`)
+without Git tags or numbered releases. Keep the separate Actions variable
 `PUBLISH_IMAGES=false` until the team has reviewed the workflow, checked the
 runner and approved a first release.
-The publisher refuses the imported baselines `observatory/v0.5.0`,
+The publisher refuses the old `observatory/v0.5.1` and imported baselines `observatory/v0.5.0`,
 `distillery/v0.7.0` and `forge/v0.2.0`. Never reuse a published tag either.
 Development builds still report the pilot versions; record the exact commit.
 
@@ -15,7 +16,9 @@ Select observatory, distillery or forge. Forge builds **both** images; allow
 space for ROCm. The job uses the registry host variable for Compose but no
 publishing credentials. It runs the offline release tests and all app suites,
 builds from a freshly extracted ZIP, and checks each image by ID without
-network access or published ports. Look for HTTP 200 for each service;
+external network access or published ports. For Observatory also require the packaged
+supervisor rehearsal, including the isolated worker network and cold restore.
+Look for HTTP 200 for each service;
 the training check imports ROCm libraries, not a GPU training run.
 
 The runner must be disposable: the bundle, images and Docker caches are local
@@ -25,7 +28,7 @@ cannot prove registry access or Gitea token permissions.
 
 ## Observatory release checks
 
-**The schema 22 notebook is unreleased.** Record the exact commit and image
+**The schema 22 notebook is not in 0.5.1.** Record the exact commit and image
 ID. Never republish 0.5.1 or rely on a floating tag. Use fresh empty mounts,
 verify refusal of other schemas, then rehearse [cold backup, validation and
 restore](notebook-maintenance.md) with the same build. Do not import histories
@@ -151,8 +154,8 @@ release before any alias is written. Drafts and prereleases are excluded.
 
 - `X.Y.Z` stays fixed. Release ZIPs continue to select this exact version.
 - `X.Y` tracks the highest stable patch in that line.
-- `latest` tracks the highest stable version of **that component**. For
-  example, a late 1.9.10 after 1.10.0 advances 1.9 but not latest.
+- `latest` belongs exclusively to the protected `main` channel. A numbered
+  release cannot move it, including an old patch or a recovery run.
 
 **Partial updates:** registry writes are not atomic across tags or images.
 A failure after the “Published” log line means the release already exists.
@@ -186,7 +189,9 @@ must be intact. Recovery does not create a release or replace attachments.
 
 ## Install a published version
 
-Use the instructions shipped with that release. Published Observatory 0.5.1
+For new Observatory ZIPs, use the included `README.md` and pinned `compose.yaml`,
+not the Distillery example or a source build. Use the instructions shipped with
+each release. Published Observatory 0.5.1
 does not include the notebook. Download both attachments together. For example:
 
 ```sh

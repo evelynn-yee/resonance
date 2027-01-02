@@ -1,19 +1,20 @@
-# Observatory · private notebook pilot
+# Observatory · supervised notebook
 
 **Fresh schema 22 installation.** Start with invented accounts on an isolated
-Linux host and two empty mounts. Use `apps/observatory/compose.pilot.yaml` by
-itself, not the ordinary web Compose files. It declares one `observatory`
+Linux host and two empty mounts. For a source checkout, use `apps/observatory/compose.pilot.yaml`
+by itself, not the web development Compose files. It declares one `observatory`
 service with **no published ports**. The owner notebook runs by default.
 Reader, writer and worker are optional supervised processes in that same
 container. A fresh install does not contact a model, install a plugin, enable
 collection, schedule dreams or change the host’s existing memory. The Unraid
-source starter has a quick start in `apps/observatory/deploy/unraid.md`.
+ZIP has a quick start in `apps/observatory/deploy/unraid.md`.
 
-**Reading this as `operator-guide.md` in the starter?** Start with the bundled
-`README.md`. The starter renames `compose.pilot.yaml` to `compose.yaml`, uses
-`.env` and project `observatory-pilot`, and includes `maintenance.md` for cold
-recovery. Repository paths, the connector, tests and `scripts/` refer
-to the matching checkout. Do not run the checkout setup over the starter.
+**Using the published image?** Follow the matching ZIP's `README.md` first.
+The packaged `compose.yaml` is the supervised configuration; use `.env`
+instead of `pilot.env`. Use its own project name, root and pinned image.
+Do not run checkout setup on those mounts. `maintenance.md` covers recovery.
+Repository scripts, tests and the OpenClaw connector require the matching
+checkout. `PILOT_*` is a settings prefix, not a separate image or download.
 
 ## What to pin and test
 
@@ -28,10 +29,9 @@ optional host use the connector from **the same commit** (package
 combination. Pin and verify the host separately; no Node, host SDK, CLI,
 workspace, host credentials or Docker socket belongs in the app image.
 
-From the repository root, in a shell without exported `PILOT_*` or
+**Optional source build only.** From the repository root, in a shell without exported `PILOT_*` or
 `COMPOSE_*` overrides. Before building, check that the intended tag
-`resonance-observatory-pilot:<full commit>` is unused: unlike the starter
-builder, `scripts/pilot-build` can replace an existing tag.
+`observatory:local-<full commit>` is unused. The builder refuses an existing tag.
 
 ```sh
 scripts/pilot-smoke
@@ -56,22 +56,19 @@ The build can fetch the pinned base and exact-version Python wheels; approve
 sources before building. This does not guarantee byte-identical rebuilds.
 Keep the tested image, compare its `docker image inspect --format '{{.Id}}'`
 result before every cutover and retain its matching checkout. The single service
-uses `resonance-observatory-pilot:<full commit>`, never pulls, and rejects a
+uses `observatory:local-<full commit>` in checkout rehearsals, never pulls there, and rejects a
 mismatched embedded revision. A local tag alone is not proof of provenance.
 Transfer the reviewed image privately if building off-host. Do not auto-update
 or let Unraid auto-start old containers.
 
-To prepare a private **source** starter from a clean, reviewed SHA-256 checkout,
-run `scripts/pilot-package /private/output/observatory-starter.zip` with Python 3
-and Git. Use a new output path outside the checkout. The script embeds the
-64-hex HEAD and the base pinned in `scripts/pilot-ci`, not a local image or the
-`BASE` chosen above. Review both pins. Record a checksum separately and verify
-after transfer. The recipient builds locally with `bash build-image.sh`; record
-and check that build's own image ID. Packaging is not a host rehearsal.
+The ordinary [channel workflow](betas.md) builds from the extracted ZIP,
+embeds its full SHA-256 revision and exercises that image in both web and
+supervised modes before publication. A source build of the same commit may
+produce a different image ID: never substitute it for a known recovery image.
 
 ### Manual Gitea rehearsal (disposable Docker-in-Docker only)
 
-Use `.gitea/workflows/observatory-pilot.yml`, **not**
+For an independent, non-publishing rehearsal use `.gitea/workflows/observatory-pilot.yml`, **not**
 the release or publishing workflow. Review the full commit, image input and
 workflow first. To rehearse the current development build, manually dispatch
 `workflow_dispatch` on protected `develop` using the isolated `release` runner.
@@ -287,10 +284,10 @@ cues](#semantic-recall-independent-of-processing).
 | `consolidation` | Theme selection and optional learned-theme comparison |
 | `authored_comparison` | Optional comparisons involving owner-authored themes |
 
-**Enter one key per area.** Stop the service first. From the extracted starter,
+**Enter one key per area.** Stop the service first. From the extracted channel ZIP,
 run one command per row with your actual key directory and approved model ID.
 In the checkout the helper is `apps/observatory/deploy/set-model.sh`. These
-three examples use the starter’s sample path and invented model names:
+three examples use an invented directory and model names. Replace the directory with the actual `PILOT_ROOT/keys`:
 
 ```bash
 bash set-model.sh /mnt/cache/observatory-test-a/keys embedding llama/example-embed
@@ -342,10 +339,10 @@ pm ps -a
 ```
 
 For mixed routing substitute `compose.pilot-openai.yaml` in `pm` and attach
-llama only to the internal `models` network. In the starter replace `pm` with
+llama only to the internal `models` network. In the ZIP replace `pm` with
 `docker compose -f compose.yaml -f compose.pilot-model.yaml` (or the outbound
 overlay) and use `observatory-pilot_models`. For an approved **all-OpenAI**
-worker there is no local endpoint to attach. From the starter:
+worker there is no local endpoint to attach. From the extracted ZIP:
 
 ```sh
 docker compose -f compose.yaml -f compose.pilot-openai.yaml config -q
@@ -558,7 +555,7 @@ data. Revoke provider credentials separately if needed.
 
 - For backup stop all access, close tunnels and verify clean exit before a
   cold backup of both mounts. Keep the matching build. See
-  `docs/notebook-maintenance.md` (`maintenance.md` in the starter).
+  `docs/notebook-maintenance.md` (`maintenance.md` in the ZIP).
   Never delete WAL files, edit schema numbers or treat `down` as backup.
 - Rehearse on disposable mounts with one invented receipt. Recreate, verify
   persistence, disable, restore and test revocation on the intended Unraid

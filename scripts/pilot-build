@@ -11,17 +11,21 @@ revision=$(git rev-parse --verify HEAD)
 git --no-optional-locks diff --quiet "$revision" -- . ../../plugins/openclaw-observatory ../../scripts/pilot-build || {
   echo 'Use an unchanged, reviewed application, connector and build script' >&2; exit 1;
 }
-image="resonance-observatory-pilot:$revision"
-# Stage only committed inputs. Add the launcher under the existing Python
-# allowlist without broadening the ordinary scoring image or its .dockerignore.
+image="observatory:local-$revision"
+existing=$(docker image ls -q --no-trunc --filter "reference=$image")
+if [[ -n $existing ]]; then
+  echo 'Tag already exists. Verify the previous build; not overwriting.' >&2
+  exit 1
+fi
+# Stage only committed inputs for the same Dockerfile used by channel builds.
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 git -C ../.. archive "$revision:apps/observatory" Dockerfile .dockerignore requirements.txt \
-  LICENSE LICENSE-CC-BY-SA-4.0 LICENSING.md observatory deploy/pilot.py | tar -xf - -C "$tmp"
-test ! -e "$tmp/observatory/_pilot.py"
-mv "$tmp/deploy/pilot.py" "$tmp/observatory/_pilot.py"
-docker build --build-arg "PYTHON_BASE=$base" --build-arg "PILOT_REVISION=$revision" -t "$image" "$tmp"
-docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  LICENSE LICENSE-CC-BY-SA-4.0 LICENSING.md observatory | tar -xf - -C "$tmp"
+test -f "$tmp/observatory/_pilot.py"
+docker build --build-arg "PYTHON_BASE=$base" --build-arg "PILOT_REVISION=$revision" \
+  --label "org.opencontainers.image.revision=$revision" -t "$image" "$tmp"
+docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   "$image" python -B -c '
 import sqlite3, sqlite_vec
 from observatory import _pilot, main, learning, linked, memory_worker

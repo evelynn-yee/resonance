@@ -89,9 +89,24 @@ def daemon_env():
 
 
 def verify_runner(revision):
-    if (os.environ.get('GITEA_ACTIONS') != 'true' or not re.fullmatch('[0-9a-f]{64}', revision)
-            or subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip() != revision):
+    if os.environ.get('GITEA_ACTIONS') != 'true' or not re.fullmatch('[0-9a-f]{64}', revision):
         raise ValueError('Expected pinned Gitea Actions checkout')
+    head = subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip()
+    if head != revision:
+        # Only the separate numbered-release recovery job can check out main
+        # while rebuilding an unchanged app from an earlier protected tag.
+        tag = os.environ.get('RELEASE_TAG', '')
+        if not (os.environ.get('RELEASE_EVENT') == 'workflow_dispatch'
+                and os.environ.get('TAG_REF') == 'refs/heads/main'
+                and re.fullmatch(r'observatory/v[0-9]+\.[0-9]+\.[0-9]+', tag)
+                and re.fullmatch('[1-9][0-9]*', os.environ.get('DRAFT_ID', ''))
+                and subprocess.check_output(['git','rev-parse','refs/remotes/origin/main'], text=True).strip() == head
+                and subprocess.check_output(['git','rev-parse','--verify','refs/tags/'+tag+'^{commit}'],
+                                            text=True).strip() == revision):
+            raise ValueError('Expected pinned Gitea Actions checkout')
+        subprocess.run(['git','merge-base','--is-ancestor',revision,head], check=True)
+        subprocess.run(['git','diff','--quiet',revision,head,'--','apps/observatory',
+                        'docs/pilot-deployment.md','docs/notebook-maintenance.md'], check=True)
     # A sanity check, not proof of authority: only a trusted disposable runner
     # may supply the Docker endpoint. Reject bare host engines before building.
     info = subprocess.check_output(['docker','info','--format',
@@ -101,6 +116,8 @@ def verify_runner(revision):
 
 
 class Runner(host.Containers):
+    channel = None
+
     def setUp(self):
         self.project = 'obs-smoke-'+secrets.token_hex(12)
         self.tmp = Path('/tmp')/self.project  # daemon namespace, NOT a job path
@@ -108,7 +125,7 @@ class Runner(host.Containers):
         self.env = daemon_env()
         self.env['HOME'] = str(self.local)
         self.expected_image = image_id
-        self.image = 'resonance-observatory-pilot:'+revision
+        self.image = 'observatory:local-'+revision
         self.assertEqual(self.docker('image','inspect','--format','{{.Id}}',self.image), image_id)
         self.assertFalse(self.docker('ps','-aq','--filter','label=com.docker.compose.project='+self.project))
         self.started = False
@@ -121,8 +138,36 @@ class Runner(host.Containers):
         self.env = {k:v for k,v in self.env.items() if k.startswith('PILOT_')}
         self.env.update(transport, PILOT_UID='1000', PILOT_GID='1000', PILOT_REVISION=revision)
         (self.local/'empty.env').touch()
+        if self.channel:
+            self.prepare_channel()
         self.compose('config', '-q')
         print('Isolated Compose project:',self.project,flush=True)
+
+    def prepare_channel(self):
+        # Exercise the extracted files, not a second copy of the checkout's
+        # Compose plan. Only substitute the not-yet-published image locally.
+        pin = self.env['PILOT_REVISION']
+        self.assertEqual(self.channel.with_name('REVISION').read_text().strip(), pin)
+        override = self.local/'image.json'
+        override.write_text(json.dumps({'services': {'observatory': {'image': self.image}}}))
+        for process in ('roles', 'off'):
+            self.env['PILOT_PROCESS'] = process
+            source = json.loads(self.compose('config', '--format', 'json', files=super().files()))
+            shipped = json.loads(self.compose('config', '--format', 'json', files=super().files(self.channel)))
+            service = shipped['services']['observatory']
+            self.assertRegex(service['image'], rf'^[^/]+/[^/]+/observatory:((beta|stable)-{pin}|[0-9]+\.[0-9]+\.[0-9]+)$')
+            self.assertEqual(service.get('pull_policy', 'missing'), 'missing')
+            service['image'] = self.image
+            self.assertEqual(json.loads(self.compose('config', '--format', 'json')), shipped)
+            # All other settings, including daemon-side mounts and the private
+            # worker network, must match the reviewed source rehearsal.
+            service['pull_policy'] = 'never'
+            self.assertEqual(shipped, source)
+
+    def files(self):
+        if self.channel:
+            return super().files(self.channel) + ['-f', str(self.local/'image.json')]
+        return super().files()
 
     def helper(self, action, *args, pair=None):
         if not re.fullmatch(r'/tmp/obs-smoke-[a-f0-9]{24}', str(self.tmp)):
@@ -151,10 +196,10 @@ class Runner(host.Containers):
     def socket_mode(self, role):
         return self.helper('mode', role)
 
-    def compose(self, *args):
+    def compose(self, *args, files=None):
         self.env['PILOT_ROOT'] = str(self.root)
         return self.docker('compose','-p',self.project,'--env-file',str(self.local/'empty.env'),
-                           *self.files(),*args)
+                           *(files if files is not None else self.files()),*args)
 
     def test_runner(self):
         self.test_read_capture_disable_and_switch_back()
@@ -184,11 +229,16 @@ class Runner(host.Containers):
 
 
 if __name__ == '__main__':
-    revision, image_id = sys.argv[1:]
+    if len(sys.argv) not in (3, 4):
+        sys.exit('Usage: runner_rehearsal.py REVISION {--preflight | IMAGE_ID [COMPOSE_YAML]}')
+    revision, image_id = sys.argv[1:3]
     verify_runner(revision)
-    if image_id == '--preflight':
+    if image_id == '--preflight' and len(sys.argv) == 3:
         sys.exit(0)
     if not re.fullmatch('sha256:[a-f0-9]{64}', image_id):
         sys.exit('Missing pinned image ID')
-    result = unittest.TextTestRunner(verbosity=2).run(Runner('test_runner'))
+    case = Runner('test_runner')
+    if len(sys.argv) == 4:
+        case.channel = Path(sys.argv[3]).resolve(strict=True)
+    result = unittest.TextTestRunner(verbosity=2).run(case)
     sys.exit(not result.wasSuccessful() or bool(result.skipped))

@@ -94,7 +94,11 @@ from fastapi.testclient import TestClient
 
 sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "tests")]
 from observatory.main import app
-from observatory import memory_worker, linked, memory_models, fields
+from observatory import _pilot, memory_worker, linked, memory_models, fields
+assert _pilot.enabled({}) == ['web']
+assert _pilot.enabled(dict(PILOT_READER='on', PILOT_CAPTURE_SCOPE='synthetic',
+    PILOT_INSTANCE='test', PILOT_PROCESS='roles', PILOT_SPACE='a'*32,
+    PILOT_MODEL_NETWORK='internal')) == ['web', 'reader', 'writer', 'worker']
 
 paths = ["/", "/notebook", "/model-setup"]
 auth = ("owner", os.environ["OBSERVATORY_PASSWORD"])
@@ -140,7 +144,7 @@ with TestClient(app, follow_redirects=False) as client:
         for app in r.IMAGES:
             tag = r.current_tag(app)
             images = r.plan(tag, HOST, "lab")
-            assets = r.bundle(app, tag.split("/v")[1], images[0][2])
+            assets = r.bundle(app, tag.split("/v")[1], images[0][2], REV)
             calls = []
 
             def simulate(cmd, **kw):
@@ -148,16 +152,74 @@ with TestClient(app, follow_redirects=False) as client:
                 if cmd[:2] == ["docker", "build"]:
                     self.assertNotEqual(kw["cwd"], images[0][0])
                     self.assertTrue((kw["cwd"] / app / "__init__.py").is_file())
+                    if app == 'observatory':
+                        self.assertIn('PILOT_REVISION=' + REV, cmd)
                     Path(cmd[cmd.index("--iidfile") + 1]).write_text(IID)
                 else:
                     self.assertEqual(cmd[0], "sh")
                     self.assertEqual(cmd[-1], IID)
 
-            with tempfile.TemporaryDirectory() as tmp, patch("release.subprocess.run", simulate):
+            with tempfile.TemporaryDirectory() as tmp, patch("release.subprocess.run", simulate), \
+                    patch('release.supervisor_probe') as probe, patch('release.rehearse_supervisor') as full:
                 dest = Path(tmp) / "out"
                 r.prepare(app, images, assets, dest, REV, True)
+                if app == 'observatory':
+                    probe.assert_called_once_with(REV, '--preflight')
+                    self.assertEqual(full.call_args.args[:2], (REV, IID))
+                else:
+                    probe.assert_not_called()
+                    full.assert_not_called()
                 self.assertEqual(len(calls), 2 * len(images))
                 self.assertFalse((dest / "checked.json").exists())
+
+    def test_full_kit_and_pinned_role_defaults(self):
+        from bundle import supervised
+        with self.observatory_zip() as z:
+            def read(path):
+                return z.read('observatory/' + path).decode()
+            self.assertNotIn('observatory/.env.example', z.namelist())
+            self.assertNotIn('observatory/build-image.sh', z.namelist())
+            self.assertNotIn('observatory-CHANNEL', read('README.md'))
+            revision = read('REVISION').strip()
+            compose = read('compose.yaml')
+            self.assertIn('entrypoint: [python, -B, -m, observatory._pilot]', compose)
+            self.assertIn('network_mode: none', compose)
+            self.assertNotIn('ports:', compose)
+            self.assertNotIn('build:', compose)
+            settings = read('pilot.env.example').splitlines()
+            for line in ('PILOT_READER=off', 'PILOT_CAPTURE_SCOPE=off', 'PILOT_PROCESS=off',
+                         'PILOT_DREAM_SECONDS=', 'PILOT_ALLOW_OPENAI=no', 'PILOT_REVISION=' + revision):
+                self.assertIn(line, settings)
+            for script in ('setup.sh', 'set-model.sh'):
+                subprocess.run(['bash', '-n'], input=read(script), text=True, check=True)
+        for tag in ('beta', 'latest', 'stable-' + REV, 'beta-' + 'b'*64):
+            with self.assertRaises(ValueError):
+                supervised({}, HOST + '/lab/observatory:' + tag, REV, 'beta')
+
+    def test_supervisor_failure_prevents_receipt(self):
+        images = r.plan(r.current_tag('observatory'), HOST, 'lab')
+        assets = r.bundle('observatory', 'test', images[0][2], REV)
+        def simulate(cmd, **kw):
+            if cmd[:2] == ['docker', 'build']:
+                Path(cmd[cmd.index('--iidfile') + 1]).write_text(IID)
+        with tempfile.TemporaryDirectory() as tmp, patch('release.subprocess.run', simulate), \
+                patch('release.run', side_effect=['', IID]), \
+                patch('release.supervisor_probe', side_effect=[None, RuntimeError('restore failed')]) as probe:
+            dest = Path(tmp) / 'out'
+            with self.assertRaisesRegex(RuntimeError, 'restore failed'):
+                r.prepare('observatory', images, assets, dest, REV, False)
+            self.assertEqual(probe.call_args.args[:2], (REV, IID))
+            self.assertEqual(Path(probe.call_args.args[-1]).name, 'compose.yaml')
+            self.assertFalse((dest / 'checked.json').exists())
+            with self.assertRaisesRegex(RuntimeError, 'does not match'):
+                r.prepare('observatory', images, assets, dest / 'wrong', 'c'*64, False)
+            self.assertEqual(probe.call_count, 2)
+
+    def test_supervisor_refuses_existing_scratch_tag(self):
+        with patch('release.run', return_value=IID), patch('release.subprocess.run') as call:
+            with self.assertRaisesRegex(RuntimeError, 'Existing Observatory'):
+                r.rehearse_supervisor(REV, IID, Path('.'))
+            call.assert_not_called()
 
     def test_forge_checks_both_before_receipt(self):
         tag = r.current_tag("forge")
@@ -213,6 +275,26 @@ with TestClient(app, follow_redirects=False) as client:
                 self.assertEqual(docker.call_args_list[2].args[-2:],
                                  ("push", ref.replace(HOST, "10.0.0.1:3000")))
                 self.assertEqual(docker.call_args_list[3].args[-2:], ("pull", ref))
+
+    def test_reused_observatory_needs_supervisor_and_embedded_revision(self):
+        ref = HOST + '/lab/observatory:beta-' + REV
+        for embedded in ('development', REV):
+            with patch('release.run', side_effect=['Digest: ' + DIGEST, IID, REV, embedded]) as docker, \
+                    patch('registry.authorize', return_value='short'), \
+                    patch('registry.manifest', return_value=DIGEST), patch('release.subprocess.run') as smoke:
+                def push():
+                    return r.push_images(HOST, 'bot', 'fixture', {ref: IID}, existing={ref: DIGEST}, revision=REV)
+                if embedded != REV:
+                    with self.assertRaisesRegex(RuntimeError, 'supervisor revision'):
+                        push()
+                    smoke.assert_not_called()
+                else:
+                    self.assertEqual(push(), [HOST + '/lab/observatory@' + DIGEST])
+                    smoke.assert_called_once()
+                args = docker.call_args.args
+                self.assertIn('--network=none', args)
+                self.assertIn(IID, args)
+                self.assertIn('import _pilot', args[-1])
 
     def test_private_route_and_credentials(self):
         self.assertEqual(r.registry.route(HOST, ""), HOST)
@@ -386,8 +468,9 @@ class FloatingTests(unittest.TestCase):
                 self.release(tag_name="distillery/v8.0.0")]
         self.promote(page)
         self.promote(page)
-        self.assertCountEqual(self.puts, [(f"lab/forge-{name}", alias)
-            for name in ("controller", "training") for alias in ("latest", "1.9")])
+        self.assertCountEqual(self.puts, [(f"lab/forge-{name}", "1.9")
+                                         for name in ("controller", "training")])
+        self.assertNotIn('latest', [call.args[2] for call in self.read.call_args_list])
 
     def test_numeric_paging_and_backports(self):
         self.promote([self.release()], [self.release("1.9.11")])
@@ -396,11 +479,11 @@ class FloatingTests(unittest.TestCase):
         self.assertEqual([alias for _, alias in self.puts], ["1.9", "1.9"])
 
     def test_advance_known_older_alias(self):
-        self.tags["lab/forge-controller", "latest"] = IID
+        self.tags["lab/forge-controller", "1.9"] = IID
         previous = self.release("1.9.9")
         previous["body"] = previous["body"].replace(self.digest, IID)
         self.promote([self.release(), previous])
-        self.assertEqual(len(self.puts), 4)
+        self.assertEqual(len(self.puts), 2)
 
     def test_unpublished_or_unverified_pair_never_writes(self):
         for release in [self.release(draft=True), self.release(prerelease=True),
@@ -413,10 +496,10 @@ class FloatingTests(unittest.TestCase):
         self.assertFalse(self.puts)
 
     def test_unknown_and_racing_aliases(self):
-        self.tags["lab/forge-training", "latest"] = IID
+        self.tags["lab/forge-training", "1.9"] = IID
         with self.assertRaisesRegex(RuntimeError, "Unrecognized"):
             self.promote([self.release()])
-        self.read.side_effect = [None] * 4 + [DIGEST]
+        self.read.side_effect = [None] * 2 + [DIGEST]
         with self.assertRaisesRegex(RuntimeError, "Concurrent"):
             self.promote([self.release()])
         self.assertFalse(self.puts)

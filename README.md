@@ -53,14 +53,16 @@ exact commit and image ID; a version label alone cannot identify a compatible
 build. [Cold recovery](docs/notebook-maintenance.md) restores a matched pair
 with the same build only. There is no upgrade path.
 
-- **[Web notebook](apps/observatory/README.md)** — use source or a [development
-  beta](docs/betas.md) of this revision. Open `/` or `/notebook` to create a
-  space and try an invented report. No model is needed. Reports wait for a
-  worker; the web service alone does not process them.
-- **[Private notebook pilot](docs/pilot-deployment.md)** — start with the same
-  owner interface, then enable a worker, reader or writer as needed in one
-  supervised container. The [OpenClaw plugin](plugins/openclaw-observatory/README.md)
-  runs separately in the host. Test `unified` with invented accounts first.
+**One Observatory image.** Use the [channel ZIP](docs/betas.md) and its
+[Unraid instructions](apps/observatory/deploy/unraid.md). Protected `develop`
+builds `:beta`; protected `main` builds `:latest`. The ZIP pins the exact
+build, not a moving tag. The old 0.5.1 release predates this notebook.
+
+The notebook starts alone. Enable the [worker and private connector
+sockets](docs/pilot-deployment.md) as needed in that same container.
+The [OpenClaw plugin](plugins/openclaw-observatory/README.md) runs separately
+in the host. For local development, the [source quick start](apps/observatory/README.md)
+serves only the web interface. Reports wait for a worker.
 
 Conversation capture is off by default. It requires a verified identity,
 a successful bound read, a separate writer and per-space permission. Human-only capture queues the
@@ -80,11 +82,11 @@ permission to include the final visible reply. Neither mode trains a model.
 
 ### Versioned operating guides
 
-- [Notebook pilot](docs/pilot-deployment.md) · [Unraid quick start](apps/observatory/deploy/unraid.md) · [Cold backup, validation and restore](docs/notebook-maintenance.md)
+- [Supervised service](docs/pilot-deployment.md) · [Unraid quick start](apps/observatory/deploy/unraid.md) · [Cold backup, validation and restore](docs/notebook-maintenance.md)
 - [OpenClaw setup and offline checks](plugins/openclaw-observatory/README.md) · [Owner API](contracts/README.md#owner-notebook-schema-22)
 
 [Deployment](deploy/README.md) · [Testing and contributions](CONTRIBUTING.md) ·
-[Privacy and security](SECURITY.md) · [Gitea releases](docs/releases.md) · [Development betas](docs/betas.md)
+[Privacy and security](SECURITY.md) · [Gitea releases](docs/releases.md) · [Image channels](docs/betas.md)
 
 ## Licensing
 

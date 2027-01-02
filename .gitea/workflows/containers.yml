@@ -55,6 +55,8 @@ jobs:
         run: python3 scripts/images.py "${RELEASE_TAG#refs/tags/}" "$REGISTRY" "${REPO%%/*}"
       - name: Verify SHA-256 checkout and Docker
         run: sh scripts/release-tools
+      - name: Install Compose for the supervised Observatory rehearsal
+        run: DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker-compose
       - run: scripts/bootstrap
       - run: scripts/test
       - name: Package, build from ZIP and smoke-test all selected images

@@ -54,9 +54,9 @@ Owner web UI ── authorized reports ─────────────�
                                     interpretation → dream → compaction
 ```
 
-The diagram shows data flow, not one process per container. The standard
-`compose.yaml` starts the web app only. The [private pilot](pilot-deployment.md)
-uses one supervisor with the web process enabled by default. The reader,
+The diagram shows data flow, not one process per container. The source
+`compose.yaml` starts only the web command for development. Published ZIPs use
+the [supervisor](pilot-deployment.md) in the same image, with only the web process enabled by default. The reader,
 writer and worker are separate child processes when enabled. The plugin
 runs in OpenClaw and communicates over private Unix sockets. Granting the
 worker a remote model route does not authorize sending live recall cues.

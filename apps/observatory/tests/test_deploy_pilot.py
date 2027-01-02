@@ -27,7 +27,7 @@ CHILD = '''
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path.cwd()))
-from deploy import pilot
+from observatory import _pilot as pilot
 
 def offline(event, args):
     if event == 'socket.getaddrinfo' or (event in ('socket.bind','socket.connect') and
@@ -39,7 +39,14 @@ pilot.main(sys.argv[2:], app=root, run=root, config=root/'config', data=root/'da
 '''
 
 
-@unittest.skipUnless(PILOT.is_file(), 'private pilot files unavailable')
+def compose_cli(env):
+    for cli in (['docker', 'compose'], ['docker-compose']):
+        if shutil.which(cli[0]) and not subprocess.run(cli + ['version'], env=env, capture_output=True,
+                                                      timeout=10).returncode:
+            return cli
+    raise unittest.SkipTest('Docker Compose plugin or standalone validator unavailable')
+
+
 class Pilot(PilotIO, unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='pilot-')))
@@ -211,7 +218,7 @@ class Pilot(PilotIO, unittest.TestCase):
         self.assertNotIn(self.token('web'), result.stderr)
 
     def test_semantic_matching_worker_opt_in(self):
-        from deploy import pilot
+        from observatory import _pilot as pilot
         keys = self.root/'keys'
         settings = self.env | dict(PILOT_PROCESS='roles',PILOT_SPACE='e'*32,PILOT_MODEL_NETWORK='internal')
         settings['PILOT_EMBED_REVISION'] = 'fixture/chunk-v1'
@@ -244,7 +251,7 @@ class Pilot(PilotIO, unittest.TestCase):
             self.assertEqual(proc.returncode,0,proc.stderr.read())
 
     def test_explicit_roles_and_credential_separation(self):
-        from deploy import pilot
+        from observatory import _pilot as pilot
         from observatory.model_routes import AREAS
         keys = self.root/'keys'
         for area in AREAS:
@@ -334,18 +341,13 @@ class Pilot(PilotIO, unittest.TestCase):
         with self.service('web','reader'):
             self.assertEqual(self.request('web','/api/v1/spaces'), [])
 
+    @unittest.skipUnless(PILOT.is_file(), 'local source Compose unavailable')
     def test_compose_config(self):
         env = dict(PATH=os.environ['PATH'], HOME=str(self.tmp), PILOT_ROOT=str(self.root),
                    PILOT_UID='1234', PILOT_GID='1234', PILOT_REVISION=REVISION)
         empty = self.tmp/'empty.env'
         empty.touch()
-        for cli in (['docker', 'compose'], ['docker-compose']):
-            if shutil.which(cli[0]) and not subprocess.run(cli + ['version'], env=env, capture_output=True,
-                                                          timeout=10).returncode:
-                break
-        else:
-            self.skipTest('Docker Compose plugin or standalone validator unavailable')
-        cmd = cli + ['--env-file', str(empty), '-f', str(PILOT)]
+        cmd = compose_cli(env) + ['--env-file', str(empty), '-f', str(PILOT)]
         def render(*flags):
             return json.loads(subprocess.check_output(cmd+list(flags)+['config', '--format', 'json'],
                                                       env=env, timeout=20))
@@ -360,7 +362,10 @@ class Pilot(PilotIO, unittest.TestCase):
             spec = render('-f',str(APP/'compose.pilot-model.yaml')) if model else render()
             self.assertEqual(set(spec['services']), {'observatory'})
             svc = spec['services']['observatory']
-            self.assertEqual(svc['image'], 'resonance-observatory-pilot:'+REVISION)
+            self.assertEqual(svc['image'], 'observatory:local-'+REVISION)
+            self.assertEqual(svc['pull_policy'], 'never')
+            self.assertNotIn('build', svc)
+            self.assertEqual(svc['entrypoint'], ['python', '-B', '-m', 'observatory._pilot'])
             self.assertEqual(svc['environment']['PILOT_SEMANTIC_THEMES'],'off')
             self.assertNotIn('ports', svc)
             self.assertTrue(svc['read_only'])

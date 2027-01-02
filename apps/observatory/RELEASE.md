@@ -6,8 +6,9 @@ require the same build. No upgrades. Record the commit and image ID, not just
 the unchanged version label.
 
 - `/` and `/notebook` open the same notebook. The scoring dashboard, jobs and
-  intake API are gone. The web build starts no worker or connector sockets.
-- The private pilot can supervise a worker, reader and writer in one container.
+  intake API are gone. The source web command starts no worker or connector sockets.
+- The same image includes the supervisor, worker, reader and writer. The matching
+  ZIP starts only the owner notebook until additional roles are configured.
   The worker uses ten per-role bindings. Direct OpenAI processing and live
   cue embeddings require separate authorization. Model setup only prepares
   commands.

@@ -14,21 +14,19 @@ build, both mounts and your private deployment settings together. Record the
 full commit and image ID. Neither a version label nor a schema number alone
 identifies a compatible build.
 
-Choose one installation:
-
-- **Source or development beta:** follow [Fresh install](#fresh-install) below.
-  This starts only the web notebook.
-- **Private pilot:** use the matching source starter’s `README.md` and
-  `operator-guide.md` instead, or `docs/pilot-deployment.md` in the repository.
-  Its single container can also run the notebook worker and private connector
-  sockets. The web ZIP does not include the pilot launcher or model installer.
+**One image, optional services.** If you downloaded a ZIP, use the included
+`README.md` and `operator-guide.md` for installation. It pins the matching
+image and supervises the notebook, optional worker and connector sockets.
+Use **Try a notebook** below after setup. Do not run the source instructions
+over a packaged installation. In the repository see `docs/betas.md` and
+`docs/pilot-deployment.md` for the published channels and service settings.
 
 ## Fresh install
 
-Use Docker Compose v2. A source build needs access to the Python base image
+**Source development only (web mode).** Use Docker Compose v2. A source build needs access to the Python base image
 and PyPI. The web service needs neither a host Python installation nor a GPU.
 Keep source outside the two mounts. Include dotfiles. In `apps/observatory`
-or the standalone directory run `cp -n .env.example .env`.
+in the checkout run `cp -n .env.example .env`.
 Set `OBSERVATORY_PASSWORD` to a unique random ASCII password of 16+ characters
 (e.g. generate locally with `openssl rand -hex 24`). Log in as `owner`. Restrict
 access with `chmod 600 .env`. Never post it or a rendered Compose config.
@@ -61,22 +59,6 @@ docker compose logs --tail 40 observatory
 
 Open `http://127.0.0.1:8765/` locally or forward that port over SSH.
 
-### Start from a development beta ZIP
-
-Verify the ZIP checksum before extraction. Read `BETA.txt` and follow the
-mount and password steps above with separate beta paths and port 18765.
-Use the supplied commit-tagged image, not a local build or stable override:
-
-```sh
-docker compose -p observatory-beta config -q
-docker compose -p observatory-beta pull
-docker compose -p observatory-beta up -d --no-build
-docker compose -p observatory-beta ps
-```
-
-Open `http://127.0.0.1:18765/` locally or through a tunnel. Keep
-`-p observatory-beta` on subsequent commands.
-
 ## Try a notebook
 
 1. Log in as `owner`. Choose **+ New space**, use `wren` as the observer
@@ -105,9 +87,9 @@ Open `http://127.0.0.1:18765/` locally or through a tunnel. Keep
 Open **Notebook health** and use **Refresh** to check intake retries, failed
 receipts, review holds and the latest interpretation and dream. A review hold
 alone is not a processing error. Inspect **Queue & review** or **Dreams** for
-the corresponding records. The web-only build has no pilot activity feed.
+the corresponding records. Running the web command without the supervisor disables the activity feed.
 
-The private pilot also shows service startup, recent linked reads, writer
+The supervised service also shows service startup, recent linked reads, writer
 acknowledgements and model calls by role. These are observations, not proof
 of delivery. Enter optional input/output prices in USD per million tokens to
 estimate this run's usage. Rates stay in the tab, and missing usage or rates
@@ -133,7 +115,7 @@ archive links; a cold backup restore preserves the policy.
 
 ### Optional processing and OpenClaw
 
-The private pilot starts with the web interface only. **Model setup**
+The supervised container starts with the web interface only. **Model setup**
 (`/model-setup`) prepares commands, not credentials or live settings. The
 worker needs all ten per-role model bindings. Review recipients, budget and
 pending work first. Direct OpenAI calls require explicit authorization.

@@ -34,8 +34,7 @@ def promote(api, tag, user, token, pins):
     aliases = []
     if number == max(v for v in history if v[:2] == number[:2]):
         aliases.append(version.rsplit(".", 1)[0])
-    if number == max(history):
-        aliases.append("latest")
+    # Only the protected main branch channel owns :latest.
     if not aliases:
         print("Superseded release; no floating tags to update:", tag)
         return
@@ -58,7 +57,7 @@ def promote(api, tag, user, token, pins):
             old = registry.manifest(api.host, name, alias, bearer)
             if old and old != digest:
                 previous = f"- `{api.host}/{name}@{old}`"
-                if not any(v < number and (alias == "latest" or v[:2] == number[:2])
+                if not any(v < number and v[:2] == number[:2]
                            and previous in lines for v, lines in history.items()):
                     raise RuntimeError(f"Unrecognized floating tag: {name}:{alias}")
             pending.append((name, alias, old))

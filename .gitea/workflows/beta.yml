@@ -1,7 +1,7 @@
-name: Development betas
+name: Branch images and ZIPs
 on:
   push:
-    branches: [develop]
+    branches: [main, develop]
   workflow_dispatch:
     inputs:
       component:
@@ -11,7 +11,7 @@ on:
         required: true
         default: observatory
       operation:
-        description: Rehearse without credentials or explicitly publish the tip of develop
+        description: Rehearse without credentials or explicitly publish the selected protected branch tip
         type: choice
         options: [rehearse, publish]
         required: true
@@ -19,11 +19,17 @@ on:
 
 jobs:
   beta:
-    if: ${{ gitea.ref == 'refs/heads/develop' && (gitea.event_name == 'workflow_dispatch' || (gitea.event_name == 'push' && vars.PUBLISH_BETAS == 'true')) }}
+    if: >-
+      ${{ (gitea.ref == 'refs/heads/develop' && (gitea.event_name == 'workflow_dispatch' ||
+          (gitea.event_name == 'push' && vars.PUBLISH_DEVELOP_IMAGES == 'true'))) ||
+          (gitea.ref == 'refs/heads/main' && (gitea.event_name == 'workflow_dispatch' ||
+          (gitea.event_name == 'push' && vars.PUBLISH_MAIN_IMAGES == 'true'))) }}
     runs-on: release
     permissions:
       code: read
     env:
+      PUBLISH_DEVELOP_IMAGES: ${{ vars.PUBLISH_DEVELOP_IMAGES }}
+      PUBLISH_MAIN_IMAGES: ${{ vars.PUBLISH_MAIN_IMAGES }}
       BETA_EVENT: ${{ gitea.event_name }}
       BETA_REF: ${{ gitea.ref }}
       BETA_SHA: ${{ gitea.sha }}
@@ -42,28 +48,35 @@ jobs:
           fetch-depth: 0
       - name: Select components from the full push range
         id: plan
-        env:
-          ENABLED: ${{ vars.PUBLISH_BETAS }}
         run: |
           set -eu
-          if [ "$BETA_ACTION" = publish ] && [ "$ENABLED" != true ]; then
-            echo 'PUBLISH_BETAS is disabled' >&2; exit 1
-          fi
           apps=$(python3 scripts/beta.py select)
           echo "Selected: ${apps:-none}"
           echo "apps=$apps" >> "$GITHUB_OUTPUT"
       - name: Test all suites, build from standalone ZIPs and smoke-test by image ID
         if: ${{ steps.plan.outputs.apps != '' }}
+        env:
+          SELECTED: ${{ steps.plan.outputs.apps }}
         run: |
           set -eu
           sh scripts/release-tools
+          case " $SELECTED " in
+            *" observatory "*)
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker-compose
+              docker compose version
+              ;;
+          esac
           scripts/bootstrap
           scripts/test
           python3 scripts/beta.py prepare
-      - name: Verify commit images and downloads before moving beta aliases
-        if: ${{ success() && steps.plan.outputs.apps != '' && vars.PUBLISH_BETAS == 'true' && (gitea.event_name == 'push' || gitea.event.inputs.operation == 'publish') }}
+      - name: Verify commit images and downloads before moving the branch aliases
+        if: >-
+          ${{ success() && steps.plan.outputs.apps != '' &&
+              (gitea.event_name == 'push' || (gitea.event_name == 'workflow_dispatch' &&
+               gitea.event.inputs.operation == 'publish')) &&
+              ((gitea.ref == 'refs/heads/develop' && vars.PUBLISH_DEVELOP_IMAGES == 'true') ||
+               (gitea.ref == 'refs/heads/main' && vars.PUBLISH_MAIN_IMAGES == 'true')) }}
         env:
-          PUBLISH_BETAS: ${{ vars.PUBLISH_BETAS }}
           REGISTRY_INTERNAL_HOST: ${{ vars.REGISTRY_INTERNAL_HOST }}
           REGISTRY_USER: ${{ vars.REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
