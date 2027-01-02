@@ -9,10 +9,6 @@ const assert = require('node:assert/strict');
     });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(process.env.URL);
-    assert.match(await page.title(), /^Observatory/);
-    await page.locator('#examples').click();
-    await page.waitForFunction(() => document.querySelector('#results').textContent.includes('18/18 matched'));
     page.setDefaultTimeout(5000);
     let dismiss = false;
     page.on('dialog', dialog => dismiss ? dialog.dismiss() : dialog.accept());
@@ -22,7 +18,8 @@ const assert = require('node:assert/strict');
         errors.push('Missing owner header');
       }
     });
-    await page.locator('a[href="/notebook"]').click();
+    await page.goto(process.env.URL);
+    await page.locator('#book').waitFor({state:'attached'});
     await page.getByText(/create your first observer/).waitFor();
     await page.setViewportSize({width:360, height:780});
     const fits = async () => {
@@ -196,8 +193,17 @@ const assert = require('node:assert/strict');
     await click('Resume processing');
     await page.getByText('Processing permitted',{exact:true}).waitFor();
     await page.getByText('Capture off',{exact:true}).waitFor();
-    await click('Request dream');
+    await click('Dream now');
+    await page.getByText(/Incremental dream requested/).waitFor();
     await click('Cancel dream');
+    dismiss = true;
+    await click('Full rebuild');
+    dismiss = false;
+    await click('Full rebuild');
+    await page.getByText(/Full rebuild requested/).waitFor();
+    assert.equal(await page.getByRole('button', {name:'Dream now', exact:true}).count(), 0);
+    await click('Cancel dream');
+    await page.getByRole('button', {name:'Dream now', exact:true}).waitFor();
     await page.locator('#compaction summary').click();
     await click('Edit settings');
     await page.check('#compactEnabled');
@@ -236,8 +242,8 @@ const assert = require('node:assert/strict');
     const root = `/api/v1/spaces/${firstSpace}/notebook`;
     const common = {perspective:'person',subject:'kit',state:'current',created:'2026-01-02T03:04:05+00:00'};
     const reading = {...common,id:11,kind:'interpretation',receipt:2,body:'Prefers paper.',salience:0,assessed:true,dependents:[15]};
-    const card = {...common,id:15,kind:'card',body:{fields:{preferences:'Paper works best.',interests:'Folding.',values:null},
-      citations:{preferences:[11],interests:[12]},inputs:[11,12,13],themes:{},
+    const card = {...common,id:15,kind:'card',body:{fields:{preferences:'Paper works best.',context:'Folding.',identity:null,preferred_name:null,boundaries:null},
+      citations:{preferences:[11],context:[12]},inputs:[11,12,13],themes:{},
       journal:[{value:'An unfiled thought about paper.',citations:[11],verdict:'supported'}]}};
     await page.route(url => url.pathname===root+'/records' && url.searchParams.get('view')==='cards',
       route => route.fulfill({json:{items:[card],before:null}}));
@@ -247,7 +253,7 @@ const assert = require('node:assert/strict');
     await fields.filter({hasText:'Paper works best.'}).waitFor();
     assert.deepEqual(await fields.nth(0).locator('button').allTextContents(),['#11']);
     assert.deepEqual(await fields.nth(1).locator('button').allTextContents(),['#12']);
-    await ready.getByText('Unknown: values').waitFor();
+    await ready.getByText('Unknown: identity, preferred name, boundaries').waitFor();
     await ready.getByText('Private reflection journal · 1').click();
     await ready.getByText('An unfiled thought about paper.').waitFor();
     await ready.getByText('#1 · supported · journal only').waitFor();
@@ -278,7 +284,6 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('#records article').count(),2);
     console.log('Notebook: permissions, pause, dreaming, compaction, citations, report privacy, correction, withdrawal, mobile');
     assert.deepEqual(errors, []);
-    console.log('Observatory browser: all 18 fixture decisions matched');
   } finally {
     await browser.close();
   }

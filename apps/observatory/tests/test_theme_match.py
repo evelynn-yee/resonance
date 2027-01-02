@@ -1,20 +1,20 @@
 """Scripted model decisions exercise the actual worker, not model accuracy."""
 import json
+from model_fixture import models
 from unittest.mock import patch
 
 from observatory import (dreaming, foundations, incremental, learning, llama, memory_store as ms,
-                         memory_worker, recall, theme_match as tm, verify)
+                         recall, theme_match as tm, verify)
 from test_memory_first import Setup, Script
 
 
 class SemanticThemes(Setup):
     def setUp(self):
         super().setUp()
-        self.enterContext(patch.dict('os.environ',clear=True,LLAMA_ORIGIN='http://localhost'))
         profile = llama.Profile(url='http://localhost',model='local',context=16384)
-        self.brain = memory_worker.models(profile,'llama/organizer','llama/reflector',hybrid=True,
+        self.brain = models(profile,'llama/organizer','llama/reflector',
                                           policy=incremental.Policy('fixture',3,80))
-        self.brain.generate = self.answer
+        self.brain.routes.callback = self.answer
         self.worker = learning.Worker(self.store,self.brain,self.model,dream_interval=1,semantic_themes=True)
         self.intake = learning.Worker(self.store,Script(),self.model)
         self.notes = [('Night sky','They enjoy observing the sky.'),('Stargazing','They like stargazing.')]
@@ -107,7 +107,7 @@ class SemanticThemes(Setup):
         for corrupt in ([1,1],[2,1],[1],[1,3],True):
             card['themes']['theme_01'] = corrupt
             with self.assertRaises(RuntimeError):
-                verify._hybrid_card(card,'person',{1,2})
+                verify._card(card,'person',{1,2})
         ms.withdraw(self.store,'e1')
         with self.store.connection() as db:
             self.assertFalse(recall.card(db,'fern','person'))
@@ -131,6 +131,10 @@ class SemanticThemes(Setup):
         self.assertEqual(self.card()['themes'],{'theme_01':2})
         self.decision,self.current = 'conflict','neither'
         dreaming.consolidate(self.worker)
+        self.assertEqual(self.brain.theme_hits, 1)
+        self.assertEqual(len(self.card()['themes']), 2)
+        dreaming.consolidate(self.worker, rebuild=True)
+        self.assertEqual(self.brain.theme_hits, 0)
         self.assertFalse(self.card()['themes'])
         self.assertEqual(len(self.card()['journal']),2)
         self.assertTrue(all(len(d['items'])==2 for _,p,d in self.calls if p.endswith(tm.RESOLVE)))
@@ -227,11 +231,11 @@ class SemanticThemes(Setup):
     def test_edit_during_comparison_discards_plan(self):
         self.save(*self.notes)
         version = self.read()['version']
-        answer = self.brain.generate
+        answer = self.brain.routes.callback
         def change(*args):
             self.save(('New','A different idea.'),previous=version)
             return answer(*args)
-        self.brain.generate = change
+        self.brain.routes.callback = change
         with self.assertRaises(dreaming.SourceRace):
             dreaming.consolidate(self.worker)
         self.assertIn('different idea',str(self.read()['current']))
@@ -254,8 +258,8 @@ class SemanticThemes(Setup):
         verify.verify(self.root)
 
     def test_mixed_direction_needs_explicit_text_original_and_authored_comparator(self):
-        from observatory import memory_inference
-        self.brain.authored_comparator = memory_inference.Interpreter(provider='llama',model='author-only')
+        role = self.brain.authored_comparator.model_copy(update={'model':'author-only'})
+        self.brain.routes.roles['authored_comparison'] = self.brain.authored_comparator = role
         self.notes = [('Morning drink','They now prefer tea instead of coffee.')]
         self.ingest()
         self.save(('CANARY','They previously preferred coffee.'))

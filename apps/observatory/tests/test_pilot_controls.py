@@ -37,7 +37,18 @@ class Controls(PilotIO, unittest.TestCase):
         self.assertEqual(model.client.headers['Authorization'], 'Bearer invented-embedding')
         return model
 
+    def test_web_only_default_needs_just_the_owner_password(self):
+        from deploy import pilot
+        for key in self.keys.iterdir():
+            if key.name != 'web':
+                key.unlink()
+        jobs = pilot.plan({}, pilot.enabled({}), self.keys, self.root/'config', self.root/'data')
+        self.assertEqual(set(jobs), {'web'})
+        self.assertEqual(set(jobs['web'][0]), {'OBSERVATORY_CONFIG', 'OBSERVATORY_DATA', 'OBSERVATORY_PASSWORD'})
+
     def test_reader_only(self):
+        for area in model_routes.AREAS[1:]:
+            (self.keys/('model-'+area)).unlink()
         jobs = self.launch()
         self.assertEqual(set(jobs), {'web','reader'})
         self.assertEqual(self.load(jobs).revision, 'llama:revision-1')
@@ -65,18 +76,30 @@ class Controls(PilotIO, unittest.TestCase):
         self.assertNotIn('OBSERVATORY_CUE_KEYS', self.launch(**cloud, PILOT_PROCESS='roles',
                          PILOT_SEMANTIC_RECALL='off')['reader'][0])
 
-    def test_legacy_and_incremental(self):
-        opts = dict(PILOT_PROCESS='local', PILOT_EMBED_MODEL='search', PILOT_DREAM_SECONDS='500',
-                    PILOT_FULL_EVERY='4', PILOT_DREAM_REVISION='r1', PILOT_INCREMENTAL='on', PILOT_SIMILARITY='.71')
+    def test_worker_defaults_and_independent_overrides_without_schedule(self):
+        opts = dict(PILOT_PROCESS='roles', PILOT_REFLECTION_LIMIT='')
         jobs = self.launch(**opts)
-        self.assertEqual(self.load(jobs).revision, 'revision-1')
+        self.assertEqual(self.load(jobs).revision, 'llama:revision-1')
         args = jobs['worker'][1]
-        for flag in ('--hybrid','--incremental','--dream-revision=r1','--full-every','4','--similarity','0.71'):
-            self.assertIn(flag, args)
-        for k,v in [('PILOT_DREAM_SECONDS',''),('PILOT_FULL_EVERY','1'), ('PILOT_DREAM_REVISION',''),
-                    ('PILOT_EMBED_MODEL','different'),('PILOT_SIMILARITY','nan'),('PILOT_INCREMENTAL','off')]:
+        self.assertEqual(args[2:], ['run', '--model-keys', str(self.keys), '--dream-revision=notebook',
+                                   '--full-every', '10', '--reflection-limit', '512'])
+        opts.update(PILOT_FULL_EVERY='4', PILOT_DREAM_REVISION='r1', PILOT_SIMILARITY='.71',
+                    PILOT_REFLECTION_LIMIT='7')
+        args = self.launch(**opts)['worker'][1]
+        self.assertEqual(args[5:], ['--dream-revision=r1', '--full-every', '4', '--reflection-limit', '7',
+                                    '--similarity', '0.71'])
+        args = self.launch(**opts, PILOT_DREAM_SECONDS='500')['worker'][1]
+        self.assertEqual(args[args.index('--dream-seconds')+1], '500')
+        for k,v in [('PILOT_DREAM_SECONDS','0'), ('PILOT_FULL_EVERY','1'), ('PILOT_DREAM_REVISION','x y'),
+                    ('PILOT_REFLECTION_LIMIT','100001'), ('PILOT_SIMILARITY','nan'), ('PILOT_PROCESS','local')]:
             with self.subTest(k=k), self.assertRaises(ValueError):
                 self.launch(**(opts | {k:v}))
+
+    def test_reader_ignores_unbound_environment(self):
+        with patch.dict(os.environ, dict(OBSERVATORY_EMBED_URL='http://localhost',
+                                         OBSERVATORY_EMBED_MODEL='not-authorized',
+                                         LLAMA_KEY='not-authorized', LLAMA_KEY_ORIGIN='http://localhost'), clear=True):
+            self.assertEqual(linked.cue_model(), (None, None))
 
     def test_unrelated_space_never_sends_cue(self):
         test = test_unified_recall.Unified(); self.addCleanup(test.doCleanups); test.setUp()

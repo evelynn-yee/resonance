@@ -14,7 +14,7 @@ COMMON = {
 SERVICE = {".env.example", ".gitignore", "PLAN.md", "compose.network.yaml"}
 EXTRA = {
     "observatory": SERVICE | {
-        "examples.jsonl", "observatory/index.html", "observatory/notebook.html",
+        "observatory/notebook.html", "observatory/incremental.py",
         "observatory/fields.py", "observatory/memory_inference.py",
         "observatory/models.html", "observatory/static/model-plan.js",
         "tests/browser_cards.cjs", "tests/model_plan.cjs",

@@ -6,7 +6,7 @@ any enabled reader, writer and learning worker. No other app container is needed
 The optional model server is not bundled. No ports are published.
 
 Use the **private source starter** made by `scripts/pilot-package`, not a
-published scoring ZIP, a `BETA.txt` web build or the raw `deploy/` directory.
+web-only archive or the raw `deploy/` directory.
 In the extracted `observatory/` folder this file is `README.md`; the matching
 runbooks are `operator-guide.md` and `maintenance.md`. Verify the archive and
 full revision against the supplier's independent build record before use.
@@ -54,7 +54,7 @@ to reach that socket, your host and your pool name:
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18770:/mnt/cache/observatory-test-a/sockets/web/pilot.sock user@unraid-host
 ```
 
-Open http://127.0.0.1:18770/notebook while connected. Login: `owner`; the
+Open http://127.0.0.1:18770/ while connected. Login: `owner`; the
 password is the single line in `keys/web` under the new test path. Read it
 privately. Ctrl+C closes the tunnel. If SSH forwarding is unavailable, use
 the health check; do not change socket permissions or expose a LAN port.
@@ -78,6 +78,13 @@ or `-f compose.pilot-openai.yaml` on every command, including stop and teardown.
   for `bash set-model.sh` and local, mixed or direct OpenAI settings. The
   outbound override affects the entire container. Never put API keys in `.env`.
   All enabled processes share one container and stop together.
+- `PILOT_PROCESS=roles` requires all ten bindings, including for an all-local
+  worker. Set `PILOT_SPACE` and `PILOT_EMBED_REVISION`. Leave `PILOT_DREAM_SECONDS`
+  blank for intake and requested dreams only. The worker reuses exact eligible
+  work in memory; `PILOT_FULL_EVERY=10` refreshes the reduction cache after ten successful cycles, not the salience scores. Change
+  `PILOT_DREAM_REVISION` when model behavior changes. The default 512-call
+  `PILOT_REFLECTION_LIMIT` excludes intake, scoring and embeddings. Set spending
+  controls separately. Processing does not authorize sending live recall cues.
 
 This source starter is not a prebuilt image. Running it is not a substitute for
 the separate full host rehearsal and cold restore. The included reference docs

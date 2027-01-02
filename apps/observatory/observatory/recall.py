@@ -6,7 +6,7 @@ import time
 import unicodedata
 
 from . import corrections, foundations, memory_store as ms, search, spaces
-from .fields import PROJECTED, HYBRID_PROJECTED
+from .fields import PROJECTED
 from .linked import words
 
 # Reserve 3 KiB for scope (two printable 200-code-point IDs at <=4 bytes
@@ -86,11 +86,10 @@ def card(db, subject, kind, *, seeded=False):
 
 
 def _projected(db, subject, kind, body):
-    allowed = HYBRID_PROJECTED if 'journal' in body else PROJECTED
     result = {}
     block = True if kind == 'soul' else None
     for field, text in body['fields'].items():
-        if not text or field not in allowed[kind]:
+        if not text or field not in PROJECTED[kind]:
             continue
         if corrections.risky(text):
             # Soul is shared across partners. For partner cards a held or
@@ -110,8 +109,8 @@ def snapshot(db, match):
 
 def described(db, vector, match):
     # A speaker match can veto a guess, never authorize a different person.
-    # Older card vectors include every populated field. Do not use a vector
-    # that might have matched hidden history, even on a mixed card.
+    # Only rank cards whose populated fields are all visible. A hidden
+    # claim must never influence which person a vector identifies.
     candidates = {}
     for row in db.execute("""SELECT id,subject,perspective,body FROM memories
             WHERE kind='card' AND state='current' AND perspective IN ('person','relationship')

@@ -4,11 +4,7 @@ services:
     # Local source build; the unchanged tag does not identify the schema.
     image: observatory:0.5.1
     environment:
-      OBSERVATORY_PASSWORD: ${OBSERVATORY_PASSWORD:-${ASTERKEEP_PASSWORD:-}}
-      OBSERVATORY_INGEST: ${OBSERVATORY_INGEST-${ASTERKEEP_INGEST:-}}
-      LLAMA_ORIGIN: ${LLAMA_ORIGIN:-}
-      LLAMA_KEY_ORIGIN: ${LLAMA_ORIGIN:-}
-      LLAMA_KEY: ${LLAMA_KEY:-}
+      OBSERVATORY_PASSWORD: ${OBSERVATORY_PASSWORD:-}
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       - "${BIND_IP:-127.0.0.1}:${WEB_PORT:-8765}:8080"

@@ -18,6 +18,8 @@ from pilot_fixture import PilotIO, REVISION, save
 
 
 APP = Path(__file__).resolve().parents[1]
+# scripts/pilot-smoke uses isolated Python; import only this checkout's app and launcher.
+sys.path.insert(0, str(APP))
 PILOT = APP/'compose.pilot.yaml'
 # Run the entry point with temporary mount equivalents. Deny TCP and DNS even
 # if a regression attempts inference. Do not inherit the operator's environment.
@@ -37,7 +39,7 @@ pilot.main(sys.argv[2:], app=root, run=root, config=root/'config', data=root/'da
 '''
 
 
-@unittest.skipUnless(PILOT.is_file(), 'private pilot is not part of the scoring release ZIP')
+@unittest.skipUnless(PILOT.is_file(), 'private pilot files unavailable')
 class Pilot(PilotIO, unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='pilot-')))
@@ -46,7 +48,7 @@ class Pilot(PilotIO, unittest.TestCase):
     def prepare(self):
         self.root = self.install('blue')
         self.env = dict(PILOT_REVISION=REVISION, PILOT_INSTANCE='stage', PILOT_READER='off',
-                        PILOT_CAPTURE_SCOPE='off', PILOT_PROCESS='off', PILOT_EMBED_MODEL='invented', PILOT_EMBED_REVISION='fixture-1',
+                        PILOT_CAPTURE_SCOPE='off', PILOT_PROCESS='off', PILOT_EMBED_REVISION='fixture-1',
                         PILOT_REFLECTION_LIMIT='8',
                         OBSERVATORY_EMBED_URL='invalid-inherited-url', ENABLE_OPENAI='yes',
                         OPENAI_API_KEY='not-a-real-key', LLAMA_ORIGIN='https://invalid.example')
@@ -54,7 +56,7 @@ class Pilot(PilotIO, unittest.TestCase):
     def configure(self, *roles):
         self.env.update(PILOT_READER='on' if 'reader' in roles else 'off',
                         PILOT_CAPTURE_SCOPE='synthetic' if 'writer' in roles else 'off',
-                        PILOT_PROCESS='local' if 'worker' in roles else 'off')
+                        PILOT_PROCESS='roles' if 'worker' in roles else 'off')
 
     def command(self, *args):
         return [sys.executable, '-I', '-B', '-c', CHILD, str(self.root), *args]
@@ -113,7 +115,7 @@ class Pilot(PilotIO, unittest.TestCase):
         sender = dict(harness='openclaw', instance='stage', kind='human', external_id='fern')
         pair = dict(observer=dict(sender, kind='agent', external_id='kite'), sender=sender)
         with self.service('web'):
-            self.request('web', '/notebook', status=401, key='reader')
+            self.request('web', '/', status=401, key='reader')
             sid = self.request('web', spaces, dict(agent='kite'))['id']
             self.env['PILOT_SPACE'] = sid
             base = spaces+'/'+sid
@@ -184,15 +186,15 @@ class Pilot(PilotIO, unittest.TestCase):
 
     def test_semantic_matching_worker_opt_in(self):
         from deploy import pilot
-        profile = self.root/'keys/profile.json'
-        settings = self.env | dict(PILOT_PROCESS='local',PILOT_SPACE='e'*32,PILOT_MODEL_NETWORK='internal')
+        keys = self.root/'keys'
+        settings = self.env | dict(PILOT_PROCESS='roles',PILOT_SPACE='e'*32,PILOT_MODEL_NETWORK='internal')
         settings['PILOT_EMBED_REVISION'] = 'fixture/chunk-v1'
-        self.assertNotIn('--semantic-themes',pilot.worker_config(settings,profile)[0])
+        self.assertNotIn('--semantic-themes',pilot.worker_config(settings,keys)[0])
         settings['PILOT_SEMANTIC_THEMES'] = 'on'
         self.assertIn('worker',pilot.enabled(settings))
-        self.assertIn('--semantic-themes',pilot.worker_config(settings,profile)[0])
+        self.assertIn('--semantic-themes',pilot.worker_config(settings,keys)[0])
 
-    def test_paused_remote_role_worker_without_local_profile(self):
+    def test_paused_remote_role_worker(self):
         from observatory.model_routes import AREAS
         with self.service('web'):
             sid = self.request('web','/api/v1/spaces',dict(agent='kite'))['id']
@@ -200,12 +202,10 @@ class Pilot(PilotIO, unittest.TestCase):
             gen = self.request('web',notebook)['controls']['generation']
             self.request('web',notebook+'/controls',dict(action='pause',generation=gen))
         keys = self.root/'keys'
-        for name in ('worker','profile.json'):
-            (keys/name).unlink()
         for area in AREAS:
             save(keys/('model-'+area), 'openai/fixture\ninvented-for-'+area)
         self.env.update(PILOT_SPACE=sid, PILOT_PROCESS='roles', PILOT_MODEL_NETWORK='external',
-                        PILOT_ALLOW_OPENAI='yes', PILOT_EMBED_MODEL='')
+                        PILOT_ALLOW_OPENAI='yes')
         with subprocess.Popen(self.command('run'),cwd=APP,env=self.env,stdout=subprocess.DEVNULL,
                               stderr=subprocess.PIPE,text=True) as proc:
             try:
@@ -217,12 +217,10 @@ class Pilot(PilotIO, unittest.TestCase):
                     proc.wait(timeout=15)
             self.assertEqual(proc.returncode,0,proc.stderr.read())
 
-    def test_explicit_roles_without_legacy_profile(self):
+    def test_explicit_roles_and_credential_separation(self):
         from deploy import pilot
         from observatory.model_routes import AREAS
         keys = self.root/'keys'
-        for name in ('worker','profile.json'):
-            (keys/name).unlink()
         for area in AREAS:
             save(keys/('model-'+area), 'llama/fixture\ninvented-for-'+area)
         settings = self.env | dict(PILOT_PROCESS='roles', PILOT_SPACE='e'*32, PILOT_MODEL_NETWORK='internal')
@@ -255,15 +253,17 @@ class Pilot(PilotIO, unittest.TestCase):
         self.refused('reader binding', PILOT_CAPTURE_SCOPE='synthetic')
         self.refused('Invalid capture scope', PILOT_CAPTURE_SCOPE='1')
         self.refused('Invalid processing', PILOT_PROCESS='yes')
+        self.refused('Invalid processing', PILOT_PROCESS='local')
         self.refused('Semantic themes', PILOT_SEMANTIC_THEMES='on')
-        self.refused('Semantic themes', PILOT_PROCESS='local', PILOT_SEMANTIC_THEMES='yes')
-        self.refused('Missing private model override', PILOT_PROCESS='local')
+        self.refused('Semantic themes', PILOT_PROCESS='roles', PILOT_SEMANTIC_THEMES='yes')
+        self.refused('Missing private model override', PILOT_PROCESS='roles')
         self.refused('one notebook ID', PILOT_READER='on', PILOT_CAPTURE_SCOPE='synthetic')
         self.env.update(PILOT_SPACE='e'*32, PILOT_MODEL_NETWORK='internal')
-        profile = self.root/'keys/profile.json'
-        self.refused('per-dream call limit', PILOT_PROCESS='local', PILOT_REFLECTION_LIMIT='0')
-        save(profile, json.dumps(dict(url='https://invalid.example', model='fixture')))
-        self.refused('dedicated pilot model origin', PILOT_PROCESS='local')
+        keys = self.root/'keys'
+        self.refused('call limit', PILOT_PROCESS='roles', PILOT_REFLECTION_LIMIT='0')
+        self.refused('model binding', PILOT_PROCESS='roles', PILOT_LLAMA_ORIGIN='https://unbound.example')
+        (keys/'model-classification').unlink()
+        self.refused('model binding', PILOT_PROCESS='roles')
         save(self.root/'keys/reader',self.token('web'))
         self.refused('separate credentials', PILOT_READER='on')
         (self.root/'keys/web').chmod(0o644)
@@ -271,8 +271,9 @@ class Pilot(PilotIO, unittest.TestCase):
         self.assertFalse(self.path('web').exists())
 
     def test_web_only_needs_no_optional_credentials_and_rejects_second_supervisor(self):
-        for key in ('reader','writer','worker','profile.json'):
-            (self.root/'keys'/key).unlink()
+        for key in (self.root/'keys').iterdir():
+            if key.name != 'web':
+                key.unlink()
         with self.service('web'):
             self.refused('BlockingIOError')
             self.assertEqual(self.request('web','/api/v1/spaces'), [])

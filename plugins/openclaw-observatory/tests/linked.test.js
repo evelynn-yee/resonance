@@ -25,11 +25,11 @@ function unified(t, change = () => {}, options = {}) {
     const { observer, sender } = structuredClone(request);
     const scope = { observer, sender };
     const r = { scope, expiresAt: Date.now() + 900, binding,
-      cards: { soul: { likes: reading('Woodcuts') }, person: { preferences: [{ tentative: 'Quiet evenings' }] }, relationship: {} },
+      cards: { soul: { theme_01: reading('Woodcuts') }, person: { preferences: [{ tentative: 'Quiet evenings' }] }, relationship: {} },
       memories: [{ kind: 'interpretation', value: 'Perhaps enjoys paper planes' },
         { kind: 'interpretation', value: 'May like clear skies' }],
-      mentions: [{ label: 'Kit', person: { interests: reading('Stamps') },
-        relationship: { trust: [{ tentative: 'I can be open with Kit' }] } }],
+      mentions: [{ label: 'Kit', person: { theme_01: reading('Stamps') },
+        relationship: { closeness: [{ tentative: 'I can be open with Kit' }] } }],
     };
     change(r, reads.length);
     return r;
@@ -40,7 +40,7 @@ function unified(t, change = () => {}, options = {}) {
     end: (extra = {}) => hooks.end({ success: true, messages: [...t.event.messages, { role: 'assistant', content: 'Answer' }], ...extra }, t.ctx) };
 }
 
-test('unified: old fact and manual-card replies never project or authorize capture', async () => {
+test('unified: incomplete replies never project or authorize capture', async () => {
   for (const facts of [true, false]) {
     const scenario = unified(turn(), r => {
       delete r.binding;
@@ -48,7 +48,7 @@ test('unified: old fact and manual-card replies never project or authorize captu
       delete r.mentions;
       if (facts) {
         delete r.cards;
-        r.facts = [{ kind: 'person', field: 'interests', value: 'paper maps' }];
+        r.facts = [{ kind: 'person', field: 'context', value: 'paper maps' }];
       }
     });
     assert.equal(await scenario.attach(), undefined);
@@ -58,7 +58,7 @@ test('unified: old fact and manual-card replies never project or authorize captu
   }
 });
 
-test('unified: a retired memory type or misplaced card invalidates the whole read and binding', async () => {
+test('unified: an unsupported memory kind invalidates the whole read and binding', async () => {
   for (const kind of ['understanding', 'card']) {
     const scenario = unified(turn(), r => { r.memories[1].kind = kind; });
     assert.equal(await scenario.attach(), undefined);
@@ -112,9 +112,9 @@ test('unified: complete standing content on both wire shapes, without account id
     const values = reading(`${'紙'.repeat(260)} unless wet`);
     const { reads, attach } = unified(t, r => {
       r.cards = {
-        soul: { values: reading('Candor'), curiosities: reading('The night sky') },
-        person: { interests: reading('Pottery and Woodcuts'), preferences: values, context: [{ tentative: 'May be traveling.' }] },
-        relationship: { comfort: reading('I can disagree.'), trust: [{ tentative: 'I may be more relaxed.' }] },
+        soul: { values: reading('Candor'), aspirations: reading('The night sky') },
+        person: { theme_01: reading('Pottery and Woodcuts'), preferences: values, context: [{ tentative: 'May be traveling.' }] },
+        relationship: { understanding: reading('I can disagree.'), closeness: [{ tentative: 'I may be more relaxed.' }] },
       };
       r.mentions = [];
       r.memories = [];
@@ -154,8 +154,8 @@ Your relationship can deepen, change or grow apart. Your understanding represent
     const cards = JSON.parse(msg.split('\nEnd of Observatory cards.')[0].split('\n').at(-1));
     assert.deepEqual(cards.person.preferences, values);
     assert.deepEqual(cards.soul.values, reading('Candor'));
-    assert.deepEqual(cards.relationship.trust, [{tentative:'I may be more relaxed.'}]);
-    assert.deepEqual(cards.person.interests, reading('Pottery and Woodcuts'));
+    assert.deepEqual(cards.relationship.closeness, [{tentative:'I may be more relaxed.'}]);
+    assert.deepEqual(cards.person.theme_01, reading('Pottery and Woodcuts'));
     assert.ok(!msg.includes('reader') && !msg.includes('writer'));
   }
 });
@@ -167,7 +167,7 @@ test('unified: only populated standing cards get introductions, never optional m
     const scenario = unified(turn(), r => {
       r.cards = mask ? { soul: {}, person: {}, relationship: {} } : null;
       kinds.forEach((kind, i) => {
-        if (mask & (1 << i)) r.cards[kind].uncertainties = reading('Still getting acquainted');
+        if (mask & (1 << i)) r.cards[kind].theme_01 = reading('Still getting acquainted');
       });
     });
     const msg = (await scenario.attach()).payload.messages[0].content;
@@ -180,12 +180,12 @@ test('unified: only populated standing cards get introductions, never optional m
 
 test('unified: metadata, extra cards, partial and oversized sets fail closed', async () => {
   for (const change of [r => r.cards.soul.history = ['old'], r => r.cards.person.evidence = ['private'],
-    r => r.cards.relationship.turning_point = ['old'], r => r.cards.person.interests = [{ citations: [3] }],
-    r => r.cards.relationship.atmosphere = reading('retired'),
-    r => r.mentions[0].relationship.enduring = reading('retired'),
-    r => r.cards.soul.likes = ['bare manual value'], r => r.mentions[0].person.interests = ['manual'],
+    r => r.cards.relationship.turning_point = ['old'], r => r.cards.person.theme_01 = [{ citations: [3] }],
+    r => r.cards.relationship.atmosphere = reading('unsupported'),
+    r => r.mentions[0].relationship.enduring = reading('unsupported'),
+    r => r.cards.soul.theme_01 = ['bare value'], r => r.mentions[0].person.theme_01 = ['unwrapped'],
     r => r.cards.person.preferences = [...reading('one'), ...reading('two')],
-    r => r.cards.soul.likes = reading('紙'.repeat(267)), r => r.cards.person.notes = ['private'],
+    r => r.cards.soul.theme_01 = reading('紙'.repeat(267)), r => r.cards.person.notes = ['private'],
     r => r.cards.soul.values = ['a\nb'], r => delete r.cards.relationship, r => r.cards.another = {},
     r => r.cards.soul.values = Array(90).fill('z'.repeat(800)), r => r.facts = [],
     r => r.cards = { soul: {}, person: {}, relationship: {} }]) {
@@ -224,9 +224,9 @@ test('unified: standing content plus distinct tentative context; original cue ev
     const { attach, reads, writes, end } = unified(t, (r, n) => {
       r.memories.push({ kind: 'interpretation', value: 'Ｗoodcuts' }, { kind: 'interpretation', value: 'quiet  evenings' });
       Object.assign(r.mentions[0].person, { preferences: reading('paper planes'),
-        context: reading('May like clear skies'), observations: reading('stamps') });
-      r.mentions.push({ label: 'Nell', person: {}, relationship: { trust: reading('<A & B>') } });
-      if (n === 2) r.cards.soul.likes = reading('Fresh revision');
+        context: reading('May like clear skies'), theme_02: reading('stamps') });
+      r.mentions.push({ label: 'Nell', person: {}, relationship: { closeness: reading('<A & B>') } });
+      if (n === 2) r.cards.soul.theme_01 = reading('Fresh revision');
     });
     const before = structuredClone(t.event);
     const first = (await attach()).payload[key];
@@ -274,7 +274,7 @@ test('unified: exact version and schema, UTF-8 bounds, no unlinked or expired co
     r => r.mentions = Array(3).fill(r.mentions[0]), r => r.mentions[0].soul = {}, r => r.mentions[0].label = '',
     r => r.mentions[0].relationship.enduring = ['not tentative'], r => r.mentions[0].person.trust = ['extra'],
     r => r.mentions[0].person = null, r => delete r.mentions[0].relationship,
-    r => r.mentions[0].person.interests = Array(83).fill('a'.repeat(800))]) {
+    r => r.mentions[0].person.theme_01 = Array(83).fill('a'.repeat(800))]) {
     assert.equal(await unified(turn(), change).attach(), undefined, String(change));
   }
   const valid = await unified(turn(), r => {
@@ -292,16 +292,14 @@ test('unified: optional budget drops whole mentions, never clips or removes stan
     const fill = (object, fields, ch) => fields.forEach(field => {
       object[field] = reading(ch.repeat(260) + '-' + field);
     });
-    fill(r.mentions[0].person, ['preferred_name', 'aliases', 'interests', 'preferences', 'values',
-      'context', 'observations', 'uncertainties'], '紙');
-    fill(r.mentions[0].relationship, ['affection', 'comfort', 'admiration', 'playfulness'], '紙');
-    fill(r.cards.person, ['preferred_name', 'aliases', 'interests', 'values', 'context',
-      'observations', 'uncertainties'], '鉛');
-    fill(r.cards.soul, ['identity', 'designed_role', 'observed_patterns', 'values', 'dislikes',
-      'desires', 'curiosities', 'aspirations', 'convictions', 'uncertainties', 'open_questions'], '鉛');
+    const themes = Array.from({ length: 14 }, (_, i) => `theme_${String(i + 2).padStart(2, '0')}`);
+    fill(r.mentions[0].person, themes.slice(0, 8), '紙');
+    fill(r.mentions[0].relationship, ['nature', 'understanding', 'boundaries', 'interaction'], '紙');
+    fill(r.cards.person, themes.slice(0, 7), '鉛');
+    fill(r.cards.soul, themes, '鉛');
   });
   const value = (await attach()).payload.messages[0].content;
-  assert.match(value, /Woodcuts.*Quiet evenings.*鉛-uncertainties.*Perhaps enjoys paper planes/s);
+  assert.match(value, /Woodcuts.*Quiet evenings.*鉛-theme_08.*Perhaps enjoys paper planes/s);
   assert.doesNotMatch(value, /紙|Kit|May like clear skies/);
   assert.ok(Buffer.byteLength(value) < 65536);
 });
@@ -834,7 +832,25 @@ test('episodes: host restores paired tool IDs and details, not new results or ot
 });
 
 
-test('hybrid: allow bounded slots but not the private journal or arbitrary keys', async () => {
+test('notebook: a complete set of foundation and theme fields fits on the wire', async () => {
+  const fields = {
+    soul: ['identity', 'designed_role', 'values', 'aspirations', 'self_understanding'],
+    person: ['identity', 'preferred_name', 'preferences', 'context', 'boundaries'],
+    relationship: ['nature', 'closeness', 'understanding', 'boundaries', 'interaction'],
+  };
+  const scenario = unified(turn(), r => {
+    for (const [kind, keys] of Object.entries(fields)) {
+      for (let slot = 1; slot <= 15; slot++) keys.push(`theme_${String(slot).padStart(2, '0')}`);
+      r.cards[kind] = Object.fromEntries(keys.map(key => [key, reading(`${kind}:${key}`)]));
+    }
+  });
+  const text = (await scenario.attach()).payload.messages[0].content;
+  for (const [kind, keys] of Object.entries(fields)) {
+    for (const key of keys) assert.ok(text.includes(`"${kind}:${key}"`));
+  }
+});
+
+test('notebook: allow bounded slots but not the private journal or arbitrary keys', async () => {
   const t = turn();
   const scenario = unified(t, r => {
     r.cards.soul.self_understanding = reading('A question remains');
@@ -843,9 +859,15 @@ test('hybrid: allow bounded slots but not the private journal or arbitrary keys'
     r.cards.relationship.closeness = reading('Still getting acquainted');
   });
   assert.match(JSON.stringify(await scenario.attach()), /Making room/);
-  for (const key of ['theme_16', 'theme_00', 'journal', 'Making room']) {
-    const bad = unified(turn(), r => { r.cards.soul[key] = reading('private'); });
-    assert.equal(await bad.attach(), undefined);
+  for (const [kind, key] of [['soul', 'theme_16'], ['person', 'theme_00'], ['soul', 'journal'],
+    ['relationship', 'Making room'], ['soul', 'likes'], ['person', 'interests'], ['relationship', 'trust'],
+    ['soul', 'preferences'], ['person', 'values'], ['relationship', 'identity']]) {
+    for (const item of [reading('private'), [{ foundation: 'private' }]]) {
+      const bad = unified(turn(), r => { r.cards[kind][key] = item; });
+      assert.equal(await bad.attach(), undefined);
+      await bad.end();
+      assert.deepEqual(bad.writes, []);
+    }
   }
 });
 
@@ -928,21 +950,21 @@ test('WebChat: an enriched turn cannot change provenance, receipt or original ac
 
 test('Dream #0 is explicit background, not a learned memory or permission', async () => {
   const { formatUnified } = await import('../current-cards.js');
-  const r = {scope:{},expiresAt:1,memories:[],mentions:[],cards:{soul:{identity:[{foundation:'A paper pilot'}]},
+  const r = {scope:{},expiresAt:1,memories:[],mentions:[],cards:{soul:{identity:[{foundation:'A paper maker'}]},
     person:{theme_01:[{foundation:'Weather: <snow>'}]},relationship:{nature:reading('Collaborators')}}};
   const text = formatUnified(r, []);
   assert.match(text,/owner-authored starting descriptions or display edits/);
   assert.match(text,/not memories/);
   assert.match(text,/owner description\)/);
-  assert.match(text,/A paper pilot/);
+  assert.match(text,/A paper maker/);
   assert.ok(!text.includes('<snow>'));
   assert.match(text,/Collaborators/);
   for (const item of [{foundation:'x',tentative:'y'}, {foundation:''}, {foundation:'x\ny'}, {foundation:'x'.repeat(801)}]) {
     r.cards.soul.identity = [item];
     assert.equal(formatUnified(r,[]),undefined);
   }
-  r.cards.soul = {likes:[{foundation:'Edited classic field'}]};
-  assert.match(formatUnified(r,[]),/Edited classic field/);
+  r.cards.soul = {theme_01:[{foundation:'Edited theme'}]};
+  assert.match(formatUnified(r,[]),/Edited theme/);
   r.cards.soul = {unknown:[{foundation:'Not a valid slot'}]};
   assert.equal(formatUnified(r,[]),undefined);
   r.cards.soul = {};

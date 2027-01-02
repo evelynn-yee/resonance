@@ -25,24 +25,21 @@ cannot prove registry access or Gitea token permissions.
 
 ## Observatory release checks
 
-**The notebook cutover is unreleased.** Published Observatory 0.5.1 is the
-synthetic scoring pilot. The unchanged source version and Compose tag are not
-proof of compatibility. Do not republish 0.5.1 or use floating updates for
-the cutover. Review the [schema 22 procedure](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#cutover-and-rollback):
-preserve old mounts, verify startup refusal of old schemas and start with fresh
-paths or a [verified offline upgrade](notebook-maintenance.md).
-Rehearse rollback with both old mounts and the matching old build. Never
-convert old histories or carry over grants by hand during release tests.
+**The schema 22 notebook is unreleased.** Record the exact commit and image
+ID. Never republish 0.5.1 or rely on a floating tag. Use fresh empty mounts,
+verify refusal of other schemas, then rehearse [cold backup, validation and
+restore](notebook-maintenance.md) with the same build. Do not import histories
+or carry over grants by hand.
 
 `python3 scripts/test_release.py` checks the ZIP against the Git index, not
-unstaged changes. Check the dashboard, notebook, static assets and synthetic
-examples independently of the packager. Check `.dockerignore` separately:
+unstaged changes. Check the owner notebook, model setup page and static assets
+independently of the packager. Check `.dockerignore` separately:
 a file in the ZIP can still be missing from the image.
 
 With `apps/observatory/.venv` available (or `OBSERVATORY_PYTHON` set to its
-absolute interpreter path), the release tests check access to `/` and
-`/notebook` from a freshly extracted ZIP, first anonymously and then with
-synthetic owner credentials. They also request the pages' linked scripts and
+absolute interpreter path), the release tests check access to `/`,
+`/notebook` and `/model-setup` from a freshly extracted ZIP, first anonymously
+and then with synthetic owner credentials. They also request the pages' linked scripts and
 styles as the owner. Without an app environment this check skips; confirm it
 ran before release. CPU CI runs `scripts/bootstrap` first.
 
@@ -54,10 +51,10 @@ passes, failures and skipped gates separately; CPU CI covers neither.
   from the extracted `observatory/` directory. Keep loopback port 18765 free.
   Use a disposable host and synthetic data only.
 - **OpenClaw connector:** from the repository root, not the standalone ZIP,
-  run `TEST_UNIFIED=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw` with the pinned
-  local SDK and Node versions in the [connector test guide](../plugins/openclaw-observatory/README.md#tests).
-  Use disposable state and
-  loopback fixtures, never a live Gateway, real credentials or a provider.
+  run `TEST_UNIFIED=1 OPENCLAW_ROOT=/path/to/openclaw scripts/test-openclaw`
+  with invented inputs and the pinned SDK and Node versions in the [connector test guide](../plugins/openclaw-observatory/README.md#offline-tests).
+  Use disposable state and loopback fixtures, never a live Gateway, real
+  credentials or a provider.
 
 ## CI and publishing prerequisites
 
@@ -189,18 +186,19 @@ must be intact. Recovery does not create a release or replace attachments.
 
 ## Install a published version
 
-Download both attachments together. From that directory, for example:
+Use the instructions shipped with that release. Published Observatory 0.5.1
+does not include the notebook. Download both attachments together. For example:
 
 ```sh
-sha256sum -c observatory-X.Y.Z.zip.sha256
-unzip observatory-X.Y.Z.zip
-cd observatory
+sha256sum -c distillery-X.Y.Z.zip.sha256
+unzip distillery-X.Y.Z.zip
+cd distillery
 # Follow README.md to configure .env and prepare storage before starting.
 docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build --pull always
 ```
 
-The generated override points to the versioned registry image. Add the
-network override last if required. Without the registry override the usual
+The generated override points to the versioned registry image. Add a network
+override last if the app requires one. Without the registry override the usual
 source build still works. For Docker GPU training only, pull the published
 Forge training image on the worker host and give it the local tag expected
 by the matching worker:
@@ -215,9 +213,11 @@ Checksums detect corruption; they are not signatures.
 
 ### Opt in to updates
 
+For the notebook, pin the reviewed build and keep its mounts separate. The
+following rolling tags are for **Distillery or Forge**, not notebook recovery.
 In a server-managed Compose file, omit `build:`, keep your existing service
-configuration and use e.g. `image: HOST/OWNER/observatory:latest` or
-`image: HOST/OWNER/observatory:0.5`. A tag change does not restart a running
+configuration and use e.g. `image: HOST/OWNER/distillery:latest` or
+`image: HOST/OWNER/distillery:0.7`. A tag change does not restart a running
 container. Run `docker compose up -d --pull always --no-build` in that project
 when ready, or have your deployment system run it on a schedule. Review
 migrations and back up persistent data first. For reproducible deployments

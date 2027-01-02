@@ -3,14 +3,13 @@
 import assert from "node:assert/strict";
 import { defineStableChannelIngressIdentity } from "openclaw/plugin-sdk/channel-ingress-runtime";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
-import { fixture } from "./paper-channel.js";
 
 const channel = "discord", accountId = "paper-stage";
 const identity = defineStableChannelIngressIdentity({
   key: "paper-id", normalize: id => id.trim(), sensitivity: "pii",
 });
 
-export default fixture(async (cfg, inbound) => {
+async function exercise(cfg, inbound) {
   const kit = "111111111111111111", fern = "222222222222222222";
   const dm = "333333333333333333", guild = "444444444444444444", room = "555555555555555555";
   const cases = [[kit, dm, "direct"], [kit, room, "channel"], [fern, room, "channel"], [kit, room, "channel", true]];
@@ -46,4 +45,17 @@ export default fixture(async (cfg, inbound) => {
     assert.equal(result.dispatched, true);
     assert.deepEqual(replies, ["Fold-" + i]);
   }
-});
+}
+
+export default {
+  id: "invented", name: "Offline Discord ingress",
+  register(api) {
+    const id = "invented";
+    api.registerChannel({ plugin: {
+      id, meta: { id, label: "Paper", selectionLabel: "Paper", docsPath: "/paper", blurb: "Offline" },
+      capabilities: { chatTypes: ["direct", "group"] },
+      config: { listAccountIds: () => [accountId], resolveAccount: () => ({ accountId, enabled: true, configured: true }) },
+      gateway: { startAccount: ({ cfg }) => exercise(cfg, api.runtime.channel.inbound) },
+    } });
+  },
+};

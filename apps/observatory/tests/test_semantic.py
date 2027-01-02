@@ -1,6 +1,5 @@
 """Offline embedding transport and bounded single-query unified recall."""
 import json
-import os
 import threading
 import time
 import unittest
@@ -18,7 +17,7 @@ class SemanticRecall(LinkedSetup):
         super().setUp()
         seed_unified(self.store, 'fern')
         profile = llama.Profile(url='http://localhost', model=self.model.profile.model)
-        self.model = semantic.Semantic(profile, 150)
+        self.model = semantic.Semantic(profile, 150, key='fixture', revision=memory_store.revision(self.model), timeout=.25)
         self.addCleanup(self.model.client.close)
         self.reader.semantic = self.model
 
@@ -32,13 +31,13 @@ class SemanticRecall(LinkedSetup):
 
     def test_revision_mismatch_uses_only_words_and_cards(self):
         with patch.object(self.model, 'embed', return_value=[(1., 0.)]), \
-                patch.dict(os.environ, OBSERVATORY_EMBED_REVISION='different-revision'):
+                patch.object(self.model, 'revision', 'different-revision'):
             self.assertFalse(self.read('origami')['memories'])
             self.assert_fallback(self.read('paper'))
 
     def assert_fallback(self, result):
         self.assertEqual([m['value'] for m in result['memories']], ['About the speaker: indigo paper cranes'])
-        self.assertEqual(result['cards']['person'], {'interests': [{'tentative': 'indigo terrariums'}]})
+        self.assertEqual(result['cards']['person'], {'context': [{'tentative': 'indigo terrariums'}]})
 
     def test_timeout_busy_and_cooldown(self):
         self.model.budget = .04
@@ -92,7 +91,8 @@ class Embeddings(unittest.TestCase):
             return httpx.Response(200, json=dict(model='fixture-map', data=[
                 dict(index=1, embedding=[0, 2]), dict(index=0, embedding=[3, 4])]))
 
-        model = semantic.Semantic(llama.Profile(url='http://localhost', model='fixture-map'))
+        model = semantic.Semantic(llama.Profile(url='http://localhost', model='fixture-map'),
+                                  key='fixture', revision='llama:fixture', timeout=.25)
         self.addCleanup(model.client.close)
         with httpx.Client(transport=httpx.MockTransport(respond)) as client, patch.object(model, 'client', client):
             self.assertEqual(model.embed(['a', 'b']), [(0.6, 0.8), (0., 1.)])

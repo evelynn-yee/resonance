@@ -13,7 +13,7 @@ class RehearsalScript(Script):
 
     def reflect(self, kind, field, items, *, checkpoint):
         checkpoint()
-        if field != {'soul': 'values', 'person': 'interests', 'relationship': 'trust'}[kind]:
+        if field != {'soul': 'values', 'person': 'context', 'relationship': 'closeness'}[kind]:
             return None
         item = items[-1]
         text = item['value']
@@ -28,7 +28,7 @@ def seed_unified(store, partner):
         observer = ms.steward(db)
     tag = 'amber' if observer == 'local-rook' else 'indigo'
     for event, view, value in [('story', 'person', 'paper cranes'), ('topic', 'person', 'terrariums'),
-                               ('value', 'self', 'candor'), ('trust', 'relationship', 'mutual candor is possible')]:
+                               ('value', 'self', 'candor'), ('closeness', 'relationship', 'mutual candor is possible')]:
         if not ms.enqueue(store, event=event, subject=observer if view == 'self' else partner,
                           text=f'never-leak: {tag} {value}', perspective=view, scope='synthetic',
                           authorized=True, origin='user' if view == 'person' else 'self'):
@@ -68,7 +68,7 @@ class Unified(Setup):
         self.assertNotIn('never-leak', json.dumps(answer))
         self.assertEqual(answer['cards']['soul'], {'values': [
             {'tentative': 'I seem to value indigo candor. I am still exploring what that means.'}]})
-        self.assertEqual(answer['cards']['person'], {'interests': [{'tentative': 'indigo terrariums'}]})
+        self.assertEqual(answer['cards']['person'], {'context': [{'tentative': 'indigo terrariums'}]})
         self.assertEqual(answer['memories'], [{'kind': 'interpretation', 'value': 'About the speaker: indigo paper cranes'}])
         ms.withdraw(self.store, 'topic')
         self.assertFalse(self.reader.project(query)['cards']['person'])
@@ -89,9 +89,9 @@ class Unified(Setup):
 
     def test_cited_paragraph_is_not_another_searchable_observation(self):
         paragraph = 'They may enjoy miniature landscapes. Glass gardens seem especially appealing.'
-        self.card('fern', 'person', {'interests': paragraph}, text='Tends a terrarium')
+        self.card('fern', 'person', {'context': paragraph}, text='Tends a terrarium')
         answer = self.reader.project(dict(self.pair, cue='Miniature landscapes?'))
-        self.assertEqual(answer['cards']['person'], {'interests': [{'tentative': paragraph}]})
+        self.assertEqual(answer['cards']['person'], {'context': [{'tentative': paragraph}]})
         self.assertEqual(answer['memories'], [])
         answer = self.reader.project(dict(self.pair, cue='Terrarium?'))
         self.assertEqual(answer['memories'], [dict(kind='interpretation', value='About the speaker: Tends a terrarium')])
@@ -108,12 +108,12 @@ class Unified(Setup):
         with self.store.connection() as db:
             spaces.identify(db, spaces.Identity(subject='lark', label='Lark', previous=0))
         self.card('lark', 'relationship', {'shared_history': 'discarded history'})
-        self.card('lark', 'person', {'interests': 'stars'})
+        self.card('lark', 'person', {'context': 'stars'})
         ms.reindex(self.store, self.model)
         self.reader.semantic = self.model
         self.assertFalse(self.reader.project(dict(self.pair, cue='Who remembers history?'))['mentions'])
         result = self.reader.project(dict(self.pair, cue='Who likes stars?'))
-        self.assertEqual(result['mentions'], [dict(label='Lark', person={'interests': [{'tentative': 'stars'}]},
+        self.assertEqual(result['mentions'], [dict(label='Lark', person={'context': [{'tentative': 'stars'}]},
                                                     relationship={})])
         self.assertFalse(result['memories'])
         self.assertIsNone(result['cards'])
@@ -125,7 +125,7 @@ class Unified(Setup):
             spaces.identify(db, spaces.Identity(subject='lark', label='Lark', previous=0))
         for kind, fields in FIELDS.items():
             self.card('kite' if kind == 'soul' else 'fern', 'self' if kind == 'soul' else kind,
-                      dict.fromkeys(fields, '"' * 800))
+                      dict.fromkeys(fields, '"' * 460))
         self.card('lark', 'person', dict.fromkeys(FIELDS['person'], '\\' * 800))
         with TestClient(linked.reader(self.reader)) as app:
             response = app.post('/local/v1/linked', json=dict(self.pair, cue='Lark?'),
@@ -138,4 +138,4 @@ class Unified(Setup):
         self.assertIsInstance(result['expiresAt'], int)
         self.assertFalse(result['mentions'])
         for kind, fields in FIELDS.items():
-            self.assertEqual(result['cards'][kind], {k: [{'tentative': '"' * 800}] for k in fields})
+            self.assertEqual(result['cards'][kind], {k: [{'tentative': '"' * 460}] for k in fields})

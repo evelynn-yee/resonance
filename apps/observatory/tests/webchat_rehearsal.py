@@ -1,14 +1,9 @@
-"""Opt-in protocol test. Disposable Gateway, synthetic principals, optional unified recall."""
+"""Opt-in protocol test. Disposable Gateway, synthetic principals, notebook recall."""
 import json
 import os
 from pathlib import Path
-import secrets
 import re
-
-import uvicorn
-
-from observatory import identities, identity_reader, spaces, storage
-from linked_fixture import UNIFIED, MODE, ProbeReader, serve
+import secrets
 import signal
 import socket
 import subprocess
@@ -17,6 +12,11 @@ import time
 from http.client import HTTPConnection, HTTPException
 from http.server import ThreadingHTTPServer
 
+import uvicorn
+
+from observatory import identities, learning, linked, private_reader, spaces, storage
+from linked_fixture import ProbeReader
+from test_unified_recall import seed_unified
 from authority_rehearsal import memory_slot
 from embedded_rehearsal import Recorder, configure
 
@@ -54,15 +54,11 @@ def accounts(home):
         for local, key, role in (("local-" + agent, agent, "agent"), (subject, sender, kind)):
             account = identities.Account(harness="openclaw", instance="studio", kind=role, external_id=key)
             identities.link(root, sid, identities.Link(subject=local, account=account))
-        if UNIFIED:
-            from test_unified_recall import seed_unified
-            store = spaces.lookup(root, sid)
-            seed_unified(store, subject)
-            with store.connection() as db:
-                db.execute('UPDATE notebook SET capture=1,episodes=?',(EPISODES,))
-    if UNIFIED:
-        return ProbeReader(root)
-    return identity_reader.IdentityGrant(root, "openclaw", "studio")
+        store = spaces.lookup(root, sid)
+        seed_unified(store, subject)
+        with store.connection() as db:
+            db.execute('UPDATE notebook SET capture=1,episodes=?',(EPISODES,))
+    return ProbeReader(root)
 
 
 def prepare(home, recorder_port):
@@ -72,7 +68,7 @@ def prepare(home, recorder_port):
     cfg = home / "state/openclaw.json"
     config = json.loads(cfg.read_text())
     if COEXIST:
-        assert EPISODES and UNIFIED
+        assert EPISODES
         plugins = config['plugins']
         plugins['allow'] += ['memory-core', 'active-memory', 'lossless-claw']
         plugins['load']['paths'].append(os.environ['LOSSLESS_ROOT'])
@@ -85,16 +81,14 @@ def prepare(home, recorder_port):
         memory_slot(home, config["plugins"])
     config["memory"]["search"]["enabled"] = True
     config["agents"]["defaults"]["heartbeat"] = {"every": "0m"}
-    config["plugins"]["entries"]["observatory"]["config"] = dict(mode=MODE, instance="studio")
-    if UNIFIED:
-        config['plugins']['entries']['observatory']['config']['capture'] = True
-        if EPISODES:
-            config['plugins']['entries']['observatory']['config']['episodes'] = True
-        config['hooks'] = {'internal': {'enabled': True}}
-        config["agents"]["entries"]["rook"]["workspace"] = str(home / "workspace")
-        config['plugins']['entries']['observatory']['config']['reviewedProfile'] = dict(
-            agentId='rook', directives=['Prefer blue paper for the kite.', 'Prefer the missing directive.'])
-        (home/'workspace/USER.md').write_text('Prefer blue paper for the kite.\nNever discuss paper projects in groups.\n')
+    config['plugins']['entries']['observatory']['config']['capture'] = True
+    if EPISODES:
+        config['plugins']['entries']['observatory']['config']['episodes'] = True
+    config['hooks'] = {'internal': {'enabled': True}}
+    config["agents"]["entries"]["rook"]["workspace"] = str(home / "workspace")
+    config['plugins']['entries']['observatory']['config']['reviewedProfile'] = dict(
+        agentId='rook', directives=['Prefer blue paper for the kite.', 'Prefer the missing directive.'])
+    (home/'workspace/USER.md').write_text('Prefer blue paper for the kite.\nNever discuss paper projects in groups.\n')
     (home / "owlspace").mkdir()
     config["agents"]["entries"]["owl"] = {"workspace": str(home / "owlspace")}
     config["tools"] = {"allow": ["session_status", "sessions_send"],
@@ -127,10 +121,8 @@ def exercise(home, server, grant):
                OPENCLAW_CONFIG_PATH=str(cfg), OPENCLAW_STATE_DIR=str(home / "state"),
                OPENCLAW_ROOT=str(sdk), OPENCLAW_LOG_DIR=str(home / "logs"), OPENCLAW_NO_RESPAWN="1",
                OPENCLAW_DISABLE_BONJOUR="1", OPENCLAW_NO_AUTO_UPDATE="1")
-    env.update(OBSERVATORY_REHEARSAL_SOCKET=str(home / "identity.sock"), OBSERVATORY_REHEARSAL_TOKEN=grant.token)
-    if UNIFIED:
-        env.update(OBSERVATORY_LINK_SOCKET=str(home / "identity.sock"), OBSERVATORY_LINK_TOKEN=grant.token,
-                   OBSERVATORY_CAPTURE_SOCKET=str(home/'capture.sock'), OBSERVATORY_CAPTURE_TOKEN=write_token)
+    env.update(OBSERVATORY_LINK_SOCKET=str(home / "reader.sock"), OBSERVATORY_LINK_TOKEN=grant.token,
+               OBSERVATORY_CAPTURE_SOCKET=str(home/'capture.sock'), OBSERVATORY_CAPTURE_TOKEN=write_token)
     log = home / "gateway-output"
     with log.open("w") as out:
         gateway = subprocess.Popen(["node", str(sdk / "openclaw.mjs"), "gateway", "run"], cwd=home,
@@ -183,9 +175,8 @@ def exercise(home, server, grant):
     titles = followups = 0
     for body in server.calls:
         assert body["model"] == "no-inference" and "store" not in body
-        if not UNIFIED or body["messages"][0]["content"].startswith("Generate a concise session title"):
-            assert "Observatory ·" not in json.dumps(body, ensure_ascii=False)
         if body["messages"][0]["content"].startswith("Generate a concise session title"):
+            assert "Observatory ·" not in json.dumps(body, ensure_ascii=False)
             titles += 1
         elif body["messages"][-1]["role"] == "tool":
             assert "Fold-" in body["messages"][-1]["content"]
@@ -194,86 +185,81 @@ def exercise(home, server, grant):
             assert any(t in body["messages"][-1]["content"] for t in ("Paper bird?", "Relay paper now.", "Agent paper."))
         assert not any(t in json.dumps(body) for t in (grant.token, "local-rook", "local-owl", "corvid"))
     assert len(server.calls) - titles == 8 and followups == 1, "Unexpected turn count"
-    if UNIFIED:
-        assert all('cue' in q for q,_ in grant.results)
-        for space in spaces.registry(grant.root):
-            with spaces.lookup(grant.root,space['id']).connection() as db:
-                messages = [r[0] for r in db.execute("SELECT source FROM experiences WHERE state='pending'")]
-                if EPISODES:
-                    turns = [tuple(r) for r in db.execute('SELECT source,reply FROM exchanges JOIN experiences USING(event)')]
-                    assert len(turns) == len(messages) and all(re.fullmatch(r'Fold-\d+',a) for _,a in turns)
-                    if space['agent']=='local-rook':
-                        index = next(i for i,b in enumerate(server.calls) if b['messages'][-1]['role']=='tool')
-                        assert ('Relay paper now.',f'Fold-{index}') in turns, ('No tool-continuation reply',len(turns))
-                        print('Episodes: captured the actual final reply, not the peer or tool result')
-            assert sorted(messages) == (['Paper bird?', 'Relay paper now.'] if space['agent']=='local-rook' else []), (space['agent'],len(messages),[len(t) for t in messages])
-        print('Unified: only the two successful linked human messages captured, no echoes or tool duplicates')
-        assert [bool(r['cards']) for _, r in grant.results] == [False, False, True, True, True, True], len(grant.results)
-        wires = [json.dumps(b, ensure_ascii=False) for b in server.calls]
-        if EPISODES:
-            # A queued, ungrouped episode may be a correction. Do not show
-            # the speaker's older views again, including on a continuation.
-            for query, result in grant.results:
-                if query['cue'] == 'Relay paper now.':
-                    assert result['cards']['soul'] and not result['cards']['person']
-                    assert not result['cards']['relationship'] and not result['memories']
-        assert all('never-leak' not in w for w in wires)
-        assert sum('Observatory · current cards' in w for w in wires) == 4
-        for tag, count in [('amber', 3), ('indigo', 1)]:
-            selected = [(b, w) for b, w in zip(server.calls, wires) if tag + ' candor' in w]
-            assert len(selected) == count
-            for body, wire in selected:
-                assert wire.count('Observatory · current cards') == 1
-                user = next(m['content'] for m in reversed(body['messages']) if m['role'] == 'user')
-                assert (tag == 'indigo') == ('Agent paper.' in user)
-                assert tag + ' candor' in user
-                # A queued human-only report holds Person, not Relationship.
-                # An ungrouped exchange can change both partner views.
-                pending = tag == 'amber' and 'Relay paper now.' in user
-                assert wire.count(tag + ' candor') == 1
-                assert user.count('Soul — Who you are') == 1
-                assert user.count('Person — Who they are') == int(not pending)
-                assert user.count('Relationship — Who you are together') == int(not (pending and EPISODES))
-                for value in ['paper cranes', 'terrariums']:
-                    assert wire.count(tag + ' ' + value) == int(not pending)
-                assert wire.count(tag + ' mutual candor is possible') == int(not (pending and EPISODES))
-                if tag == 'amber':
-                    assert 'Prefer blue paper for the kite.' in wire
-                    if COEXIST:
-                        assert user.count('<active_memory_plugin>') == 1
-                        assert 'intentionally skipped deep recall' in user
+    assert all('cue' in q for q,_ in grant.results)
+    for space in spaces.registry(grant.root):
+        with spaces.lookup(grant.root,space['id']).connection() as db:
+            messages = [r[0] for r in db.execute("SELECT source FROM experiences WHERE state='pending'")]
+            if EPISODES:
+                turns = [tuple(r) for r in db.execute('SELECT source,reply FROM exchanges JOIN experiences USING(event)')]
+                assert len(turns) == len(messages) and all(re.fullmatch(r'Fold-\d+',a) for _,a in turns)
+                if space['agent']=='local-rook':
+                    index = next(i for i,b in enumerate(server.calls) if b['messages'][-1]['role']=='tool')
+                    assert ('Relay paper now.',f'Fold-{index}') in turns, ('No tool-continuation reply',len(turns))
+                    print('Episodes: captured the actual final reply, not the peer or tool result')
+        assert sorted(messages) == (['Paper bird?', 'Relay paper now.'] if space['agent']=='local-rook' else []), (space['agent'],len(messages),[len(t) for t in messages])
+    print('Unified: only the two successful linked human messages captured, no echoes or tool duplicates')
+    assert [bool(r['cards']) for _, r in grant.results] == [False, False, True, True, True, True], len(grant.results)
+    wires = [json.dumps(b, ensure_ascii=False) for b in server.calls]
+    if EPISODES:
+        # A queued, ungrouped episode may be a correction. Do not show
+        # the speaker's older views again, including on a continuation.
+        for query, result in grant.results:
+            if query['cue'] == 'Relay paper now.':
+                assert result['cards']['soul'] and not result['cards']['person']
+                assert not result['cards']['relationship'] and not result['memories']
+    assert all('never-leak' not in w for w in wires)
+    assert sum('Observatory · current cards' in w for w in wires) == 4
+    for tag, count in [('amber', 3), ('indigo', 1)]:
+        selected = [(b, w) for b, w in zip(server.calls, wires) if tag + ' candor' in w]
+        assert len(selected) == count
+        for body, wire in selected:
+            assert wire.count('Observatory · current cards') == 1
+            user = next(m['content'] for m in reversed(body['messages']) if m['role'] == 'user')
+            assert (tag == 'indigo') == ('Agent paper.' in user)
+            assert tag + ' candor' in user
+            # A queued human-only report holds Person, not Relationship.
+            # An ungrouped exchange can change both partner views.
+            pending = tag == 'amber' and 'Relay paper now.' in user
+            assert wire.count(tag + ' candor') == 1
+            assert user.count('Soul — Who you are') == 1
+            assert user.count('Person — Who they are') == int(not pending)
+            assert user.count('Relationship — Who you are together') == int(not (pending and EPISODES))
+            for value in ['paper cranes', 'terrariums']:
+                assert wire.count(tag + ' ' + value) == int(not pending)
+            assert wire.count(tag + ' mutual candor is possible') == int(not (pending and EPISODES))
+            if tag == 'amber':
+                assert 'Prefer blue paper for the kite.' in wire
+                if COEXIST:
+                    assert user.count('<active_memory_plugin>') == 1
+                    assert 'intentionally skipped deep recall' in user
 
-        assert any('amber candor' in w and b['messages'][-1]['role'] == 'tool' for b, w in zip(server.calls, wires))
-        assert all('Never discuss paper projects in groups.' not in wire for wire in wires), 'Unreviewed line reached model'
-        assert all('Prefer the missing directive.' not in wire for wire in wires), 'Stale approval reached model'
-        assert 'Never discuss' in (home/'workspace/USER.md').read_text()
-        if COEXIST:
-            print('M14 embedded: built-in memory, Active Memory skip, Lossless, exact original, episode hold and tool replay passed')
-        print('Bootstrap profile: reviewed line only on wire; source unchanged')
-        print('Unified WebChat: owner and peer perspectives, original user on tool follow-up; no titles or cron')
-        return
-    print(f"WebChat: 7 turns, one tool follow-up, {titles} title requests; no cards, clean shutdown")
+    assert any('amber candor' in w and b['messages'][-1]['role'] == 'tool' for b, w in zip(server.calls, wires))
+    assert all('Never discuss paper projects in groups.' not in wire for wire in wires), 'Unreviewed line reached model'
+    assert all('Prefer the missing directive.' not in wire for wire in wires), 'Stale approval reached model'
+    assert 'Never discuss' in (home/'workspace/USER.md').read_text()
+    if COEXIST:
+        print('Embedded Gateway: built-in memory, Active Memory skip, Lossless, exact original, episode hold and tool replay passed')
+    print('Bootstrap profile: reviewed line only on wire; source unchanged')
+    print('Unified WebChat: owner and peer perspectives, original user on tool follow-up; no titles or cron')
 
 
 if __name__ == "__main__":
     home = Path.home()
     assert __debug__ and home.parent == Path(os.environ["PROBE_ROOT"]) and not any(home.iterdir())
     grant = accounts(home)
-    if UNIFIED:
-        from observatory import learning, private_reader
-        write_token = secrets.token_hex(32)
-        writer = learning.Capture(grant.root,'studio',write_token,[r['id'] for r in spaces.registry(grant.root)],'synthetic',episode_mode=EPISODES)
-        receiver = uvicorn.Server(uvicorn.Config(private_reader.private_reader(writer,'/local/v1/observe',16384),
-                                  uds=str(home/'capture.sock'),access_log=False,log_level='error',lifespan='off'))
-        collector = threading.Thread(target=receiver.run,daemon=True)
-        collector.start()
-    uds = uvicorn.Server(uvicorn.Config(serve(grant), uds=str(home / "identity.sock"),
+    write_token = secrets.token_hex(32)
+    writer = learning.Capture(grant.root,'studio',write_token,[r['id'] for r in spaces.registry(grant.root)],'synthetic',episode_mode=EPISODES)
+    receiver = uvicorn.Server(uvicorn.Config(private_reader.private_reader(writer,'/local/v1/observe',16384),
+                              uds=str(home/'capture.sock'),access_log=False,log_level='error',lifespan='off'))
+    collector = threading.Thread(target=receiver.run,daemon=True)
+    collector.start()
+    uds = uvicorn.Server(uvicorn.Config(linked.reader(grant), uds=str(home / "reader.sock"),
                                         access_log=False, log_level="error", lifespan="off"))
     worker = threading.Thread(target=uds.run, daemon=True)
     worker.start()
     deadline = time.monotonic() + 5
-    while not uds.started:
-        assert worker.is_alive() and time.monotonic() < deadline
+    while not (uds.started and receiver.started):
+        assert worker.is_alive() and collector.is_alive() and time.monotonic() < deadline
         time.sleep(.01)
     with ThreadingHTTPServer(("127.0.0.1", 0), WebRecorder) as server:
         server.calls = []
@@ -282,10 +268,9 @@ if __name__ == "__main__":
         try:
             exercise(home, server, grant)
         finally:
-            if UNIFIED:
-                receiver.should_exit=True
-                collector.join(3)
-                assert not collector.is_alive()
+            receiver.should_exit=True
+            collector.join(3)
+            assert not collector.is_alive()
             grant.token = None
             uds.should_exit = True
             worker.join(3)

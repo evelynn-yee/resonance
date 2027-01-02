@@ -17,7 +17,7 @@ if ENTRY.is_file():
     spec.loader.exec_module(runner)
 
 
-@unittest.skipUnless(ENTRY.is_file(), 'CI runner not shipped in the scoring ZIP')
+@unittest.skipUnless(ENTRY.is_file(), 'CI runner unavailable')
 class Rehearsal(unittest.TestCase):
     def test_guard(self):
         revision = 'f'*64
@@ -39,6 +39,15 @@ class Rehearsal(unittest.TestCase):
                                 text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode,2)
         self.assertIn('Use a non-root UID',result.stderr)
+
+    def test_worker_rehearsal_uses_private_model_network_only(self):
+        case = runner.Runner('test_runner')
+        case.env = {}
+        case.configure('web')
+        self.assertEqual(len(case.files()), 2)
+        case.configure('web', 'worker')
+        self.assertEqual(case.env['PILOT_PROCESS'], 'roles')
+        self.assertEqual(Path(case.files()[-1]).name, 'compose.pilot-model.yaml')
 
     def test_probe_arguments(self):
         case = runner.Runner('test_runner')

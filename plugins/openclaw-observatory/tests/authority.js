@@ -2,8 +2,7 @@
 // Never supply an audience, identity, request selector or input provenance.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-import { makeHooks } from "../reader.js";
-import { rehearsal } from "../fixture.js";
+import { unifiedHooks } from "../linked.js";
 
 function current(ctx) {
   if (typeof ctx.assertMemoryAudienceCurrent !== "function") return false;
@@ -17,7 +16,7 @@ export default {
   id: "observatory", name: "Authority diagnostic",
   register(api) {
     const record = facts => appendFileSync(join(process.env.HOME, "facts"), JSON.stringify(facts) + "\n");
-    const hooks = makeHooks(rehearsal, () => { record({ unexpectedRead: true }); });
+    const hooks = unifiedHooks("studio", () => { record({ unexpectedRead: true }); });
     record({ registered: true });
     for (const hook of ["before_prompt_build", "before_model_request"]) {
       api.on(hook, async (event, ctx) => {
@@ -36,7 +35,7 @@ export default {
         // Public fixed test string, never card data. Check actual replacement at the recorder.
         if (before && after && bound && audience === "owner-private" &&
             event.runtime === "embedded" && event.requestKind === "turn" &&
-            event.provider === rehearsal.modelProviderId && event.model === rehearsal.modelId) {
+            event.provider === "fixture-only" && event.model === "no-inference") {
           const messages = event.payload.messages.slice();
           const last = messages.at(-1);
           if (last.role !== "user" || !last.content.endsWith("Paper bird?")) return;

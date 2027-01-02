@@ -1,12 +1,12 @@
 """Dream #0: real notebook transactions, invented wording, no provider access."""
 import json
-import os
+from model_fixture import models
 import sqlite3
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from observatory import (dreaming, foundations, identities, incremental, learning, linked,
-                         llama, memory_store, memory_worker, recall, spaces, verify)
+                         llama, memory_store, recall, spaces, verify)
 from observatory.fields import THEMES
 from test_memory_first import DreamScript, Setup, Script
 
@@ -56,7 +56,6 @@ class Foundations(Setup):
         verify.verify(self.root)
 
     def test_hybrid_incremental_rebuild_correction_and_withdrawal(self):
-        self.enterContext(patch.dict(os.environ,clear=True,LLAMA_ORIGIN='http://localhost'))
         start = self.save(fields={'preferences':'Seed fruit','context':'Seed coast'},
                           themes=[dict(label='Local   Art',value='Seed canvas'),dict(label='Books',value='Seed verse')])
         self.assertEqual(len(start['current']),4)
@@ -66,7 +65,7 @@ class Foundations(Setup):
         intake.step()
         self.assertFalse(self.read()['current'])
         profile = llama.Profile(url='http://localhost',model='local',context=16384)
-        model = memory_worker.models(profile,'llama/local',policy=incremental.Policy('route',3,80),hybrid=True)
+        model = models(profile,'llama/local',policy=incremental.Policy('route',3,80))
         worker = learning.Worker(self.store,model,self.model,dream_interval=1)
         def answer(role,prompt,data,schema):
             self.assertNotIn('Seed',str(data))
@@ -87,7 +86,7 @@ class Foundations(Setup):
             if 'selected' in keys:
                 return '{"selected":[1]}'
             raise AssertionError(keys)
-        model.generate = answer
+        model.routes.callback = answer
         active = True
         self.assertEqual(dreaming.due(worker,1),1)
         evolved = self.read()

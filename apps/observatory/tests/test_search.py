@@ -21,7 +21,7 @@ class Search(LinkedSetup):
             key = self.add(db, 'live', 'Weather vane')
             self.add(db, 'held', 'Weather review', state='review')
             ms.retire(db, [self.add(db, 'gone', 'Weather retired')])
-            ms.add(db, 'fern', 'person', 'card', json.dumps({'fields':{'interests':'Weather'}}),
+            ms.add(db, 'fern', 'person', 'card', json.dumps({'fields':{'context':'Weather'}}),
                    ms.Vector.make(self.model, [1,0]), sources=[key])
             db.execute('DELETE FROM recall_entries')
             db.execute(search._ADD)

@@ -1,14 +1,7 @@
-"""Exercise the actual local reader with invented accounts and a loopback provider."""
-import os
+"""Record requests to the real notebook reader in disposable channel tests."""
 import secrets
-from observatory import identity_reader, linked
 
-UNIFIED = os.environ.get('TEST_UNIFIED') == '1'
-MODE = 'unified' if UNIFIED else 'synthetic-identity'
-
-
-def serve(grant):
-    return linked.reader(grant) if UNIFIED else identity_reader.reader(grant)
+from observatory import linked
 
 
 class ProbeReader(linked.LinkedReader):

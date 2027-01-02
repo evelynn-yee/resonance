@@ -10,8 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from observatory import episodes, llama, maintenance, spaces, storage
-from observatory.processor import Processor
+from observatory import episodes, maintenance, spaces, storage
 from observatory.verify import verify
 
 BUILD = 'sha256:' + 'a' * 64
@@ -46,8 +45,6 @@ class Fixture(unittest.TestCase):
             args += ['--backup', str(self.backup)]
         if action != 'validate':
             args += ['--output', str(output or self.base / action)]
-        if action == 'upgrade':
-            args += ['--target-build', BUILD]
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             if bad:
@@ -86,19 +83,10 @@ class Cold(Fixture):
             self.assertEqual(state['fields']['preferences'],'Pears')
 
     def test_exact_copy_and_safe_restore(self):
-        self.root.update(storage.Settings(instance_name='Cold marker'))
-        token = self.root.run_check()
-        processor = Processor(self.root)
-        jobs = processor.run_examples()
-        while processor.process_one():
-            pass
-        profile = llama.Profile(url='http://localhost:8080', model='demo')
-        revision = llama.snapshot(self.root, profile)
         with self.root.connection() as db:
-            db.execute('UPDATE runtime SET active=?', (revision,))
             db.execute('UPDATE notebook SET recall=0')
         with self.child.connection() as db:
-            db.execute('UPDATE notebook SET capture=1,episodes=1,generation=12')
+            db.execute("UPDATE notebook SET capture=1,episodes=1,generation=12,dream_request='rebuild:pending'")
         item = SimpleNamespace(event='a'*64, binding='b'*64, thread='c'*64,
                                text='Paper bird?', reply='A crane.')
         self.assertTrue(episodes.capture(self.child, item, 'fern', 'synthetic', 12))
@@ -113,10 +101,6 @@ class Cold(Fixture):
         dst = self.store(self.base / 'restore')
         verify(dst)
         dst.start()
-        self.assertEqual(dst.settings().instance_name, 'Cold marker')
-        self.assertEqual(dst.status()['recent'][0]['token'], token)
-        self.assertEqual(Processor(dst).job(jobs[0])['decision'], 'KEEP')
-        self.assertEqual(llama.load(dst, revision), profile)
         self.assertEqual(dst.db.stat().st_mode & 0o777, 0o600)
         with dst.connection() as db:
             self.assertEqual(db.execute('SELECT recall FROM notebook').fetchone()[0], 0)
@@ -124,13 +108,13 @@ class Cold(Fixture):
             row = db.execute('SELECT capture,episodes,generation FROM notebook').fetchone()
             self.assertEqual(tuple(row[:2]), (0, 0))
             self.assertNotEqual(row[2], 12)
+            self.assertIsNone(db.execute('SELECT dream_request FROM notebook').fetchone()[0])
             self.assertEqual(db.execute('SELECT reply FROM exchanges').fetchone()[0], item.reply)
-        dst.run_check()
+        spaces.create(dst, 'another')
         self.assertEqual(snapshot(self.source), before)
         self.assertEqual(snapshot(self.backup), frozen)
         self.cli('restore', bad=True)  # Never overwrite an earlier restoration.
-        self.assertEqual(dst.status()['checks'], 2)
-        self.cli('upgrade', extra=['--target-build', 'd'*40], bad=True)
+        self.assertEqual(len(spaces.registry(dst)), 2)
 
     def test_manifest_and_file_corruption(self):
         self.cli('backup')
@@ -138,7 +122,7 @@ class Cold(Fixture):
         raw = path.read_text()
         manifest = json.loads(raw)
         self.cli('restore', build='d'*40, bad=True)
-        for change in [dict(schema=99), dict(schema=20), dict(format='observatory-cold-v2'),
+        for change in [dict(schema=99), dict(schema=20), dict(schema=21), dict(format='observatory-cold-v2'),
                        dict(files=manifest['files'] | {'../escape': '0'*64}), dict(extra='CANARY')]:
             with self.subTest(change=list(change)):
                 path.write_text(json.dumps(manifest | change))
@@ -146,10 +130,10 @@ class Cold(Fixture):
         path.write_text('{"schema":21,' + raw[1:])
         self.cli('restore', bad=True)
         path.write_text(raw)
-        settings = self.backup / 'config/settings.json'
-        settings.write_text('{"instance_name":"CANARY"}')
+        database = self.backup / 'data/observatory.db'
+        database.write_bytes(b'CANARY')
         self.cli('restore', bad=True)
-        settings.unlink()
+        database.unlink()
         self.cli('restore', bad=True)
         self.assertFalse((self.base / 'restore').exists())
         self.assertFalse((self.base / 'escape').exists())
@@ -162,11 +146,11 @@ class Cold(Fixture):
             self.cli('backup', output=path, bad=True)
         self.cli('backup', extra=['--config', str(alias / 'config')], bad=True)
         self.cli('backup', extra=['--config', str(self.root.data)], bad=True)
-        unsafe = self.child.config / 'draft.json'
-        unsafe.symlink_to(self.root.settings_file)
+        unsafe = self.child.data / 'learning.lock'
+        unsafe.symlink_to(self.root.db)
         self.cli('backup', bad=True)
         unsafe.unlink()
-        os.link(self.root.settings_file, unsafe)
+        os.link(self.root.db, unsafe)
         self.cli('backup', bad=True)
         unsafe.unlink()
         os.mkfifo(unsafe)
@@ -176,7 +160,7 @@ class Cold(Fixture):
         orphan.mkdir()
         self.cli('backup', bad=True)
         orphan.rmdir()
-        for name in ('asterkeep.db-wal', 'asterkeep.db-shm', 'asterkeep.db-journal', '.env'):
+        for name in ('observatory.db-wal', 'observatory.db-shm', 'observatory.db-journal', '.env'):
             extra = self.child.data / name
             extra.touch()
             self.cli('backup', bad=True)
@@ -186,7 +170,7 @@ class Cold(Fixture):
         self.cli('backup')
         self.cli('validate', extra=['--scratch', str(self.backup / 'config')], bad=True)
         self.cli('restore', output=self.backup / 'restore', bad=True)
-        path = self.backup / 'data/asterkeep.db'
+        path = self.backup / 'data/observatory.db'
         path.unlink()
         path.symlink_to(self.root.db)
         self.cli('restore', bad=True)
@@ -207,7 +191,8 @@ class Cold(Fixture):
 
     def test_source_changed_during_copy_or_out_of_space(self):
         def changed(*args):
-            self.root.run_check()
+            with self.root.connection() as db:
+                db.execute('UPDATE notebook SET generation=generation+1')
             return original(*args)
         original = maintenance.inspect_copy
         with patch.object(maintenance, 'inspect_copy', changed):

@@ -1,19 +1,27 @@
 {
   "id": "observatory",
   "name": "Observatory",
-  "description": "Optional local notebook recall and offline connector rehearsals.",
+  "description": "Optional local Observatory notebook recall.",
   "categories": ["memory"],
   "activation": { "onStartup": true },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "if": { "required": ["episodes"], "properties": { "episodes": { "const": true } } },
-    "then": {
-      "required": ["mode", "capture"],
-      "properties": { "mode": { "const": "unified" }, "capture": { "const": true } }
-    },
+    "allOf": [
+      {
+        "if": { "required": ["mode"], "properties": { "mode": { "const": "unified" } } },
+        "then": { "required": ["instance"] }
+      },
+      {
+        "if": { "required": ["episodes"], "properties": { "episodes": { "const": true } } },
+        "then": {
+          "required": ["mode", "capture"],
+          "properties": { "mode": { "const": "unified" }, "capture": { "const": true } }
+        }
+      }
+    ],
     "properties": {
-      "mode": { "type": "string", "enum": ["off", "unified", "synthetic", "synthetic-active", "synthetic-identity"], "default": "off" },
+      "mode": { "type": "string", "enum": ["off", "unified"], "default": "off" },
       "readTimeoutMs": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 1500 },
       "capture": { "type": "boolean", "default": false },
       "episodes": { "type": "boolean", "default": false },

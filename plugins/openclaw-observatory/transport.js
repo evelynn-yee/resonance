@@ -1,14 +1,9 @@
 import { unifiedLimit } from "./current-cards.js";
-import { exact } from "./reader.js";
+import { exact } from "./shape.js";
 import { request } from "node:http";
 import { isAbsolute } from "node:path";
 
 // Fixed local endpoints; no redirects, retries or caching.
-export function socketReader(socketPath, token) {
-  return socketPost(socketPath, token, "/synthetic/v1/read", 4096, 300, reply =>
-    !Object.keys(reply.cards).some(k => k !== "person"));
-}
-
 export function unifiedSocket(socketPath, token, readTimeoutMs = 1500) {
   if (!Number.isInteger(readTimeoutMs) || readTimeoutMs < 1 || readTimeoutMs > 2000) throw Error("Invalid read deadline");
   return socketPost(socketPath, token, "/local/v1/linked", unifiedLimit, readTimeoutMs, () => true);
@@ -17,14 +12,6 @@ export function unifiedSocket(socketPath, token, readTimeoutMs = 1500) {
 export function captureSocket(socketPath, token) {
   return socketPost(socketPath, token, "/local/v1/observe", 1024, 300,
     reply => exact(reply, ["accepted"]) && typeof reply.accepted === "boolean");
-}
-
-export function identitySocket(socketPath, token) {
-  return socketPost(socketPath, token, "/synthetic/v1/identity", 4096, 250, () => true);
-}
-
-export function activeSocket(socketPath, token) {
-  return socketPost(socketPath, token, "/synthetic/v2/active", 16384, 180, () => true);
 }
 
 function socketPost(socketPath, token, path, limit, timeout, accept) {

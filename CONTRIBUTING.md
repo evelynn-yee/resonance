@@ -31,7 +31,7 @@ limit. Non-root callers keep their existing identity.
 Optional: with Node, playwright-core and its matching Chromium installed, activate
 one application's venv, change into that application directory and run
 `TMPDIR=/tmp sh tests/browser.sh`. Keep the test ports 18765–18767 free.
-The [OpenClaw connector tests](plugins/openclaw-observatory/README.md#tests)
+The [OpenClaw connector tests](plugins/openclaw-observatory/README.md#offline-tests)
 require a separate local SDK and are not part of `scripts/test`.
 
 Before submitting a change:

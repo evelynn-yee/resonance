@@ -12,7 +12,7 @@ from test_memory_first import DreamScript, Setup
 class OwnerCards(Setup):
     def setUp(self):
         super().setUp()
-        with patch.dict(os.environ, OBSERVATORY_PASSWORD='synthetic-owner-login', OBSERVATORY_INGEST=''):
+        with patch.dict(os.environ, OBSERVATORY_PASSWORD='synthetic-owner-login'):
             app = main.create_app(self.root.config,self.root.data)
         self.client = self.enterContext(TestClient(app))
         self.client.auth = ('owner','synthetic-owner-login')

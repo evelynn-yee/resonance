@@ -8,8 +8,9 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from embedded_rehearsal import Recorder, configure
-from synthetic_handoff import SCOPE
 
+SESSION_KEY = "agent:rook:invented:direct:kit"
+SESSION_ID = "00000000-0000-4000-8000-000000000001"
 BUILD = "before_prompt_build"
 REQUEST = "before_model_request"
 BOTH = [BUILD, REQUEST]
@@ -70,10 +71,10 @@ def probe(home, server, label, audience, *, mode="exec", native=True, deny=None,
               if (!storePath.startsWith(process.env.OPENCLAW_STATE_DIR + "/")) throw Error("Wrong store");
               await upsertSessionEntry({agentId, storePath, sessionKey, sessionId,
                 entry: {sessionId, updatedAt: Date.now(), chatType}});'''
-            subprocess.run(["node", "--input-type=module", "-e", seed, SCOPE["sessionKey"],
-                            SCOPE["sessionId"], mode], env=env, cwd=home, timeout=20, check=True)
-        args = ["--local", "--agent", "rook", "--session-key", SCOPE["sessionKey"],
-                "--session-id", SCOPE["sessionId"], "--message", "Paper bird?"]
+            subprocess.run(["node", "--input-type=module", "-e", seed, SESSION_KEY,
+                            SESSION_ID, mode], env=env, cwd=home, timeout=20, check=True)
+        args = ["--local", "--agent", "rook", "--session-key", SESSION_KEY,
+                "--session-id", SESSION_ID, "--message", "Paper bird?"]
     server.reply = "Reply " + label
     server.response_id = "chatcmpl-" + label
     server.calls = []
@@ -103,7 +104,7 @@ def probe(home, server, label, audience, *, mode="exec", native=True, deny=None,
 
 def main():
     root = Path(os.environ["PROBE_ROOT"])
-    assert __debug__ and root == Path.home() and (root / "plugin/tests/authority.js").is_file()
+    assert __debug__ and root == Path.home().parent and not any(Path.home().iterdir()) and (root / "plugin/tests/authority.js").is_file()
     with ThreadingHTTPServer(("127.0.0.1", 0), Recorder) as server:
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()

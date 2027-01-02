@@ -11,7 +11,7 @@ def recover(db, subject, view, items):
 
     `items` is the current interpretation snapshot keyed by memory ID. Do not
     search backwards for a *matching* journal: the latest revision is a fence,
-    even if it is classic, empty or contains no surviving notes.
+    even if it contains no surviving notes.
     """
     latest = db.execute("""SELECT id,state,body FROM memories
         WHERE subject=? AND perspective=? AND kind='card' ORDER BY id DESC LIMIT 1""",
@@ -21,8 +21,6 @@ def recover(db, subject, view, items):
             (subject, view)).fetchone():
         return []
     body = json.loads(latest['body'])
-    if 'journal' not in body:
-        return []
 
     # Check actual support edges, not just the IDs declared by the old JSON.
     # No raw receipts, retired interpretations or card fields become evidence.
@@ -40,7 +38,7 @@ def recover(db, subject, view, items):
             withdrawn = True
         if state == 'current' and receipt == 'kept' and key in items:
             surviving.add(key)
-    verify._hybrid_card(body, 'soul' if view == 'self' else view, sources)
+    verify._card(body, 'soul' if view == 'self' else view, sources)
     if not withdrawn:
         return []
     return [note for note in body['journal'] if surviving.issuperset(note['citations'])]

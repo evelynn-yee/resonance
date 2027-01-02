@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import sqlite_vec
 
-from .processor import now
+from .common import now
 from .memory_text import valid_source
 
 

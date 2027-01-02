@@ -50,7 +50,12 @@ export FORGE_HOME="$HOME/.local/share/forge-beta"
 Pair through a tunnel to the beta controller (default port 18767). Do not
 start the stable desktop service or use the stable local training image tag.
 
-For a rolling test install, change the service image tag in `compose.yaml` to
+For Observatory, open `/` or `/notebook` on the forwarded port. This is the
+owner web app only. Use new empty mounts for each build. Retain the exact ZIP,
+image and [same-build cold backup](notebook-maintenance.md) together. Never
+roll a notebook forward by changing the image tag.
+
+For a rolling **Distillery or Forge** test install, change the service image tag in `compose.yaml` to
 `:beta` and pull again to update. Omit the registry override: it would restore
 the commit tag. This does not update the Forge worker or its training image.
 A tag update does **not** restart a running container. Prefer the ZIP

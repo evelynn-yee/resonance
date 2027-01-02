@@ -11,7 +11,7 @@ import time
 
 from . import memory_store as ms
 from .memory_text import valid_source
-from .processor import now
+from .common import now
 
 WINDOW = 8
 IDLE = 120

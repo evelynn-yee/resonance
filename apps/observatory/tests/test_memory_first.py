@@ -5,7 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from observatory import spaces, storage
+from model_fixture import ScriptedRoutes
+from observatory import incremental, llama, spaces, storage
 from observatory import memory_store as ms
 
 
@@ -81,7 +82,7 @@ class Storage(Setup):
             def add(kind, text, **kw):
                 return ms.add(db,'fern','person',kind,text,vec,**kw)
             a, b = [add('interpretation', event, event=event) for event in ('a','b')]
-            c = add('card',json.dumps({'fields':{'interests':'paper'}}),sources=[a,b])
+            c = add('card',json.dumps({'fields':{'context':'paper'}}),sources=[a,b])
             self.assertEqual(len(vec.rank(db,[a,b,c])),3)
             with self.assertRaises(ValueError):
                 add('understanding','echo',sources=[a,c])
@@ -96,16 +97,34 @@ class Storage(Setup):
         self.assertFalse(self.rows('SELECT * FROM memory_vectors'))
 
 
-class Script:
+class Script(incremental.Models):
     def __init__(self):
-        self.calls = []
+        profile = llama.Profile(url='http://localhost', model='fixture')
+        routes = ScriptedRoutes(profile, 'llama/fixture', None, None)
+        super().__init__(routes.roles['interpretation'], profile, routes=routes)
+        self.trace = []
+
+    def build_card(self, kind, items, prior, checkpoint, *, recovered):
+        # Test double for one journal + foundation publication, without inference.
+        from observatory.fields import FOUNDATIONS
+        fields, citations = dict.fromkeys(FOUNDATIONS[kind]), {}
+        for field in fields:
+            checkpoint()
+            answer = self.reflect(kind, field, list(items.values()), checkpoint=checkpoint)
+            if answer is not None:
+                text, refs = answer
+                if not refs or not set(refs) <= items.keys():
+                    raise ValueError('Invalid fixture citation')
+                fields[field], citations[field] = ms.check_text(text), refs
+        return json.dumps(dict(fields=fields, citations=citations, inputs=list(items), journal=[], themes={}),
+                          ensure_ascii=False, sort_keys=True, separators=(',', ':'))
 
     def interpret(self, text, perspective):
-        self.calls.append(('read',text,perspective))
+        self.trace.append(('read',text,perspective))
         return 'Impression: ' + text
 
     def assess(self, text, interpretation):
-        self.calls.append(('assess', text, interpretation))
+        self.trace.append(('assess', text, interpretation))
         return 'review' if 'unsure' in text else 'keep'
 
     def score(self, target, neighbours, *, checkpoint):
@@ -130,8 +149,8 @@ class Learning(Setup):
         for t in ['pots','stars','coding','skip','unsure','maps']:
             self.put(t,t)
         self.drain()
-        self.assertEqual(self.brain.calls[:2],[('read','pots','person'),('assess','pots','Impression: pots')])
-        self.assertEqual(len(self.brain.calls),12)
+        self.assertEqual(self.brain.trace[:2],[('read','pots','person'),('assess','pots','Impression: pots')])
+        self.assertEqual(len(self.brain.trace),12)
         self.assertEqual(self.rows("SELECT count(*) FROM memory_content"),[(5,)])
         self.assertEqual(self.rows("SELECT source FROM experiences WHERE state='review'"),[('unsure',)])
         self.assertEqual(self.rows("SELECT source FROM experiences WHERE event='skip'"),[('skip',)])
@@ -259,8 +278,8 @@ class Recall(Setup):
 class DreamScript(Script):
     def reflect(self, kind, field, items, *, checkpoint):
         checkpoint()
-        self.calls.append(('reflect',kind,field))
-        name = {'person':'preferences','relationship':'trust','soul':'curiosities'}[kind]
+        self.trace.append(('reflect',kind,field))
+        name = {'person':'preferences','relationship':'closeness','soul':'self_understanding'}[kind]
         if field == name:
             item = items[-1]
             return item['value'], [item['id']]
@@ -284,8 +303,8 @@ class Dream(Setup):
         self.assertEqual(dreaming.due(self.worker,101),0)
         self.assertEqual(dreaming.due(self.worker,131),0)
         cards = {k:json.loads(v) for k,v in self.rows("SELECT perspective,body FROM memories WHERE kind='card'")}
-        self.assertIsNone(cards['relationship']['fields']['admiration'])
-        self.assertIn('curious',cards['self']['fields']['curiosities'])
+        self.assertIsNone(cards['relationship']['fields']['understanding'])
+        self.assertIn('curious',cards['self']['fields']['self_understanding'])
         self.assertIn('coding',cards['person']['fields']['preferences'])
         self.assertEqual(len(cards['person']['inputs']),2)
         self.assertEqual(len(cards['person']['citations']['preferences']),1)
@@ -341,7 +360,7 @@ class Schedule(Setup):
         again = learning.Worker(reopened,DreamScript(),self.model,dream_interval=300)
         self.assertEqual(dreaming.due(again,last+90),0)
         self.assertEqual(self.rows('SELECT last_success FROM reflection_clock'), [(last,)])
-        self.assertEqual(again.models.calls,[])
+        self.assertEqual(again.models.trace,[])
 
 
 class Lifecycle(Setup):

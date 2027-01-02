@@ -1,57 +1,96 @@
 """Worker recovery and repair tests. All inputs, models and spaces are disposable."""
-import json
+import io
+import os
+from pathlib import Path
 import struct
-import unittest
 from unittest.mock import patch
 
-from observatory import learning, memory_inference, memory_models, memory_store as ms, memory_worker
+from observatory import dreaming, incremental, learning, memory_store as ms, memory_worker, model_routes, spaces
 from observatory.verify import verify
 from test_memory_first import Script, Setup
 
 
-class Gateway(unittest.TestCase):
-    @patch.object(memory_worker.subprocess, 'run')
-    def test_gateway_requires_exact_route_and_one_output(self, run):
-        role = memory_inference.Interpreter(provider='openai', model='chosen')
-        args = (memory_models.COMMON, {'memory': 'paper birds'}, memory_models.READING)
-        response = dict(ok=True, provider='openai', model='chosen', transport='gateway',
-                        authProfileIdHash='fixture', outputs=[dict(text='one reply')])
-        run.return_value.stdout = json.dumps(response)
-        self.assertEqual(memory_worker.gateway(role, *args), 'one reply')
-        argv, = run.call_args.args
-        self.assertEqual(argv[argv.index('--model') + 1], 'openai/chosen')
-        self.assertIn('--prompt-stdin', argv)
-        self.assertIn('paper birds', run.call_args.kwargs['input'])
-        for change in [dict(ok=False), dict(provider='other'), dict(model='other'),
-                       dict(transport='direct'), dict(authProfileIdHash=''), dict(outputs=[])]:
-            run.return_value.stdout = json.dumps(response | change)
-            with self.assertRaises(ValueError):
-                memory_worker.gateway(role, *args)
-        run.reset_mock()
-        with self.assertRaises(ValueError):
-            memory_worker.gateway(memory_inference.Interpreter(provider='llama', model='chosen'), *args)
-        run.assert_not_called()
+class WorkerCLI(Setup):
+    def setUp(self):
+        super().setUp()
+        self.sid = spaces.registry(self.root)[0]['id']
+        self.keys = Path(self.folder.name)/'keys'
+        self.keys.mkdir(mode=0o700)
+        for area in model_routes.AREAS:
+            path = self.keys/('model-'+area)
+            path.write_text('llama/fixture\ninvented-'+area+'\n')
+            path.chmod(0o600)
+        self.enterContext(patch.dict(os.environ, clear=True, OBSERVATORY_CONFIG=str(self.root.config),
+                                     OBSERVATORY_DATA=str(self.root.data), OBSERVATORY_EMBED_REVISION='fixture'))
+        self.enterContext(patch.object(memory_worker.signal, 'signal'))
+        self.enterContext(patch('sys.stderr', new_callable=io.StringIO))
+        self.enterContext(patch('sys.stdout', new_callable=io.StringIO))
 
+    def invoke(self, action, *args, bound=True):
+        flags = ['--model-keys', str(self.keys)] if bound else []
+        with patch('sys.argv', ['worker', self.sid, action, *flags, *args]):
+            memory_worker.main()
 
-    def test_explicit_external_interpreter_never_handles_local_score_or_fit(self):
-        from observatory import llama
-        local = 'http://localhost:8080'
-        with patch.dict('os.environ',LLAMA_ORIGIN=local), patch.object(llama,'generate') as check, \
-                patch.object(memory_worker,'gateway') as transport:
-            role = memory_inference.Interpreter(provider='openai',model='chosen')
-            profile = llama.Profile(url=local,model='local')
-            models = memory_models.Models(role,profile,external=transport)
-            transport.side_effect = ['{"interpretation":"Paper"}', '{"citations":[],"value":null}', TimeoutError]
-            check.side_effect = ['{"fit":"supported","safe":true}', '{"salience":20,"redundant":false}']
-            self.assertEqual(models.interpret('paper','self'),'Paper')
-            self.assertEqual(models.assess('paper','Paper'),'keep')
-            item = dict(id=1,value='Paper',created='2026-01-01')
-            self.assertEqual(models.score(item,[]),(20,False))
-            self.assertIsNone(models.reflect('soul','desires',[item]))
+    def test_run_always_has_a_policy_without_requiring_a_schedule(self):
+        for flags, expected, interval in [
+                ([], incremental.Policy('notebook', 10, 512), None),
+                (['--reflection-limit', '8'], incremental.Policy(max_calls=8), None),
+                (['--full-every', '3'], incremental.Policy(refresh_every=3), None),
+                (['--dream-revision', 'v2', '--dream-seconds', '70'], incremental.Policy(revision='v2'), 70)]:
+            with self.subTest(flags=flags), patch.object(learning.Worker, 'run', autospec=True) as run:
+                self.invoke('run', '--semantic-themes', *flags)
+                worker, _ = run.call_args.args
+                self.assertIsInstance(worker.models, incremental.Models)
+                self.assertEqual(worker.models.policy, expected)
+                self.assertEqual(worker.interval, interval)
+                self.assertTrue(worker.semantic_themes)
+                self.assertEqual(worker.embedder.revision, 'llama:fixture')
+
+    def test_model_actions_require_bindings_and_valid_settings(self):
+        for action in ('run', 'dream', 'drain', 'reindex'):
+            with self.subTest(action=action), self.assertRaises(SystemExit):
+                self.invoke(action, bound=False)
+        for action, flags in [('run', ['--full-every', '1']), ('run', ['--dream-revision', '']),
+                              ('run', ['--reflection-limit', '0']), ('run', ['--dream-seconds', '0']),
+                              ('dream', ['--full-every', '3']), ('drain', ['--semantic-themes']),
+                              ('inspect', []), ('run', ['--profile', 'file']), ('run', ['--gateway'])]:
+            with self.subTest(action=action, flags=flags), self.assertRaises(SystemExit):
+                self.invoke(action, *flags)
+        (self.keys/'model-interpretation').write_text('openai/fixture\ninvented-key\n')
+        with self.assertRaises(SystemExit):
+            self.invoke('drain')
+        with patch.object(learning.Worker, 'step', return_value=False) as step:
+            self.invoke('drain', '--allow-openai')
+            step.assert_called_once_with(flush=True)
+
+    def test_one_shot_records_rebuild_even_without_a_schedule(self):
+        with patch('httpx.Client.stream', side_effect=AssertionError('Unexpected provider request')) as client:
+            self.invoke('dream')
+            client.assert_not_called()
+        self.assertEqual(self.rows('SELECT trigger,revised,reflection_calls FROM dream_runs'), [('rebuild', 0, 0)])
+
+    def test_one_shot_dream_forces_rebuild_and_releases_lock_on_error(self):
+        with patch.object(dreaming, 'consolidate', side_effect=TimeoutError) as consolidate:
             with self.assertRaises(TimeoutError):
-                models.interpret('other','self')
-            self.assertEqual(transport.call_count,3)
-            self.assertEqual(check.call_count,2)
+                self.invoke('dream', '--reflection-limit', '7')
+            worker, = consolidate.call_args.args
+            self.assertEqual(worker.models.policy.max_calls, 7)
+            self.assertEqual(consolidate.call_args.kwargs, {'rebuild': True})
+        with learning.worker_lock(self.store):
+            pass
+
+    def test_running_worker_excludes_other_model_actions_in_this_space(self):
+        with learning.worker_lock(self.store), patch.object(dreaming, 'consolidate') as dream, \
+                patch.object(ms, 'reindex') as reindex, patch.object(learning.Worker, 'step', side_effect=AssertionError) as step:
+            for action in ('run', 'dream', 'drain', 'reindex'):
+                with self.subTest(action=action), self.assertRaises(BlockingIOError):
+                    self.invoke(action)
+            dream.assert_not_called()
+            reindex.assert_not_called()
+            step.assert_not_called()
+            with learning.worker_lock(self.space('owl')):
+                pass
+            self.invoke('inspect', bound=False)
 
 
 class Worker(Setup):
@@ -86,7 +125,7 @@ class Worker(Setup):
         self.assertFalse(self.put('b', 'second', capture_generation=1))
         self.assertFalse(self.put('b', 'second', replaces='a'))
         self.assertFalse(self.worker.step())
-        self.assertFalse(self.brain.calls)
+        self.assertFalse(self.brain.trace)
         self.run_sql('UPDATE runtime SET paused=NULL')
         self.assertTrue(self.put('b', 'second', replaces='a', capacity=1))
         self.assertEqual(self.rows('SELECT event,state FROM experiences ORDER BY event'),
@@ -123,7 +162,7 @@ class Worker(Setup):
 
         with patch.object(self.brain, 'interpret', side_effect=pause):
             self.drain('paper')
-        self.assertFalse(self.brain.calls)
+        self.assertFalse(self.brain.trace)
         self.assertEqual(self.rows('SELECT state,attempts FROM experiences'), [('pending', 0)])
 
     def test_pause_during_success_and_failure_does_not_consume_work(self):

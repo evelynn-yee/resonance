@@ -1,4 +1,4 @@
-"""Owner directory cutover. Old records are fixtures, never notebook inputs."""
+"""Owner directory isolation and strict notebook schema checks."""
 import shutil
 import sqlite3
 import tempfile
@@ -23,7 +23,7 @@ class Cutover(unittest.TestCase):
         return storage.Store(self.path / name / 'config', self.path / name / 'data')
 
     def test_refuse_existing_data_without_mutating_records(self):
-        for v in [*range(22),23]:
+        for v in range(24):
             with self.subTest(version=v):
                 root = self.store(str(v))
                 root.data.mkdir(parents=True)
@@ -41,7 +41,7 @@ class Cutover(unittest.TestCase):
 
     def test_fresh_directory_and_retired_endpoints(self):
         root = self.root
-        with patch.dict('os.environ', OBSERVATORY_PASSWORD='test-only-directory', OBSERVATORY_INGEST=''):
+        with patch.dict('os.environ', OBSERVATORY_PASSWORD='test-only-directory'):
             app = main.create_app(root.config, root.data)
         with TestClient(app, follow_redirects=False) as client:
             client.auth = ('owner', 'test-only-directory')
@@ -77,7 +77,9 @@ class Cutover(unittest.TestCase):
                 self.assertFalse(any(t.startswith('archive_') for t in tables))
                 self.assertEqual({r[1] for r in db.execute('PRAGMA table_info(identities)')},
                                  {'label','aliases','subject','version'})
-                self.assertNotIn('card_models', {r[1] for r in db.execute('PRAGMA table_info(runtime)')})
+                self.assertFalse({'checks', 'jobs', 'pending_samples', 'attempts', 'records', 'reviews',
+                                  'links', 'activations', 'resolutions'} & tables)
+                self.assertEqual({'id', 'paused'}, {r[1] for r in db.execute('PRAGMA table_info(runtime)')})
 
     def test_services_refuse_mixed_versions_without_upgrading(self):
         from observatory import learning, memory_worker
@@ -95,6 +97,30 @@ class Cutover(unittest.TestCase):
                     start()
             with spaces.lookup(self.root,sid).connection() as db:
                 self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],19)
+
+    def test_legacy_files_cannot_seed_a_new_store(self):
+        self.root.config.mkdir(parents=True)
+        for name in ('settings.json', 'draft.json', 'profiles'):
+            path = self.root.config / name
+            path.write_text('CANARY')
+            with self.assertRaisesRegex(RuntimeError, 'fresh'):
+                self.root.start()
+            self.assertFalse(self.root.db.exists())
+            self.assertEqual(path.read_text(), 'CANARY')
+            path.unlink()
+
+    def test_space_database_cannot_be_a_link(self):
+        self.root.start()
+        sid = spaces.create(self.root, 'owl')['id']
+        child = spaces.lookup(self.root, sid)
+        original = child.db.rename(child.data / 'original')
+        child.db.symlink_to(original)
+        with self.assertRaisesRegex(RuntimeError, 'private database'):
+            spaces.lookup(self.root, sid)
+        child.db.unlink()
+        child.db.hardlink_to(original)
+        with self.assertRaisesRegex(RuntimeError, 'private database'):
+            spaces.lookup(self.root, sid)
 
     def test_restore_and_missing_or_swapped_store(self):
         self.root.start()

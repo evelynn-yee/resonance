@@ -10,10 +10,9 @@ context with its own configuration and instructions:
 ## Optional combined source build
 
 This starts the three web services, **not** the [supervised Observatory
-pilot](../docs/pilot-deployment.md). The source notebook uses schema 22 even
-though its local image tag still says `0.5.1`. Use fresh mounts for this
-exercise, not the published scoring pilot’s directories. See [offline upgrades
-and rollback](../docs/notebook-maintenance.md).
+pilot](../docs/pilot-deployment.md). Start Observatory with two new, empty
+mounts for schema 22. Record the exact build. [Cold backup and restore](../docs/notebook-maintenance.md) use
+that build only. Do not point a new build at existing notebooks.
 
 On a clean checkout, create a separate `.env` **in each app directory** from
 its example. Set `OBSERVATORY_PASSWORD` for Observatory and separate
@@ -38,6 +37,6 @@ The services share a Compose network, not databases. This stack does not
 start the notebook worker, OpenClaw sockets or Forge desktop worker. Keep
 optional providers unset for an offline exercise. Use the individual
 guides for tunnels, backups, network overlays and pairing. Stop the group with
-`docker compose -f deploy/compose.yaml stop`. Preserve the project name for upgrades.
+`docker compose -f deploy/compose.yaml stop`. Preserve the project name on subsequent commands.
 
-For a published pilot, use its standalone [release ZIP and registry override](../docs/releases.md#install-a-published-version) instead.
+For a published application, follow its own [release ZIP and registry override](../docs/releases.md#install-a-published-version) instead.

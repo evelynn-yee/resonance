@@ -1,22 +1,20 @@
 """Test recovery and theme numbering through actual notebook publication."""
 import json
-import os
-from unittest.mock import patch
-from observatory import dreaming, learning, llama, memory_worker, memory_store, verify
+from model_fixture import models
+from observatory import dreaming, learning, llama, memory_store, verify
 from test_memory_first import Setup, Script
 
 
 class Continuity(Setup):
     def setUp(self):
         super().setUp()
-        self.enterContext(patch.dict(os.environ, clear=True, LLAMA_ORIGIN='http://localhost'))
         profile = llama.Profile(url='http://localhost', model='local', context=16384)
         self.worker = learning.Worker(self.store, Script(), self.model)
         for i,text in enumerate(['They draw maps.', 'They play chess.', 'They paint skies.'], 1):
             self.assertTrue(self.put('e'+str(i), text))
             self.worker.step()
-        self.brain = memory_worker.models(profile, 'llama/local', reflection_limit=40)
-        self.brain.generate = self.respond
+        self.brain = models(profile, 'llama/local', reflection_limit=40)
+        self.brain.routes.callback = self.respond
         self.worker.models = self.brain
         self.passages = [dict(value=text, citations=[i]) for i, text in (
             (1,'They draw maps.'), (1,'They sketch maps.'), (2,'They play chess.'),(3,'They paint skies.'))]
@@ -56,6 +54,19 @@ class Continuity(Setup):
         self.assertFalse(self.rows("SELECT id FROM memories WHERE kind='card' AND state='current'"))
         self.inputs.clear()
         self.passages = None
+
+    def test_full_rebuild_rechecks_the_current_journal_and_preserves_history(self):
+        self.assertEqual(dreaming.consolidate(self.worker), 1)
+        original = self.card()
+        self.passages = None
+        self.veto = 'They paint skies.'
+        self.assertEqual(dreaming.consolidate(self.worker), 0)
+        self.assertEqual(dreaming.consolidate(self.worker, rebuild=True), 1)
+        self.assertNotIn('skies', str(self.card()))
+        self.assertEqual(len(self.card()['journal']), 3)
+        old, = self.rows("SELECT body FROM memories WHERE kind='card' AND state='retired'")
+        self.assertEqual(json.loads(old[0]), original)
+        verify.verify(self.root)
 
     def test_surviving_entries_rechecked_and_reindexed_without_old_theme(self):
         self.retire()

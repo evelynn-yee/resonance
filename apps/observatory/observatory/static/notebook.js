@@ -79,7 +79,7 @@ function overview() {
     chip(c.episodes ? 'Episode capture allowed' : c.capture ? 'Capture allowed' : 'Capture off'), chip(c.recall ? 'Recall allowed' : 'Recall off'),
     chip(`${data.vectors} vectors`));
   $('clock').textContent = 'Last successful dream: ' + (c.last_success ? new Date(c.last_success*1000).toLocaleString() : 'none') +
-    (c.requested ? ' · Dream requested' : '') + ' · Permissions are not service health checks.';
+    (c.requested ? (c.dream_mode === 'rebuild' ? ' · Full rebuild requested' : ' · Incremental dream requested') : '') + ' · Permissions are not service health checks.';
   $('new').disabled = Boolean(c.paused);
   $('switches').replaceChildren();
   function control(label, action, question) {
@@ -98,7 +98,10 @@ function overview() {
   if (c.recall) control('Disable recall','hide');
   else control('Allow recall','show','Allow the unified reader to return context to linked conversations?');
   if (c.requested) control('Cancel dream','cancel');
-  else if (!c.paused) control('Request dream','dream','Ask the running worker to reflect on current interpretations after the queue drains?');
+  else if (!c.paused) {
+    control('Dream now','dream','Queue an incremental dream after pending reports are processed?');
+    control('Full rebuild','rebuild','Rescore all current interpretations, including archived ones, and rebuild the cards? This may use substantially more model calls. Original reports stay intact. New card revisions end adjustments to older learned text.');
+  }
   compaction();
   options($('subject'), data.people, true);
   const choice = $('chooseCard'), selected = choice.value;
@@ -260,6 +263,9 @@ function render(r) {
   if (r.trigger) {
     top.append(el('h2',`Dream ${r.id} · ${r.trigger}`),chip(r.failure?'failed':'complete'));
     a.append(el('small',r.finished),el('p',r.failure || `${r.revised} card${r.revised===1?'':'s'} revised`));
+    if (r.reflection_calls != null) {
+      a.append(el('small',`${r.reflection_calls} reflection calls · ${r.reused_batches} batches and ${r.reused_pairs} theme comparisons reused`));
+    }
     refs(a,'Revisions',r.cards);
   } else {
     const person = data.people.find(p=>p.subject===r.subject);

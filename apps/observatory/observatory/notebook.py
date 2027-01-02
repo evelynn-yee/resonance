@@ -12,12 +12,12 @@ from . import compaction, episodes, foundations, memory_store as ms, spaces
 from .identities import Exact
 from .policy import Identifier
 from .memory_text import valid_source
-from .processor import Reject
+from .common import Reject
 
 
 class Control(Exact):
     generation: int = Field(ge=0)
-    action: Literal['pause', 'resume', 'allow', 'allow_episodes', 'stop', 'show', 'hide', 'dream', 'cancel']
+    action: Literal['pause', 'resume', 'allow', 'allow_episodes', 'stop', 'show', 'hide', 'dream', 'rebuild', 'cancel']
 
 
 class CompactionSettings(Exact):
@@ -64,6 +64,8 @@ class Resolve(Exact):
 
 def controls(db):
     row = db.execute('''SELECT capture,episodes,recall,generation,dream_request IS NOT NULL requested,
+                        CASE WHEN dream_request LIKE 'rebuild:%' THEN 'rebuild'
+                             WHEN dream_request IS NOT NULL THEN 'incremental' END dream_mode,
                         paused,last_success FROM notebook,runtime,reflection_clock''').fetchone()
     return dict(row)
 
@@ -73,7 +75,7 @@ def change(db, item):
     action = item.action
     if state['generation'] != item.generation:
         raise Reject(409, 'Controls changed. Refresh before continuing.')
-    if action in ('allow', 'allow_episodes', 'dream') and state['paused']:
+    if action in ('allow', 'allow_episodes', 'dream', 'rebuild') and state['paused']:
         raise Reject(409, 'Resume this notebook first.')
     if action == 'pause':
         db.execute("UPDATE runtime SET paused='operator' WHERE paused IS NULL")
@@ -89,9 +91,10 @@ def change(db, item):
     elif action in ('show', 'hide'):
         db.execute('UPDATE notebook SET recall=?,capture=0,episodes=0', (action == 'show',))
     else:
-        if state['requested'] == (action == 'dream'):
+        if bool(state['requested']) == (action != 'cancel'):
             raise Reject(409, 'Dream request changed. Refresh first.')
-        db.execute('UPDATE notebook SET dream_request=?', (uuid4().hex if action == 'dream' else None,))
+        request = None if action == 'cancel' else f'{action}:{uuid4().hex}'
+        db.execute('UPDATE notebook SET dream_request=?', (request,))
     db.execute('UPDATE notebook SET generation=generation+1')
     return controls(db)
 

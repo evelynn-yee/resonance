@@ -66,8 +66,10 @@ class Generation(policy.Strict):
         return self
 
 
-class Role(mi.Interpreter):
+class Role(policy.Strict):
     area: str
+    provider: Literal['llama', 'openai']
+    model: str = Field(min_length=1, max_length=180, pattern=r'^[\w./:+-]+$')
     settings: Generation | Embedding = Generation()
 
 
@@ -167,9 +169,7 @@ class Routes:
             raise ValueError('Embedding credentials are not for generation')
         s = role.settings
         if role.provider == 'openai':
-            return mi.openai_generate(role, prompt, payload, schema, key, tokens=s.tokens, timeout=s.timeout,
-                                      context=s.context, temperature=s.temperature, top_p=s.top_p,
-                                      reasoning_effort=s.reasoning_effort)
+            return mi.openai_generate(role, prompt, payload, schema, key)
         if profile.url != self._origin:
             raise ValueError('Local origin changed')
         local = profile.model_copy(update=dict(model=role.model, prompt=prompt, output=schema,

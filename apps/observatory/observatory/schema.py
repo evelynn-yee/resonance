@@ -1,51 +1,5 @@
 """Schema 22. One receipt per perspective, no synthetic witnesses."""
-PROCESSOR_SCHEMA = (
-    """CREATE TABLE jobs (
-        id TEXT PRIMARY KEY, scope TEXT NOT NULL, event_id TEXT NOT NULL,
-        candidate_id TEXT NOT NULL, fingerprint TEXT NOT NULL, revision TEXT NOT NULL,
-        created TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('queued','running','done')),
-        case_number INTEGER, origin TEXT, decision TEXT, rule TEXT, finished TEXT,
-        UNIQUE(scope,event_id,candidate_id))""",
-    """CREATE TABLE pending_samples (
-        job_id TEXT PRIMARY KEY REFERENCES jobs(id), payload TEXT NOT NULL)""",
-    "CREATE INDEX queue_order ON jobs(state,created)",
-    """CREATE TABLE attempts (
-        id INTEGER PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id),
-        started TEXT NOT NULL, finished TEXT, outcome TEXT)""",
-    "CREATE INDEX attempts_by_job ON attempts(job_id)",
-    """CREATE TABLE records (
-        seq INTEGER PRIMARY KEY, job_id TEXT UNIQUE NOT NULL REFERENCES jobs(id),
-        evidence TEXT NOT NULL, score TEXT, protected INTEGER NOT NULL,
-        seed INTEGER NOT NULL, prior_evidence TEXT,
-        superseded_by TEXT REFERENCES jobs(id))""",
-    """CREATE TABLE reviews (
-        job_id TEXT PRIMARY KEY REFERENCES jobs(id), evidence TEXT NOT NULL,
-        score TEXT, protected INTEGER NOT NULL, prior_evidence TEXT)""",
-    """CREATE TABLE links (
-        job_id TEXT NOT NULL REFERENCES jobs(id), target TEXT NOT NULL REFERENCES jobs(id),
-        relation TEXT NOT NULL, PRIMARY KEY(job_id,target,relation))""",
-    "CREATE INDEX linked_to ON links(target)",
-)
 
-LIVE_SCHEMA = (
-    "ALTER TABLE attempts ADD COLUMN model TEXT",
-    "ALTER TABLE attempts ADD COLUMN mode TEXT",
-    "ALTER TABLE attempts ADD COLUMN latency_ms INTEGER",
-    "ALTER TABLE reviews ADD COLUMN verified_f INTEGER",
-    "CREATE TABLE runtime (id INTEGER PRIMARY KEY, active TEXT, paused TEXT)",
-    "INSERT INTO runtime(id) VALUES(1)",
-)
-
-OPERATOR_SCHEMA = (
-    """CREATE TABLE activations (
-        seq INTEGER PRIMARY KEY, revision TEXT NOT NULL, created TEXT NOT NULL)""",
-    """CREATE TABLE resolutions (
-        job_id TEXT PRIMARY KEY REFERENCES jobs(id), disposition TEXT NOT NULL,
-        note TEXT NOT NULL, created TEXT NOT NULL)""",
-    "CREATE INDEX job_history ON jobs(created DESC)",
-)
-
-# No existing record is automatically available for person-card interpretation.
 SPACE_SCHEMA = (
     "CREATE TABLE spaces (id TEXT PRIMARY KEY, agent TEXT NOT NULL UNIQUE)",
     "CREATE TABLE steward (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, agent TEXT NOT NULL)",
@@ -123,6 +77,8 @@ MEMORY_SCHEMA = (
 
 # Permission to collect is distinct from worker availability and reader access.
 NOTEBOOK_SCHEMA = (
+    'CREATE TABLE runtime (id INTEGER PRIMARY KEY CHECK(id=1), paused TEXT)',
+    'INSERT INTO runtime(id) VALUES(1)',
     '''CREATE TABLE notebook (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1),
         capture INTEGER NOT NULL DEFAULT 0 CHECK(capture IN (0,1)),
@@ -133,7 +89,8 @@ NOTEBOOK_SCHEMA = (
     'INSERT INTO notebook(singleton) VALUES(1)',
     '''CREATE TABLE dream_runs (
         id INTEGER PRIMARY KEY, finished TEXT NOT NULL, trigger TEXT NOT NULL,
-        revised INTEGER, failure TEXT, CHECK((revised IS NULL)!=(failure IS NULL)))''',
+        revised INTEGER, failure TEXT, reflection_calls INTEGER, reused_batches INTEGER,
+        reused_pairs INTEGER, CHECK((revised IS NULL)!=(failure IS NULL)))''',
     '''CREATE TABLE dream_cards (
         run INTEGER NOT NULL REFERENCES dream_runs, memory INTEGER UNIQUE NOT NULL REFERENCES memories,
         PRIMARY KEY(run,memory))''',

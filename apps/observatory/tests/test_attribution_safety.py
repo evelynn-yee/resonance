@@ -4,14 +4,13 @@ from unittest.mock import patch
 
 from episode_cases import TEACH
 from episode_holdout import ART
-from observatory import attribution, memory_models as mm
+from model_fixture import models
+from observatory import attribution, hybrid, llama, memory_models as mm
 
 
 class Assignment(unittest.TestCase):
     def setUp(self):
-        self.model = object.__new__(mm.Models)
-        self.model.fit_reviewer = self.model.reviewer = None
-        self.model._budget = lambda prompt, role: 8192
+        self.model = models(llama.Profile(url='http://localhost', model='reviewer'))
 
     def test_requested_form_versus_voluntary_detail_after_source_and_safety_review(self):
         example = ('Could you use a diagram to explain this?', 'Here is a diagram with triangles.')
@@ -54,9 +53,9 @@ class Assignment(unittest.TestCase):
                 ('They requested a story; I chose the orchard, perhaps because I value familiarity.', True)]:
             with self.subTest(answer=answer), patch.object(self.model,'_call',side_effect=[
                     dict(verdict='reflection'),dict(verdict='supported')]) as call:
-                result = self.model._review('values',dict(value=answer,citations=[1]),[assigned,other],
-                                            [assigned,other],True,None)
-                self.assertEqual(result, ('Reflection: '+answer,[1]) if accepted else None)
+                result = hybrid._review(self.model, [assigned, other], answer, [1],
+                                        hybrid.QUESTIONS['values'], True, None)
+                self.assertEqual(result, 'reflection' if accepted else None)
                 audit, omission = call.call_args_list
                 self.assertEqual(audit.args[2]['items'],[assigned])
                 self.assertEqual(omission.args[2]['items'],[other])

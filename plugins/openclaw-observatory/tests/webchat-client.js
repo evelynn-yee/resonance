@@ -150,12 +150,8 @@ await personal(0);
 await personal(1);
 await shared(false);
 await shared(true);
-const all = readFileSync(join(HOME, "facts"), "utf8").trim().split("\n").map(s => JSON.parse(s));
-const facts = all.filter(f => !f.status);
+const facts = readFileSync(join(HOME, "facts"), "utf8").trim().split("\n").map(s => JSON.parse(s));
 assert.equal(facts.length, 15);
-if (!process.env.OBSERVATORY_LINK_SOCKET) assert.deepEqual(all.filter(f => f.status).map(f => f.status), ["unlinked", "unlinked", "linked", "linked", "linked"]
-  .map(s => "Observatory identity " + s));
-if (!process.env.OBSERVATORY_LINK_SOCKET) console.log("identity adapter: 2 unknown profiles, 2 owner UI turns, 1 agent turn; conflicting CLI, cron and tool skipped");
 for (const { kind, sessionKey, profile } of cases) {
   const pair = facts.filter(f => f.key === sessionKey);
   const owner = profile === "gateway-owner";

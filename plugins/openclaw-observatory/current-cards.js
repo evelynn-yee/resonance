@@ -1,16 +1,13 @@
 // Only current *content*. Fail closed on unknown fields, metadata or mixed versions.
-import { exact } from './reader.js';
+import { exact } from './shape.js';
 
 export const unifiedLimit = 65536;
 
+// Mirror the notebook's foundation slots for each perspective.
 const fields = {
-  soul: ['identity', 'designed_role', 'observed_patterns', 'values', 'likes', 'dislikes', 'desires',
-    'curiosities', 'aspirations', 'convictions', 'uncertainties', 'developing_interests',
-    'intellectual_influences', 'open_questions', 'self_understanding'],
-  person: ['preferred_name', 'aliases', 'interests', 'preferences', 'values', 'context',
-    'observations', 'uncertainties', 'identity', 'boundaries'],
-  relationship: ['affection', 'trust', 'comfort', 'admiration', 'playfulness', 'mutual_influence',
-    'tension', 'boundaries', 'role', 'interaction', 'uncertainties', 'nature', 'closeness', 'understanding'],
+  soul: ['identity', 'designed_role', 'values', 'aspirations', 'self_understanding'],
+  person: ['identity', 'preferred_name', 'preferences', 'context', 'boundaries'],
+  relationship: ['nature', 'closeness', 'understanding', 'boundaries', 'interaction'],
 };
 // Dynamic labels are quoted inside the value; never accept arbitrary keys.
 const themes = Array.from({ length: 15 }, (_, i) => `theme_${String(i + 1).padStart(2, '0')}`);

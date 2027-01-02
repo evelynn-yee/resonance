@@ -4,7 +4,7 @@ import struct
 from unittest.mock import patch
 
 from observatory import compaction, dreaming, learning, memory_store as ms, retention
-from observatory.fields import FIELDS
+from observatory.fields import FOUNDATIONS as FIELDS
 from test_memory_first import DreamScript, Setup
 
 
@@ -22,7 +22,7 @@ class Reflection(Setup):
                 self.assertEqual(set(item),{'id','value','created'})
                 self.assertNotIn('PRIVATE',item['value'])
                 self.assertNotIn('Generalization',item['value'])
-            if field == 'observed_patterns':
+            if field == 'self_understanding':
                 return 'Generalization: I often choose numbers.',[items[0]['id']]
 
         def score(target,neighbours,*,checkpoint):
@@ -88,7 +88,7 @@ class Reflection(Setup):
         self.brain.reflect = lambda *args,**kwargs: None
         self.assertEqual(dreaming.consolidate(self.worker),1)
         body, = self.rows("SELECT body FROM memories WHERE perspective='self' AND kind='card' AND state='current'")[0]
-        self.assertIsNone(json.loads(body)['fields']['observed_patterns'])
+        self.assertIsNone(json.loads(body)['fields']['self_understanding'])
 
     def test_rollback_invalid_score_or_foreign_reference(self):
         self.seed()

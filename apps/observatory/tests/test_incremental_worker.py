@@ -1,28 +1,24 @@
 """Synthetic integration of incremental reflection with durable notebook state."""
-import io
+from model_fixture import models
 import json
-import os
 import unittest
 from unittest.mock import patch
 
-from observatory import (dreaming, incremental, learning, llama, memory_inference as mi,
-                         memory_store as ms, memory_worker as cli, recall, spaces, verify)
+from observatory import (dreaming, incremental, learning, llama, memory_store as ms, recall, spaces, verify)
 from test_memory_first import Setup, Script
 
 
 class Integration(Setup):
     def setUp(self):
         super().setUp()
-        self.enterContext(patch.dict(os.environ, clear=True, LLAMA_ORIGIN='http://localhost'))
         self.profile = llama.Profile(url='http://localhost', model='scorer')
-        self.role = mi.Interpreter(provider='llama', model='reflector')
         self.queries = []
         self.start()
         self.submit('a', 34)
 
     def start(self, limit=200):
-        self.brain = incremental.Models(self.role, self.profile, reflector=self.role,
-                                       policy=incremental.Policy('test-route', 3, limit), generate=self.reply)
+        self.brain = models(self.profile, 'llama/reflector', 'llama/reflector',
+                            policy=incremental.Policy('test-route', 3, limit), generate=self.reply)
         self.worker = learning.Worker(self.store, self.brain, self.model, dream_interval=1)
 
     def submit(self, prefix, n, who='fern', replaces=None):
@@ -44,10 +40,11 @@ class Integration(Setup):
                 note = payload['notes'][-1]
                 item = {'value':note['value'], 'id':note['citations'][0]}
             return json.dumps(dict(value=item['value'], citations=[item['id']]))
-        if 'evidence' in keys:
-            if keys['evidence']['type'] == 'boolean':
-                return json.dumps({'evidence':payload['field']=='observations'})
-            return '{"evidence":"insufficient"}'
+        if 'passages' in keys:
+            return '{"passages":null}'
+        if 'questions' in payload:
+            item = payload['notes'][-1]
+            return json.dumps(dict.fromkeys(keys) | {'context': item})
         return '{"verdict":"supported"}'
 
     def card(self):
@@ -61,7 +58,7 @@ class Integration(Setup):
 
     def test_multiple_cycles_forced_refresh_restart_and_expiry(self):
         snapshots = []
-        for tick, expected in enumerate((0,16,16,0,16), 1):
+        for tick, expected in enumerate((0,4,4,0,4), 1):
             self.queries.clear()
             self.assertEqual(dreaming.due(self.worker,tick), int(tick==1))
             self.assertEqual(self.brain.hits, expected)
@@ -69,13 +66,13 @@ class Integration(Setup):
             self.assertEqual(self.brain.full, not expected)
             snapshots.append(self.card())
         self.assertTrue(all(s == snapshots[0] for s in snapshots))
-        self.assertEqual(snapshots[0][0]['citations'],{'observations':[34]})
+        self.assertEqual(snapshots[0][0]['citations'],{'context':[34]})
         self.assertIn('a observation 33',str(snapshots[0][1]))
         self.request()
         dreaming.due(self.worker,6)
-        self.assertEqual(self.brain.hits,0)
+        self.assertEqual(self.brain.hits,4)
         dreaming.due(self.worker,7)
-        self.assertEqual(self.brain.hits,16)
+        self.assertEqual(self.brain.hits,0)
         self.brain._expires = 0
         dreaming.due(self.worker,8)
         self.assertEqual(self.brain.hits,0)
@@ -90,10 +87,10 @@ class Integration(Setup):
         self.submit('corrected',1,replaces='a33')
         self.assertIsNone(self.card()[0])
         self.assertFalse(self.worker.step())
-        self.assertEqual(len(self.brain._previous),8)
+        self.assertEqual(len(self.brain._previous),2)
         self.queries.clear()
         dreaming.due(self.worker,2)
-        self.assertEqual(self.brain.hits,8)
+        self.assertEqual(self.brain.hits,2)
         self.assertNotIn('a observation 33',str(self.queries))
         self.assertIn('corrected observation',str(self.card()[1]))
         self.assertNotIn(34,self.card()[0]['inputs'])
@@ -111,14 +108,14 @@ class Integration(Setup):
         self.assertEqual(dreaming.due(self.worker,1),2)
         self.submit('new',1,who='ivy')
         self.assertEqual(dreaming.due(self.worker,2),1)
-        self.assertEqual(self.brain.hits,24)
+        self.assertEqual(self.brain.hits,6)
         self.assertNotIn('new observation',str(self.card()[1]))
         with self.store.connection() as db:
             self.assertIn('new observation',str(recall.card(db,'ivy','person')))
         verify.verify(self.root)
 
     def test_preflight_and_runtime_cap_fail_closed_without_retry_loop(self):
-        for limit, expected in ((15,0),(16,16)):
+        for limit, expected in ((3,0),(4,4)):
             self.start(limit)
             self.queries.clear()
             with patch.object(self.brain,'score', wraps=self.brain.score) as score:
@@ -183,28 +180,34 @@ class Integration(Setup):
             with self.store.connection() as db:
                 db.execute('UPDATE notebook SET dream_request=NULL')
             return self.reply(*args)
-        self.brain.generate = cancel
+        self.brain.routes.callback = cancel
         with self.assertRaisesRegex(ValueError,'cancelled'):
             dreaming.due(self.worker,2)
         self.assertFalse(self.brain._previous)
 
 
-class Options(unittest.TestCase):
-    def test_cli_rejects_incomplete_and_misplaced_flags(self):
-        for opts in [['dream','--incremental'], ['run','--full-every','3'],
-                     ['run','--incremental','--dream-seconds','60'],
-                     ['run','--incremental','--dream-seconds','60','--dream-revision','x',
-                      '--full-every','1','--reflection-limit','20']]:
-            with patch('sys.argv',['worker','space',*opts]), patch('sys.stderr',io.StringIO()), self.assertRaises(SystemExit) as err:
-                cli.main()
-            self.assertEqual(err.exception.code,2)
+    def test_default_owner_dream_reuses_and_rebuild_rescores_without_schedule(self):
+        from observatory import notebook
+        self.brain = models(self.profile, generate=self.reply)
+        self.worker = learning.Worker(self.store, self.brain, self.model)
+        self.assertEqual(self.brain.policy, incremental.Policy())
+        self.assertEqual(dreaming.due(self.worker, 500), 0)
+        for tick, (action, expected) in enumerate([('dream', 0), ('dream', 4), ('rebuild', 0), ('dream', 4)], 1):
+            with self.store.connection() as db:
+                notebook.change(db, notebook.Control(action=action, generation=notebook.controls(db)['generation']))
+            with patch.object(self.brain, 'score', wraps=self.brain.score) as score:
+                self.assertEqual(dreaming.due(self.worker, tick), int(tick == 1))
+                self.assertEqual(score.call_count, 34 if tick in (1,3) else 0)
+            self.assertEqual(self.brain.hits, expected)
+            run = self.rows('SELECT trigger,reflection_calls,reused_batches,reused_pairs FROM dream_runs ORDER BY id DESC')[0]
+            self.assertEqual(run, ('rebuild' if action == 'rebuild' else 'requested', self.brain.calls, expected, 0))
+        self.assertEqual(self.rows('SELECT count(*) FROM experiences'), [(34,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM memories WHERE kind='card'"), [(1,)])
+        verify.verify(self.root)
 
-    def test_incremental_only_by_explicit_opt_in(self):
-        with patch.dict(os.environ,clear=True,LLAMA_ORIGIN='http://localhost'):
-            p = llama.Profile(url='http://localhost', model='fake')
-            self.assertNotIsInstance(cli.models(p,'llama/local'),incremental.Models)
-            policy = incremental.Policy('local-v1',5,100)
-            self.assertIsInstance(cli.models(p,'llama/local',policy=policy),incremental.Models)
-            for args in [('x',True,1),('x',2,0),('',3,5),('x',31,5),('x',3,False)]:
-                with self.assertRaises(ValueError):
-                    incremental.Policy(*args)
+
+class Options(unittest.TestCase):
+    def test_policy_limits(self):
+        for args in [('x',True,1),('x',2,0),('',3,5),('x',31,5),('x',3,False)]:
+            with self.assertRaises(ValueError):
+                incremental.Policy(*args)

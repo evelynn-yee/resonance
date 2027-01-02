@@ -1,17 +1,13 @@
 # Observatory · private notebook pilot
 
-**Unreleased schema 22. No live rollout implied.** Use invented accounts on a
-separate Linux host first. This is not the 0.5.1 scoring ZIP, the ordinary
-`compose.yaml`, or `deploy/compose.yaml`. Use the `apps/observatory/compose.pilot.yaml`
-by itself. It declares one `observatory` service with **no published ports**. The
-owner UI runs by default. Reader, writer and learning worker are supervised
-processes **in that same container**, enabled in one env file. For the private
-Unraid source starter see the quick start in `apps/observatory/deploy/unraid.md`.
-A fresh default installation does not install a plugin, connect a Gateway,
-enable collection, schedule dreams or change existing host memory. The web
-process **does** start its own scoring queue. Keep the dashboard free of live
-jobs and profiles, especially before adding a model network or reopening a
-restored pair. Do not use a production profile.
+**Fresh schema 22 installation.** Start with invented accounts on an isolated
+Linux host and two empty mounts. Use `apps/observatory/compose.pilot.yaml` by
+itself, not the ordinary web Compose files. It declares one `observatory`
+service with **no published ports**. The owner notebook runs by default.
+Reader, writer and worker are optional supervised processes in that same
+container. A fresh install does not contact a model, install a plugin, enable
+collection, schedule dreams or change the host’s existing memory. The Unraid
+source starter has a quick start in `apps/observatory/deploy/unraid.md`.
 
 **Reading this as `operator-guide.md` in the starter?** Start with the bundled
 `README.md`. The starter renames `compose.pilot.yaml` to `compose.yaml`, uses
@@ -132,8 +128,8 @@ Compose project, fresh keys and two disposable pairs. It checks the local
 image ID, recreates the one service in stages, tests all four roles together with the
 notebook paused, checks the private network has only Observatory and no ports
 are published, stops it, reopens web on the other pair and switches back.
-No model, plugin, provider call, image pull, host port or production profile
-is needed. This is a same-build mount rollback, not a cross-version migration.
+No model, plugin, provider call, image pull, host port or live account is
+needed. This is a same-build mount rollback.
 It runs `down` for its own project before deleting scratch data. On interruption
 or cleanup failure inspect the printed project and path; confirm all containers
 and mounts are released before removing leftovers. A successful run says
@@ -159,22 +155,11 @@ nothing about host SDK compatibility, provider quality or a real cold restore.
    are refused. A wrong *empty* pair can still initialize a different notebook.
 4. Put a unique 16–512 printable non-space ASCII password in `keys/web`.
    Optional `keys/reader` and `keys/writer` must each be independent random
-   32-byte tokens encoded as 64 lowercase hex digits. In legacy local mode
-   only, use a dedicated endpoint bearer in `keys/worker` (same printable
-   limits as web). Keep all keys and `keys/profile.json` owned by the service
-   UID, mode `0400` or `0600`.
-   A single final LF is allowed. Do not put secrets in env, source or backups.
-   Only enabled roles need keys, but existing unused token files can also be
-   checked for conflicts. Rotate matching clients and recreate on change.
-
-**Replacing a four-container test:** stop all old roles using the old file and
-verify shutdown first. Retain the old paired build and verified cold backup.
-Do not use `--remove-orphans` to paper over a running old stack. Prefer a fresh
-synthetic installation. For a reviewed offline copy of the same schema keep
-config/data paired, check modes on both parent directories `keys/` and
-`sockets/`, provision fresh credentials and put the optional model profile in
-`keys/profile.json`, not the old root. Begin with a fresh env and all switches
-off. No database format change. Never start both builds against the same files.
+   32-byte tokens encoded as 64 lowercase hex digits. Keep keys owned by the
+   service UID, mode `0400` or `0600`. A single final LF is allowed. Do not
+   put secrets in environment files, source or data backups. Only enabled
+   roles need keys, but existing unused token files can also be checked for
+   conflicts. Rotate matching clients and recreate on change.
 
 From `apps/observatory`, with a distinct unused project name:
 
@@ -195,13 +180,15 @@ trusted SSH account authorized to reach it, for example on the operator PC:
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18770:/mnt/cache/appdata/observatory-pilot-a/sockets/web/pilot.sock user@pilot-host
 ```
 
-Use `http://127.0.0.1:18770/notebook`, login `owner`. Close the tunnel when
+Log in as `owner` at `http://127.0.0.1:18770/` or `/notebook`. Close the tunnel when
 done. This requires SSH stream-local forwarding; do not substitute a LAN
 listener. Create one test space and link exact agent and human accounts.
 Copy the 32-lowercase-hex **Space ID** from **Contacts, foundations & linked
 accounts** into `PILOT_SPACE` in the private settings file. Keep capture off.
 This setting selects the writer, worker and semantic cue space, **not** a
-restriction on ordinary linked reads. Isolate accounts and mounts accordingly.
+restriction on ordinary linked reads. New spaces permit recall even though
+no reader runs by default. Review **Collection, recall & dreaming** in every
+space before enabling the reader. Isolate accounts and mounts accordingly.
 
 ## Enable functions in one settings file
 
@@ -227,7 +214,7 @@ bind of `sockets/reader/` (not the replaceable inode), the same numeric UID,
 from `keys/reader` and `{"mode":"unified","instance":"studio-a"}` with matching
 instance. Never mount the socket parent, owner keys, worker credentials or
 stores into the client. No production session or shared Gateway. Keep Discord
-and reviewed-profile projection off. Verify linked/unlinked pairs, correction,
+and optional host integrations off. Verify linked/unlinked pairs, correction,
 withdrawal and hidden recall on the actual outgoing copy. Stop on misattribution.
 
 **Capture** requires a reader binding. Only after separate authorization, set
@@ -242,50 +229,23 @@ stop capture first, set `PILOT_CAPTURE_MODE=episodes`, recreate, set plugin
 `"capture":true,"episodes":true` and select **Allow episodes** in the notebook.
 Ordinary **Allow capture** does not authorize assistant replies. No write-only shadow mode.
 
-**Processing** requires separate approval. Before enabling **either** worker
-mode, pause the notebook, review pending work and keep capture off. A worker
-can process an existing queue without a reader or writer. For independent
-assignments, use [per-role models](#per-role-models).
-
-### Legacy local worker
-
-The `compose.pilot-model.yaml` overlay adds only a dedicated internal network
-to the same container; it does not deploy a model server.
-Only use a separately managed local llama-compatible endpoint serving both
-`/v1/chat/completions` and `/v1/embeddings` at `http://pilot-model:8080`.
-No external forwarding, other networks, published ports or shared endpoint.
-HTTP is plaintext. All Observatory processes can reach the bridge. Check
-firewall, host and attached containers separately. Don't start if unavailable.
-
-- `keys/profile.json`: `{"url":"http://pilot-model:8080","model":"fixture-model"}`
-  with the approved model ID. Optional `context`, `tokens` and `timeout`.
-- Set `PILOT_PROCESS=local`, `PILOT_SPACE`, `PILOT_EMBED_MODEL`,
-  `PILOT_EMBED_REVISION` (stable artifact label), `PILOT_REFLECTION_LIMIT`
-  (1–100000 new reflection generations per hybrid dream, not money, intake,
-  scoring or embedding). Leave `PILOT_DREAM_SECONDS` empty unless explicitly
-  scheduling 1–31536000 seconds. An explicit request still counts; a due
-  cycle may start immediately on resume.
-- `PILOT_SEMANTIC_THEMES=off` by default. In legacy mode, `on` allows the
-  worker to compare active custom themes using the private embedding service
-  and scorer, even before the first receipt. Check approval
-  for these descriptions and the extra [dream calls](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#semantic-theme-matching).
-  This does not enable capture, create a schedule or start the worker itself.
-- Stop the existing container. Use `pm() { pc -f compose.pilot-model.yaml "$@"; }`
-  and `pm create --pull never --force-recreate observatory`. Attach the approved endpoint
-  on `pilot-a_models` with alias `pilot-model` and check its readiness.
-  Then `pm start observatory` and `pm ps -a`. For the starter replace `pm`
-  with `docker compose -f compose.yaml -f compose.pilot-model.yaml` and use
-  `observatory-pilot_models`. Use the same file combination until stopped.
-  Resume only after verification. Resuming does not restore capture.
+**Processing** is independent of capture and recall. Leave `PILOT_PROCESS=off`
+until you have permission to process every pending report. Pause the notebook,
+keep capture off and review pending work. A worker can process existing reports
+without a reader or writer. Before stopping the service, use **Model setup**
+(`/model-setup`) to prepare commands in the browser. It never reads installed
+bindings, handles secrets, grants access or applies settings. Review all ten
+assignments and the shared origin for local models. For later changes, plan
+only the affected roles.
 
 ### Per-role models
 
-Use `PILOT_PROCESS=roles` **instead of** `local` to choose a model and credential
-independently for each notebook operation. Leave `PILOT_CAPTURE_SCOPE=off`.
-No model server is bundled. No notebook or browser settings accept credentials.
-The worker handles learning. By default the reader uses only standing cards,
-names and word matching; opt into [semantic cues](#semantic-recall-independent-of-processing)
-separately.
+`PILOT_PROCESS=roles` starts a worker for `PILOT_SPACE`. Set a stable
+`PILOT_EMBED_REVISION` for the selected embedding artifact. Leave the dream
+interval blank for intake and owner requests only. Choose one binding per area,
+even for an all-local setup. No server is bundled. The reader uses standing
+cards, names and word matching unless you separately authorize [semantic
+cues](#semantic-recall-independent-of-processing).
 
 | Area | Data and task |
 | --- | --- |
@@ -301,14 +261,14 @@ separately.
 | `authored_comparison` | Optional comparisons involving owner-authored themes |
 
 **Enter one key per area.** Stop the service first. From the extracted starter,
-run the following once per row with your actual private key directory and
-approved model ID. In the checkout the helper is `apps/observatory/deploy/set-model.sh`.
-The following model names are illustrative, not availability claims:
+run one command per row with your actual key directory and approved model ID.
+In the checkout the helper is `apps/observatory/deploy/set-model.sh`. These
+three examples use the starter’s sample path and invented model names:
 
 ```bash
 bash set-model.sh /mnt/cache/observatory-test-a/keys embedding llama/example-embed
-bash set-model.sh /mnt/cache/observatory-test-a/keys interpretation openai/example-text
-bash set-model.sh /mnt/cache/observatory-test-a/keys fit_review openai/example-text
+bash set-model.sh /mnt/cache/observatory-test-a/keys interpretation llama/example-text
+bash set-model.sh /mnt/cache/observatory-test-a/keys fit_review llama/example-text
 ```
 
 Enter only the bare API key at the hidden prompt. Do **not** add keys to
@@ -325,47 +285,56 @@ providers. Do not print these files. Rotate by stopping, rerunning the helper
 for that one area, then recreating; revoke the old key at the provider when
 no longer needed. Exclude keys from source control and ordinary data backups.
 
-- **All local:** `PILOT_ALLOW_OPENAI=no` and the `compose.pilot-model.yaml`
-  overlay. `llama/` defaults to `http://pilot-model:8080` on the private
-  model network. Use an approved bearer-protected service. Never forward it.
-  Use the create → attach → start sequence above for the dedicated endpoint.
-  For a mixed setup use that sequence with the **outbound** overlay instead;
-  attach the llama endpoint only to the internal `models` network.
-- **Mixed or all OpenAI:** set `PILOT_ALLOW_OPENAI=yes` **and** use
-  `compose.pilot-openai.yaml` **in place of** the local overlay. `openai/`
-  goes directly to `https://api.openai.com/v1/responses` (structured output,
-  `store=false`) or `/v1/embeddings`. Verify access, data policy, costs and
-  compatible direct API model IDs first. A Gateway alias may not be an API
-  model ID. No OpenClaw login or local model is needed for all-OpenAI routing.
-  The outbound bridge grants connectivity to the **whole container**. It is
-  not a destination firewall. Restrict host egress to approved endpoints
-  before starting. Do not attach other workloads. No host ports are published.
-- Set `PILOT_SPACE`, `PILOT_REFLECTION_LIMIT`, `PILOT_EMBED_REVISION` and
-  optionally `PILOT_DREAM_SECONDS` as for legacy mode. `keys/worker`,
-  `keys/profile.json` and `PILOT_EMBED_MODEL` do not select models in this mode.
-  A per-dream generation limit is not a monetary budget. Configure spending
-  controls separately. Role mode prefixes the embedding revision with the
-  provider. [Reindex](#changing-the-embedding-space) before switching an
-  existing notebook to a different embedding space. Never mix vector spaces.
-- `PILOT_SEMANTIC_THEMES=off` is still recommended. Turning it on authorizes
-  sending starting themes to **both** `embedding` and `authored_comparison`;
-  either can be external. Review uncertain matches before relying on the result.
-- With a reviewed `.env`, render and recreate using the chosen overlay on
-  **every** command. For example, for an approved **all-OpenAI** worker in
-  the extracted kit:
+#### Choose the model network
 
-```bash
+- **All local:** keep `PILOT_ALLOW_OPENAI=no` and use `compose.pilot-model.yaml`.
+  The dedicated internal network reaches an operator-managed, bearer-protected
+  llama service at `http://pilot-model:8080` by default. Use `/v1/chat/completions`
+  and `/v1/embeddings` on that origin. HTTP is plaintext. Do not expose ports
+  or forward data. See [custom origins](#use-another-llama-server) before
+  installing keys for another destination.
+- **Mixed or all OpenAI:** only with explicit approval for the selected data,
+  destinations and spending, set `PILOT_ALLOW_OPENAI=yes` and use
+  `compose.pilot-openai.yaml` **instead**. Direct OpenAI bindings use
+  `https://api.openai.com/v1/responses` (structured output, `store=false`)
+  or `/v1/embeddings`. Use direct API model IDs and credentials. The outbound
+  bridge grants connectivity to the **whole container**, not just one role.
+  Restrict host egress to approved endpoints before starting. Do not attach
+  unrelated workloads. No host ports are published.
+
+Use the chosen overlay on **every** command until shutdown. Stop the base
+service first. For a local endpoint, create the service before starting it:
+
+```sh
+pm() { pc -f compose.pilot-model.yaml "$@"; }
+pm config -q
+pm create --pull never --force-recreate observatory
+# Attach the approved endpoint to pilot-a_models as pilot-model and check readiness.
+pm start observatory
+pm ps -a
+```
+
+For mixed routing substitute `compose.pilot-openai.yaml` in `pm` and attach
+llama only to the internal `models` network. In the starter replace `pm` with
+`docker compose -f compose.yaml -f compose.pilot-model.yaml` (or the outbound
+overlay) and use `observatory-pilot_models`. For an approved **all-OpenAI**
+worker there is no local endpoint to attach. From the starter:
+
+```sh
 docker compose -f compose.yaml -f compose.pilot-openai.yaml config -q
 docker compose -f compose.yaml -f compose.pilot-openai.yaml up -d --force-recreate --wait
 ```
+
+Confirm the network, enabled roles and model destinations before resuming.
+Resuming does not restore capture. Keep `PILOT_SEMANTIC_THEMES=off` unless
+you approve sending owner-authored themes to **both** `embedding` and
+`authored_comparison`. These comparisons can run even without new reports.
 
 Missing, malformed or unapproved bindings fail startup. A failed provider call
 never borrows another credential or switches providers. Readiness checks
 liveness, **not** provider entitlement. Verify with disposable synthetic data
 before authorizing any private data. To disconnect, follow the
 [web-only reset](#disable-stop-and-roll-back).
-
-**Model setup** at `/model-setup` in the owner UI prepares commands in your browser. It never loads running assignments, handles secrets, grants access or applies settings. Review the plan, then run one command at a time from the starter directory. All ten bindings are required for a role worker. For later changes, plan only the affected roles. Use the same origin for all local roles.
 
 ### Per-role model limits and destinations
 
@@ -374,8 +343,7 @@ From the kit, with the service stopped, run
 Each command **replaces** that area's model, key, settings and destination
 binding together. Repeat any overrides you want to keep; omitted settings
 return to defaults. Keep bindings regular, single-link and service-owned
-(0400 or 0600). Recreate after changes. Old two-line bindings and three-argument
-commands still work. A semantic reader alone needs only `embedding`, not the
+(0400 or 0600). Recreate after changes. A semantic reader alone needs only `embedding`, not the
 ten worker bindings. The following examples are independent, not a complete
 configuration:
 
@@ -401,7 +369,7 @@ Embedding accepts only `context`, `timeout` and, for llama, `origin`; set its ve
 
 ### Use another llama server
 
-The shared role-mode setting `PILOT_LLAMA_ORIGIN` defaults to `http://pilot-model:8080`. Use only an operator-controlled, dedicated `http://` or `https://` origin (lowercase DNS name or conventional dotted IPv4, optional port 1–65535; no credentials, trailing slash, `/v1`, query or fragment). Prefer authenticated TLS outside an isolated network. A custom service can forward data: review the actual recipient, network reachability and access controls first. This setting does **not** change the legacy local profile or the fixed direct OpenAI destination. The standalone role worker uses `OBSERVATORY_LLAMA_ORIGIN`.
+The shared setting `PILOT_LLAMA_ORIGIN` defaults to `http://pilot-model:8080`. Use only an operator-controlled, dedicated `http://` or `https://` origin (lowercase DNS name or conventional dotted IPv4, optional port 1–65535; no credentials, trailing slash, `/v1`, query or fragment). Prefer authenticated TLS outside an isolated network. A custom service can forward data: review the actual recipient, network reachability and access controls first. The direct OpenAI destination is fixed. A standalone worker uses `OBSERVATORY_LLAMA_ORIGIN`.
 
 For example set `PILOT_LLAMA_ORIGIN=https://models.example:8443` and explicitly bind **every llama role**, including the embedding binding when local, to that exact origin using the correct key for the new server:
 
@@ -410,19 +378,19 @@ bash set-model.sh /srv/observatory/keys embedding llama/example-map origin=https
 bash set-model.sh /srv/observatory/keys salience llama/example-small origin=https://models.example:8443 tokens=128 revision=weights-r3
 ```
 
-The operator setting selects the destination. The optional third binding line stores a strict JSON settings object and, when specified, only a SHA-256 origin pin (`origin_sha256`), not a usable URL. Old/unpinned llama keys are valid only at the default origin. Changing the environment alone fails closed rather than forwarding a key. Do not pass `origin` for OpenAI. To return to the default, rebind each local role without `origin`, reset the shared setting, then recreate. No host Python or jq needed.
+The operator setting selects the destination. The optional third binding line stores a strict JSON settings object and, when specified, only a SHA-256 origin pin (`origin_sha256`), not a usable URL. Unpinned llama keys are valid only at the default origin. Changing the environment alone fails closed rather than forwarding a key. Do not pass `origin` for OpenAI. To return to the default, rebind each local role without `origin`, reset the shared setting, then recreate. No host Python or jq needed.
 
-Keep the reader and worker on the same embedding provider, origin, model and revision. Reindex before relying on a changed vector space; a custom llama origin changes the effective embedding revision. Salience cache identity now uses the scorer, effective nonsecret settings, destination and revision, not the interpreter or credential. Expect a one-time reassessment of existing scores after upgrade, and again after scoring behavior changes. Plan for the cost: the reflection call limit does not cover salience scoring or reindexing.
+Keep the reader and worker on the same embedding provider, origin, model and revision. Reindex before relying on a changed vector space; a custom llama origin changes the effective embedding revision. Salience cache identity uses the scorer, effective nonsecret settings, destination and revision, not the interpreter or credential. Expect reassessment after scoring behavior changes. Plan for the cost: the reflection call limit does not cover salience scoring or reindexing.
 
 ### Changing the embedding space
 
-Changing the embedding provider, model, revision, custom llama origin or
-legacy/role revision convention can invalidate the index. Pause processing,
-disconnect the connector, stop the stack and take a verified cold backup.
+Changing the embedding provider, model, revision or custom llama origin can
+invalidate the index. Pause processing, disconnect the connector, stop the
+stack and take a verified cold backup.
 **Reindex contacts a model.** It sends searchable text from current
 interpretations and cards to the selected embedding service, even while the
 notebook is paused. Approve that destination and cost first. A successful
-rebuild clears relevance scores and archive links; review results after the
+reindex clears cached assessments and archive links; review results after the
 next dream. It does not rewrite the original reports.
 
 Use the matching `apps/observatory` Python environment as the service UID,
@@ -441,7 +409,7 @@ export OBSERVATORY_EMBED_REVISION="${EMBED_REVISION:?}"
   --model-keys "${KEY_DIRECTORY:?}" && .venv/bin/python -m observatory.verify
 ```
 
-Role mode loads all ten bindings. If any use direct OpenAI, `--allow-openai`
+The worker loads all ten bindings. If any use direct OpenAI, `--allow-openai`
 is required on `reindex` and must be separately authorized. The pilot launcher
 itself accepts only `run` or `check`; it does not translate `PILOT_*` settings
 for a standalone worker command. Stop on any error and keep the original pair.
@@ -450,35 +418,88 @@ for a standalone worker command. Stop on any error and keep the original pair.
 
 **Default off.** Standing cards, word search and explicit names work without a query model. The worker indexing memories does not by itself authorize sending a person's current message anywhere. To try semantic lookup with invented text:
 
-1. Set `PILOT_READER=on`, `PILOT_INSTANCE`, the one authorized `PILOT_SPACE` (32 hex), `PILOT_SEMANTIC_RECALL=on`, `PILOT_EMBED_REVISION` and `PILOT_EMBED_MS=100` (1–150 ms). Install `model-embedding` with `set-model.sh` using the same model, endpoint and revision as the index. Legacy local processing still requires this separate reader binding with a different key and the same `PILOT_EMBED_MODEL`.
-2. Use the local overlay for local-only service. For **direct OpenAI cues**, the outbound overlay, `PILOT_ALLOW_OPENAI=yes` **and** `PILOT_CUE_OPENAI=yes` are all mandatory. A cloud generation role and local embeddings use the outbound overlay but keep `PILOT_CUE_OPENAI=no`. The cue switch must agree with the selected embedding provider. A reader without a worker can run with only the embedding binding and the matching overlay; use the provider-prefixed index from role mode. Reindex legacy data before switching index conventions.
+1. Set `PILOT_READER=on`, `PILOT_INSTANCE`, the one authorized `PILOT_SPACE` (32 hex), `PILOT_SEMANTIC_RECALL=on`, `PILOT_EMBED_REVISION` and `PILOT_EMBED_MS=100` (1–150 ms). Install `model-embedding` with `set-model.sh` using the same model, endpoint and revision as the index.
+2. Use the local overlay for local-only service. For **direct OpenAI cues**, the outbound overlay, `PILOT_ALLOW_OPENAI=yes` **and** `PILOT_CUE_OPENAI=yes` are all mandatory. A cloud generation role and local embeddings use the outbound overlay but keep `PILOT_CUE_OPENAI=no`. The cue switch must agree with the selected embedding provider. A reader without a worker can run with only the embedding binding and the matching overlay.
 3. Recreate, test a paraphrase with no shared keywords, then hide recall and confirm no provider request. Only this space can use the cue model. Other linked spaces can still receive ordinary cards and word search. The embedding request contains the current cue, not the prior exchange. Failure or timeout can leave only lexical results and standing cards. A timeout cannot recall an already sent message. The budget is for waiting; late vectors are discarded. Check suitability before using a distant endpoint.
 
-`PILOT_SEMANTIC_THEMES` is independent: it compares themes while dreaming, not incoming cues. Keep it off unless authored text may go to both configured recipients. To return to network-free reads, turn off semantic recall, cue approval, processing, incremental reuse and semantic themes; clear the incremental parameters, reset OpenAI approval, and recreate on the base file alone.
+`PILOT_SEMANTIC_THEMES` is independent: it compares themes while dreaming, not incoming cues. Keep it off unless authored text may go to both configured recipients. To return to network-free reads, disable semantic recall and cue approval.
+If you no longer need the worker, follow the [web-only reset](#disable-stop-and-roll-back)
+and re-enable just the reader on the base file.
 
 ### Scheduled dreaming and cost
 
-`PILOT_SIMILARITY=0.56` sets the worker's neighbour threshold (greater than 0, at most 1); it is not a recall or permission threshold. Blank `PILOT_DREAM_SECONDS` means no periodic dreams, not a disabled worker: intake and owner-requested dreams still run. To reuse exact eligible first-pass work within a worker, set all of these, for example:
+A running worker handles **Dream now** even with no schedule. It waits for
+pending intake, then reviews the current interpretations, including archived
+ones. It can reuse exact first-pass reductions and theme comparisons from its
+last successful pass and valid salience assessments. No old card becomes new
+evidence. Review the owner-only journal, foundation fields, themes and citations.
+A successful dream records reflection calls, reused batches and reused pairs.
+If a run fails, check the dream history, settings and budget before requesting
+another. A terminal failure can block further automatic dreams in that worker.
+
+**Full rebuild** bypasses the salience and reduction caches and rechecks
+surviving journal candidates. It can cost more. It does not reinterpret or
+delete reports, reset starting values or rewrite earlier revisions. Adjustments to learned
+text expire when that card is replaced. Cancel either
+pending request with **Cancel dream** under **Collection, recall & dreaming**.
+Cancellation cannot recall a request already sent to a provider.
+
+These are the defaults, not extra steps to enable reuse:
 
 ```dotenv
-PILOT_DREAM_SECONDS=86400
-PILOT_INCREMENTAL=on
-PILOT_DREAM_REVISION=synthetic-v1
-PILOT_FULL_EVERY=7
+PILOT_DREAM_SECONDS=
+PILOT_DREAM_REVISION=notebook
+PILOT_FULL_EVERY=10
 PILOT_REFLECTION_LIMIT=512
+PILOT_SIMILARITY=0.56
 ```
 
-The interval is seconds since the last successful dream (1–31536000), not a
-wall-clock appointment. An initial dream can run immediately. Use 1–80 ASCII
-letters, digits or `_.:-` for `PILOT_DREAM_REVISION`. Change it when backend
-behavior changes. Use 2–30 for the full-pass cycle and 1–100000 for the
-reflection generation ceiling. The limit includes reflection retries but
-**not** intake, salience scoring, embeddings or all other costs. Set provider
-spending controls separately.
+- Leave `PILOT_DREAM_SECONDS` blank for owner requests only. To opt into
+  periodic dreams, set 1–31536000 seconds since the last successful dream,
+  e.g. `86400` for a day. A first or overdue dream can run immediately. The
+  same reuse rules apply to owner requests and scheduled dreams.
+- `PILOT_DREAM_REVISION` is a nonsecret model/transport revision (1–80 ASCII
+  letters, digits or `_.:-`). Change it when behavior changes. The private
+  reduction cache expires after seven days or `PILOT_FULL_EVERY` successful
+  cycles (2–30). Restarting loses this cache. A periodic refresh of reductions
+  is not an explicit full rebuild of salience.
+- `PILOT_REFLECTION_LIMIT` caps new reflection generations per dream (1–100000),
+  including retries after concurrent changes. It does **not** cap intake,
+  salience scoring, embeddings or total cost. Set spending controls separately.
+  Size the limit for a cold start, not just a warm dream: on 5,000 invented
+  interpretations, `tests/dream_scale.py` used 644 cold reflection calls and
+  172 warm with its deterministic responders and raised test ceiling. Real
+  costs depend on the evidence, roles and output. A limit failure publishes
+  nothing; review the budget before requesting another dream.
+- `PILOT_SIMILARITY` sets the worker’s neighbor threshold (greater than zero,
+  at most one), not a recall or permission threshold.
 
-Restarting, a manual request or a failed cycle can invalidate reuse. No cache
-substitutes an old card for a new review. To disable reuse, clear
-`PILOT_DREAM_REVISION` and `PILOT_FULL_EVERY` and set `PILOT_INCREMENTAL=off`.
+#### Standalone worker
+
+Use the matching checkout and Python environment, not a second process beside
+an active pilot worker. Stop that worker and use the same space, bindings and
+`OBSERVATORY_*` environment as in [Changing the embedding space](#changing-the-embedding-space).
+Set the four environment variables only; do not run `reindex` just to start a
+worker. This all-local example spells out the optional overrides. Omit all
+three to use the same defaults. Only `run --dream-seconds N` adds a schedule.
+
+```sh
+.venv/bin/python -m observatory.memory_worker "${SPACE_ID:?}" run \
+  --model-keys "${KEY_DIRECTORY:?}" \
+  --dream-revision notebook --full-every 10 --reflection-limit 512
+```
+
+For a **one-shot full rebuild** instead, stop `run` and use `dream`:
+
+```sh
+.venv/bin/python -m observatory.memory_worker "${SPACE_ID:?}" dream \
+  --model-keys "${KEY_DIRECTORY:?}" --reflection-limit 512
+```
+
+`run`, `dream`, `drain` and `reindex` share an exclusive per-space lock and
+require all ten bindings. For any direct OpenAI binding, add `--allow-openai`
+only after approval. `--semantic-themes` on `run` or `dream` also requires
+authorization for the owner’s theme text.
 
 ## Disable, stop and roll back
 
@@ -489,7 +510,7 @@ a forced shutdown is not a clean backup. Disconnect any model endpoint from
 the project network and run `down` with that same file combination.
 
 For a web-only restart set all of the following in the private env file;
-leaving stale cue or incremental switches can prevent startup:
+leaving stale cue or provider switches can prevent startup:
 
 ```dotenv
 PILOT_READER=off
@@ -500,9 +521,6 @@ PILOT_SEMANTIC_THEMES=off
 PILOT_SEMANTIC_RECALL=off
 PILOT_CUE_OPENAI=no
 PILOT_ALLOW_OPENAI=no
-PILOT_INCREMENTAL=off
-PILOT_DREAM_REVISION=
-PILOT_FULL_EVERY=
 PILOT_DREAM_SECONDS=
 ```
 
@@ -520,6 +538,6 @@ data. Revoke provider credentials separately if needed.
   pool. Check modes, private sockets, no published ports and bridge membership.
 - Roll back offline. Preserve the candidate pair. Switch back to the previous
   checkout, exact image, settings, plugin and matched original or restored
-  config **and** data. Backups can resurrect old grants or withdrawn data.
+  config **and** data. Backups can resurrect old permissions or withdrawn data.
   Rotate keys, reconcile withdrawals and review pending work with web only.
   Test read-only before further opt-in. Newer changes are not replayed.

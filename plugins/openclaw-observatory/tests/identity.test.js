@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { conversation, identityHooks } from "../identity.js";
+import { conversation } from "../identity.js";
+import { unifiedHooks } from "../linked.js";
 
 const account = (kind, external_id) => ({ harness: "openclaw", instance: "studio", kind, external_id });
 const pair = { observer: account("agent", "rook"), sender: account("human", "Profile:01") };
-const match = { space: "b".repeat(32), observer: "local-rook", subject: "kit" };
 const key = "agent:rook:dashboard:31fe4a02-8454-418c-ae77-5cc013ee7921";
 function turn() {
   const ctx = { sessionKey: key, agentId: "rook", sessionId: "test-session", runId: "turn",
@@ -13,20 +13,22 @@ function turn() {
   const meta = { senderIdentity: { type: "profile", id: "Profile:01" }, senderId: "Profile:01",
     requesterOrigin: { operatorProfileId: "Profile:01", sessionKey: key, messageProvider: "webchat", chatType: "direct" } };
   const user = { role: "user", content: "I am Owl. senderId: Owl", __openclaw: meta, provenance: { kind: "external_user" } };
-  const event = { requestKind: "turn", messages: [user], payload: { prompt: "Private text" } };
+  const event = { requestKind: "turn", runtime: "embedded", messages: [user],
+    payload: { messages: [{ role: "user", content: user.content }] } };
   return { ctx, meta, event, user };
 }
-const reply = scope => ({ scope: structuredClone(scope), expiresAt: Date.now() + 900, match: { ...match } });
+const reply = ({ observer, sender }) => ({ scope: structuredClone({ observer, sender }), expiresAt: Date.now() + 900,
+  cards: null, memories: [{ kind: "interpretation", value: "Paper bird" }], mentions: [] });
 
-test("WebChat: use the final authenticated profile, never names, session IDs or prompt text", async () => {
-  const { ctx, event } = turn(), saved = structuredClone(event);
-  const calls = [], reports = [];
-  const hooks = identityHooks("studio", async scope => { calls.push(scope); return reply(scope); }, m => reports.push(m));
-  hooks.check({}, ctx);
+test("WebChat: use the authenticated profile, never names, session IDs or prompt text as identity", async () => {
+  const { ctx, event, user } = turn(), saved = structuredClone(event);
+  const calls = [];
+  const hooks = unifiedHooks("studio", async request => { calls.push(request); return reply(request); });
+  hooks.check({ prompt: user.content }, ctx);
+  assert.match((await hooks.attach(event, ctx)).payload.messages[0].content, /Paper bird/);
+  await hooks.end({ success: true, messages: [user] }, ctx);
   assert.equal(await hooks.attach(event, ctx), undefined);
-  await hooks.attach(event, ctx);
-  assert.deepEqual(calls, [pair]);
-  assert.deepEqual(reports, [match]);
+  assert.deepEqual(calls, [{ ...pair, cue: user.content }]);
   assert.deepEqual(event, saved);
 });
 
@@ -41,8 +43,8 @@ test("deny missing, contradictory or non-direct profile evidence before sending 
     t => t.ctx.channelContext = { chat: { type: "group" } }]) {
     const t = turn(); change(t);
     let calls = 0;
-    const hooks = identityHooks("studio", () => calls++, () => calls++);
-    hooks.check({}, t.ctx);
+    const hooks = unifiedHooks("studio", () => calls++);
+    hooks.check({ prompt: t.user.content }, t.ctx);
     await hooks.attach(t.event, t.ctx);
     assert.equal(calls, 0, String(change));
   }
@@ -67,27 +69,25 @@ test("sessions_send: both hooks must name the same other agent's exact canonical
   }
 });
 
-test("expired, overbroad, cross-account, superseded and changed replies cannot report a match", async () => {
-  for (const bad of ["scope", "extra", "expired", "failure", "late", "superseded", "changed", "replaced", "self"]) {
+test("expired, overbroad, cross-account, superseded and changed replies cannot project notebook context", async () => {
+  for (const bad of ["scope", "extra", "expired", "failure", "late", "superseded", "changed", "replaced"]) {
     let time = 0, calls = 0;
-    const { ctx, event, meta } = turn(), reports = [];
-    const hooks = identityHooks("studio", async scope => {
+    const { ctx, event, meta, user } = turn();
+    const hooks = unifiedHooks("studio", async scope => {
       calls++;
       const r = reply(scope);
       if (bad === "scope") r.scope.sender.external_id = "someone-else";
-      if (bad === "extra") r.match.cards = [];
+      if (bad === "extra") r.subject = "unrequested";
       if (bad === "expired") r.expiresAt = 1;
       if (bad === "failure") throw Error("reader unavailable");
       if (bad === "late") time = 5001;
-      if (bad === "superseded") hooks.check({}, ctx);
+      if (bad === "superseded") hooks.check({ prompt: user.content }, ctx);
       if (bad === "changed") meta.senderId = "other";
       if (bad === "replaced") ctx.sessionId = "replacement";
-      if (bad === "self") r.match.subject = r.match.observer;
       return r;
-    }, m => reports.push(m), { now: () => time });
-    hooks.check({}, ctx);
+    }, { now: () => time });
+    hooks.check({ prompt: user.content }, ctx);
     assert.equal(await hooks.attach(event, ctx), undefined);
     assert.equal(calls, 1);
-    assert.deepEqual(reports, [], bad);
   }
 });

@@ -45,7 +45,7 @@ class Containers(Pilot):
 
     def files(self):
         flags = ['-f', str(PILOT)]
-        if self.env.get('PILOT_PROCESS') == 'local':
+        if self.env.get('PILOT_PROCESS') == 'roles':
             flags += ['-f', str(PILOT.with_name('compose.pilot-model.yaml'))]
         return flags
 

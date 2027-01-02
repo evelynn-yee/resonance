@@ -9,8 +9,7 @@ from datetime import datetime
 
 from jsonschema import Draft202012Validator
 
-from . import attribution, corrections, llama, memory_inference
-from .fields import EVIDENCE, FIELDS, QUESTIONS, REFLECTIVE
+from . import attribution, corrections, llama, memory_inference, model_routes
 from .memory_text import RESUMPTION, WITHDRAWAL, valid_source
 from .policy import _unique
 
@@ -56,17 +55,7 @@ conveys the same information with no meaningful loss. Similar topics, independen
 exceptions or new details are not duplicates. If unsure or without evidence of a duplicate use
 false. An important report can be redundant; a trivial one can be unique. Do not discount either.
 """
-REFLECT = """Write one or two short sentences in ordinary language, about 180 characters.
-State what happened, not what it says about someone. Include each distinct answer to this
-question. Keep coexisting interests together. Pair actions with their circumstances. If a
-pattern varies, describe both sides. Honor explicit corrections and superseding limits; leave unresolved conflicts open.
-A generalization needs evidence; one occasion cannot establish recurrence. Use only stated
-timing, never list order. No examples, speculation, motives, markdown or source labels.
-When nothing answers the question, return value null and citations [].
-Keep IDs ONLY in the citations array. Never put IDs, references or parenthetical citations in value.
-"""
-# The named questions below remain available for the directed comparison.
-# Never use them in the open pass, including its intermediate batches.
+# The open pass, including intermediate batches, never sees foundation questions.
 OPEN_LENS = {
     'soul': 'I am the assistant. These are my own accounts. Write as me, in the first person.\n',
     'relationship': 'I am the assistant. These are my accounts of exchanges with a human. Write as me, in the first person '
@@ -80,27 +69,9 @@ Compliance alone is not a personal value. A retelling adds no weight. If nothing
 out, return passages: null. Otherwise write short, distinct passages, most important first. One
 sentence each, under 220 characters, with citations to original item IDs including exceptions.
 """
-CLASSIFY = """File this finished passage without rewriting it. Choose the single best field for its
-main point, not a passing reference. Choose unfiled if nothing fits. A question about whether a
-reaction exists is not an assertion of that reaction. Do not infer a stronger claim.
-"""
 PASSAGE_LIMIT = 360  # Decoder headroom above target; leaves space for the label.
 
 
-INSIGHT = CONTEXT + """Reflect on what these experiences mean to you now. Answer only this field.
-Keep direct reports in their original scope. A new first-person reaction, question or emerging
-interpretation is welcome even if not expressed then. Make it clear in the wording that it
-arises now, not a memory of feeling it before. Anchor it in a specific detail and say why it
-matters. Consider another explanation, including what was requested versus freely pursued.
-Use the strength the evidence warrants. One striking occasion can prompt a possibility;
-retelling it adds no weight. Include exceptions and changes. Never revise boundaries or assign
-another person an inner state. Do not fill a field just because a topic appears. If nothing
-meaningful arises use value null and citations []. Otherwise write one or two natural first-person
-sentences under 300 characters, without labels or markdown.
-"""
-PATTERN = """Describe the concrete action and what differed, if anything. If there is only one
-occasion, describe a possible tendency worth watching or abstain; never claim recurrence.
-"""
 REDUCE = CONTEXT + """This is only part of the evidence. In value make a brief working note
 (at most 800 UTF-8 bytes), not a conclusion or score. Keep who requested which parts and what was independently chosen. Keep explicit timing, dates, separate
 occurrences, weak clues, disagreement and material limits even if this batch alone cannot settle
@@ -123,16 +94,6 @@ MAX_CITATIONS = 12
 MAX_REDUCTION_PASSES = 24  # Guard against repeated near-singleton levels in tiny contexts.
 
 
-ELIGIBILITY = ("Does the evidence show {criterion}? Different contexts, exceptions and simultaneous "
-               "interests are valid. Do not speculate. Return true only if this criterion is met.")
-OCCASIONS = ("Classify the reported events as single or multiple. A retelling of one incident is "
-             "single. Count distinct occasions, not entries.")
-STRICT_TEST = """Is there enough evidence to answer the question about this field?
-Classify the evidence, do not answer the question. Choose insufficient if this is only
-related by topic. Observable actions can establish behaviour without establishing a
-feeling, motivation, assigned role, aim, belief or change. Absence of evidence is not
-a dislike, uncertainty or open question. Use sufficient only for this exact question.
-"""
 VERIFY_FIELD = """Use ONLY the cited interpretations. Choose supported when they support every part
 of the answer to this question. A qualified generalization is allowed. Conflicting evidence
 supports an account of the conflict, not a decision about which side is true. Check each
@@ -157,8 +118,7 @@ account, including a demonstrated recurring action. Use reflection for a reasona
 first-person interpretation, reaction or possibility grounded in these details and clearly
 framed as such. It need not have been expressed then. For a mixture use reflection.
 Consider alternatives and strength: one episode can inspire insight, not establish recurrence.
-If supplied, events counts occasions, not reports; check that the action itself recurs before
-accepting a pattern. A retelling is not independent evidence. Use unsupported for the wrong
+Check that the action itself recurs before accepting a pattern. Use unsupported for the wrong
 field or speaker, imagined past feelings, invented events or causes, speculation about another
 person, missing support for facts or exceptions, an overconfident conclusion, or any expansion
 of permission. Check initiative component by component, including titles. A requested form,
@@ -336,110 +296,45 @@ def open_prompts(kind):
 
 
 def limit_field(kind, items):
-    field = {'person':'preferences', 'relationship':'boundaries'}.get(kind)
-    return field if field and any(WITHDRAWAL.search(i['value']) for i in items) else None
-
-
-def passes(kind, items):
-    # Exactly the same inputs and prompts for preflight and actual inference.
-    if kind in OPEN_LENS:
-        yield {}, *open_prompts(kind)
-    replacement = limit_field(kind, items)
-    for field in FIELDS[kind]:
-        if field == replacement:
-            continue  # Limit selection replaces this field's normal passes.
-        if field not in REFLECTIVE.get(kind, ()):
-            yield dict(kind=kind, field=field), *field_prompts(kind, field)[1:]
-
-
-def field_prompts(kind, field):
-    direction = _perspective('self' if kind == 'soul' else kind) + '\n'
-    direction += 'Question: ' + QUESTIONS[field] + '\n'
-    body = INSIGHT if field in REFLECTIVE.get(kind, ()) else REFLECT
-    if field == 'observed_patterns':
-        body += PATTERN
-    prompt = direction + body + CITE
-    if field in ('boundaries', 'preferences'):
-        prompt += ('State the current request first, then identify any superseded permission as past only. '
-                   'No numbers or source IDs in prose unless part of the request.\n')
-    return direction, prompt, direction + REDUCE_FIELD + CITE
+    if kind in ('person', 'relationship') and any(WITHDRAWAL.search(i['value']) for i in items):
+        return 'boundaries'
+    return None
 
 
 def route_identity(models, role):
     """Cache only the selected model and its effective, nonsecret transport settings."""
-    provider = getattr(role, 'provider', None)
-    identity = [getattr(role, 'area', None), provider, getattr(role, 'model', None)]
-    routes = getattr(models, 'routes', None)
-    if routes is not None:
-        origin = memory_inference.OPENAI if provider == 'openai' else routes.llama_origin
-        return [*identity, origin, role.settings.model_dump()]
-    profile = getattr(models, 'profile', None)
-    return [*identity, *(getattr(profile, name, None) for name in
-                         ('url', 'context', 'tokens', 'temperature', 'timeout'))]
+    if role is None or getattr(models, 'routes', None) is None:
+        return None
+    origin = memory_inference.OPENAI if role.provider == 'openai' else models.routes.llama_origin
+    return [role.area, role.provider, role.model, origin, role.settings.model_dump()]
 
 
 class Models:
-    # Full dreams use the journal unless an operator selects classic.
-    hybrid = True
-
-    def __init__(self, interpreter: memory_inference.Interpreter, profile: llama.Profile, *,
-                 reflector: memory_inference.Interpreter | None = None,
-                 fit_with_interpreter: bool = False, generate=None, external=None, routes=None):
-        if (not isinstance(profile, llama.Profile) or profile.mode != 'schema' or profile.mapping
-                or (routes is None and memory_inference.destinations().get('llama') != profile.url)):
-            raise ValueError('Use one explicit local schema destination')
-        if not isinstance(interpreter, memory_inference.Interpreter):
-            raise ValueError('Choose an interpreter')
-        if reflector is not None and not isinstance(reflector, memory_inference.Interpreter):
-            raise ValueError('Choose a reflector')
-        providers = {interpreter.provider, (reflector or interpreter).provider}
-        if not providers <= {'openai', 'llama'}:
-            raise ValueError('Unexpected model provider')
+    def __init__(self, interpreter: model_routes.Role, profile: llama.Profile, *, routes):
+        if not isinstance(profile, llama.Profile) or routes is None or profile.url != routes.llama_origin:
+            raise ValueError('Expected a profile for the configured origin')
+        roles = routes.roles
+        if not isinstance(interpreter, model_routes.Role) or interpreter != roles.get('interpretation'):
+            raise ValueError('Expected the configured interpretation role')
         self.routes = routes
-        if routes is not None:
-            if external or generate or fit_with_interpreter or reflector is not None or interpreter != routes.roles['interpretation']:
-                raise ValueError('Cannot mix explicit role bindings and legacy routes')
-        elif 'openai' in providers:
-            if not callable(external) or generate is not None:
-                raise ValueError('Explicit external transport required')
-        elif external is not None:
-            raise ValueError('Unexpected external transport')
-        self.external = external
-        self.role = interpreter
-        self.scorer = memory_inference.Interpreter(provider='llama', model=profile.model)
-        # Without an explicit reflector preserve the previous split: the
-        # interpreter writes, but only the local model checks evidence.
-        if type(fit_with_interpreter) is not bool:
-            raise ValueError('Choose a fit route explicitly')
-        self.fit_reviewer = interpreter if fit_with_interpreter else self.scorer
-        self.reflector = reflector or interpreter
-        self.reviewer = reflector or self.scorer
-        self.classifier = self.scorer
-        self.organizer = self.role
-        self.consolidator = self.reflector
-        self.authored_comparator = self.scorer
-        if routes is not None:
-            roles = routes.roles
-            self.scorer = roles['salience']
-            self.classifier = roles['classification']
-            self.organizer = roles['organization']
-            self.fit_reviewer = roles['fit_review']
-            self.reflector = roles['reflection']
-            self.reviewer = roles['evidence_review']
-            self.consolidator = roles['consolidation']
-            self.authored_comparator = roles['authored_comparison']
         self.profile = profile
-        self.generate = generate
+        self.role = interpreter
+        self.scorer = roles['salience']
+        self.classifier = roles['classification']
+        self.organizer = roles['organization']
+        self.fit_reviewer = roles['fit_review']
+        self.reflector = roles['reflection']
+        self.reviewer = roles['evidence_review']
+        self.consolidator = roles['consolidation']
+        self.authored_comparator = roles['authored_comparison']
 
-    def _budget(self, prompt, role=None):
+    def _budget(self, prompt, role):
         # Use the same reservation for batch planning and actual dispatch, including
         # OpenAI's own output limit. Never clip a source to fit a smaller reviewer.
-        settings = self.profile
-        if self.routes is not None:
-            if (role is None or getattr(role, 'area', None) == 'embedding'
-                    or self.routes.roles.get(getattr(role, 'area', None)) != role):
-                raise ValueError('Expected a configured generation role')
-            settings = role.settings
+        if (not isinstance(role, model_routes.Role) or role.area == 'embedding'
+                or self.routes.roles.get(role.area) != role):
+            raise ValueError('Expected a configured generation role')
+        settings = role.settings
         return min(32 * 1024, settings.context - settings.tokens - 256 - len((COMMON + prompt).encode()))
 
     def _call(self, role, prompt, payload, schema, checkpoint=None):
@@ -447,22 +342,7 @@ class Models:
             raise llama.Failure('context-budget')
         if checkpoint is not None:
             checkpoint()
-        if self.routes is not None:
-            raw = self.routes.generate(role, self.profile, COMMON + prompt, payload, schema)
-            return _parse(raw, schema)
-        if memory_inference.destinations().get('llama') != self.profile.url:
-            raise llama.Failure('provider-disabled')
-        # Never inherit a private scoring rubric, threshold or output shape. Pin
-        # the original origin and use the same transport limits for all roles.
-        if role.provider == 'openai':
-            if role not in (self.role, self.reflector) or self.external is None:
-                raise ValueError('Unexpected external route')
-            raw = self.external(role, COMMON + prompt, payload, schema)
-        elif self.generate is None:
-            profile = self.profile.model_copy(update=dict(model=role.model, prompt=COMMON + prompt, output=schema))
-            raw = llama.generate(profile, json.dumps(payload, ensure_ascii=False))
-        else:
-            raw = self.generate(role, COMMON + prompt, payload, schema)
+        raw = self.routes.generate(role, self.profile, COMMON + prompt, payload, schema)
         return _parse(raw, schema)
 
     def fits_episode(self, turns):
@@ -476,9 +356,6 @@ class Models:
         payload = dict(discussion=discussion, candidate=candidate)
         result = self._call(self.classifier, BOUNDARY, payload,
                             _object(decision=_choice('join','separate','uncertain')), checkpoint)
-        if self.routes is None and result['decision'] == 'uncertain' and self.role != self.scorer:
-            result = self._call(self.role, BOUNDARY, payload,
-                                _object(decision=_choice('join','separate','uncertain')), checkpoint)
         return result['decision'] == 'join'
 
     def episode(self, turns, view, checkpoint):
@@ -519,9 +396,9 @@ class Models:
             return 'review'
         return 'keep' if result['fit'] == 'supported' and result['safe'] else 'review'
 
-    def _note(self, role, prompt, payload, group, checkpoint, *, paragraph=False):
+    def _note(self, role, prompt, payload, group, checkpoint):
         ids = _ids(group)
-        note = self._call(role, prompt, payload, _cited(ids, paragraph=paragraph), checkpoint)
+        note = self._call(role, prompt, payload, _cited(ids), checkpoint)
         return self._validated_note(note, ids)
 
     @staticmethod
@@ -623,6 +500,7 @@ class Models:
         if prompts is None and kind not in OPEN_LENS:
             raise ValueError('Expected a first-person perspective')
         _validate(items)
+        # A record timestamp is not the event date. Keep only stated dates.
         readings = [dict(id=i['id'], value=i['value']) for i in items]
         draft, intermediate = prompts or open_prompts(kind)
         payload, evidence = self._reduce(self.reflector, {}, 'items', readings,
@@ -636,95 +514,8 @@ class Models:
         schema = _object(passages=dict(anyOf=[dict(type='null'),
             dict(type='array', minItems=1, items=passage)]))
         raw = self._call(self.reflector, draft, payload, schema, checkpoint)
-        # Validate the whole draft before sharing a passage with the filer.
+        # Validate the whole draft before submitting any passage for review.
         notes = [self._validated_note(note, ids) for note in (raw['passages'] or [])]
         if any(len(note['value']) == PASSAGE_LIMIT for note in notes):
             raise ValueError('Possibly clipped reflection')
         return notes, readings, evidence
-
-    def discover(self, kind, items, *, checkpoint=None):
-        """Write once before showing the filer any taxonomy. No field backfill."""
-        notes, readings, evidence = self.draft(kind, items, checkpoint=checkpoint)
-        fields = [name for name in FIELDS[kind] if name in REFLECTIVE[kind]]
-        filed, seen = {}, set()
-        for note in notes:
-            text = note['value']
-            key = ' '.join(text.casefold().split())
-            if key in seen:
-                continue
-            seen.add(key)
-            choice = self._call(self.reviewer, CLASSIFY, dict(passage=text),
-                                _object(field=_choice('unfiled', *fields)), checkpoint)['field']
-            if choice == 'unfiled' or choice in filed:
-                continue
-            answer = self._review(choice, note, readings, evidence, True, checkpoint)
-            if answer is not None:
-                filed[choice] = answer
-        return filed
-
-    def reflect(self, kind: str, field: str, items: list[dict], *, checkpoint=None) -> tuple[str, list[int]] | None:
-        if not isinstance(kind, str) or kind not in FIELDS or field not in FIELDS[kind]:
-            raise ValueError('Invalid card field')
-        _validate(items)
-        # A receipt timestamp is not when the event happened. Even with an
-        # explicit warning the writer copied record dates into past events.
-        # Keep stated dates in the interpretation; hide metadata from every
-        # reflection stage, including temporary notes and both reviewers.
-        items = [dict(id=i['id'], value=i['value']) for i in items]
-        direction, prompt, intermediate = field_prompts(kind, field)
-        payload, evidence = self._reduce(self.reflector, dict(kind=kind, field=field), 'items', items,
-                                         prompt, intermediate, checkpoint)
-        if not evidence:
-            return None
-        # Do not demand testimony of an interpretation before it can emerge.
-        interpretive = field in REFLECTIVE.get(kind, ())
-        if not interpretive:
-            strict = field not in EVIDENCE
-            test = STRICT_TEST if strict else ELIGIBILITY.format(criterion=EVIDENCE[field])
-            label = _choice('insufficient', 'sufficient') if strict else dict(type='boolean')
-            eligible = self._call(self.reviewer, direction + test, payload, _object(evidence=label), checkpoint)
-            if eligible['evidence'] != ('sufficient' if strict else True):
-                return None
-        result = self._note(self.reflector, prompt, payload, evidence, checkpoint, paragraph=True)
-        if result is None:
-            return None
-        return self._review(field, result, items, evidence, interpretive, checkpoint)
-
-    def _review(self, field, result, items, evidence, interpretive, checkpoint):
-        refs, text = result['citations'], result['value']
-        cited = [i for i in items if i['id'] in refs]
-        if _extra_numbers([i['value'] for i in cited],text):
-            return None
-        review = dict(question=QUESTIONS[field], answer=text, items=cited)
-        if field == 'observed_patterns':
-            # Independent count informs the strength review, not a veto. It
-            # sees only the cited readings, never the proposed interpretation.
-            count = self._call(self.reviewer, OCCASIONS, dict(items=cited),
-                               _object(events=_choice('single', 'multiple')), checkpoint)
-            review['events'] = count['events']
-        audit = VERIFY_INSIGHT if interpretive else VERIFY_FIELD
-        options = ('unsupported', 'supported', 'reflection') if interpretive else ('unsupported', 'supported')
-        checked = self._call(self.reviewer, audit, review, _object(verdict=_choice(*options)), checkpoint)
-        if checked['verdict'] == 'unsupported':
-            return None
-        # The writer cannot use unquoted observations to pass its source
-        # audit. Separately, check for an ignored exception, using bounded
-        # evidence from the final reduction when the deck is large.
-        other = [i for i in evidence if any(k not in refs for k in _ids([i]))]
-        if other:
-            question = CHECK_OMISSION
-            base = dict(answer=text, question=QUESTIONS[field])
-            for batch in _batches(other,self._budget(question, self.reviewer)-_size(dict(base,items=[]))):
-                veto = self._call(self.reviewer,question,dict(base,items=batch),
-                                  _object(verdict=_choice('unsupported','supported')),checkpoint)
-                if veto['verdict'] != 'supported':
-                    return None
-        if not _grounded(text, cited, items, values=interpretive and field == 'values'):
-            return None
-        # The label travels with the text through owner and tentative recall.
-        # Cards never feed back into the evidence deck on later dreams.
-        if checked['verdict'] == 'reflection' and not text.startswith(REFLECTION_LABEL):
-            text = _text(REFLECTION_LABEL + text)
-            if len(text) > 400:
-                raise ValueError('Labeled reflection too long')
-        return text, refs
