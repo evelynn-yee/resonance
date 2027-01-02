@@ -1,10 +1,13 @@
-# Forge 0.2.1 · synthetic pilot
+# Forge · development checkout
 
 Does the lesson transfer? Run controlled adapter experiments with a controller and a separate worker.
 
-[Resonance](../../README.md) · [Architecture](../../docs/architecture.md) · [Contracts](../../contracts/README.md)
+[Resonance source](https://gitea.evelynn.dev/binary-star-labs/resonance) · [Release notes](RELEASE.md)
 
-The Unraid controller owns experiments; the KDE neon worker owns the GPU. One source tree, two independent installs. No paid endpoint, external telemetry service, live Observatory connection, automatic promotion or deployment. Read RELEASE.md before the pilot.
+For the architecture and data contracts, open `docs/architecture.md` and
+`contracts/README.md` at the matching commit. Standalone ZIPs omit those files.
+
+The Unraid controller owns experiments; the KDE neon worker owns the GPU. One source tree, two independent installs. No paid endpoint, external telemetry service, live Observatory connection, automatic promotion or deployment. See RELEASE.md for the synthetic-only 0.2.1 pilot. Development builds still report 0.2.1; use the same revision on both machines.
 
 **Development importer:** use a reviewed Distillery ZIP. `synthetic:false` marks personal or mixed material, not permission to publish it. Use a trusted local worker and keep datasets and derived artifacts outside the checkout. Do not include credentials. Treat workers as trusted operators. Only the train/eval rows and experiment settings go to the agent, never the lineage file or a Distillery credential. Worker returns evaluation generations and adapter artifacts. Distillery withdrawal is NOT synchronized: manually withdraw the matching bundle ID here too.
 
@@ -12,7 +15,7 @@ The Unraid controller owns experiments; the KDE neon worker owns the GPU. One so
 
 ## 1 · Unraid controller
 
-Start in apps/forge in a clean checkout or a new standalone directory. Keep dotfiles. Use Docker Compose v2, a local pool outside mover activity and a separate writable folder (not /mnt/user, SMB or NFS). Edit env.example values in a **new .env**. Set a unique random OWNER_PASSWORD, for example the output of openssl rand -hex 24. Do not post the password or rendered config. Docker administrators can read it. Replace pool name and IDs as needed; verify using id nobody. Example only for a fresh directory:
+Start in apps/forge in a clean checkout or a new standalone directory. Keep dotfiles. Use Docker Compose v2, a local pool outside mover activity and a separate writable folder (not /mnt/user, SMB or NFS). Edit env.example values in a **new .env**. Set a unique random OWNER_PASSWORD of at least 16 printable ASCII characters, for example the output of openssl rand -hex 24. Do not post the password or rendered config. Docker administrators can read it. Replace pool name and IDs as needed; verify using id nobody. Example only for a fresh directory:
 
     umask 077
     cp -n env.example .env
@@ -31,7 +34,7 @@ Browse to http://127.0.0.1:8767 as owner. Use this exact URL for the agent too. 
 
 ## 2 · KDE neon desktop, CPU first
 
-Use the same revision on the desktop. Copy apps/forge including dotfiles to a new ~/forge directory (the service files expect this layout), or extract the matching standalone archive there. Use Python 3.12 or 3.13 on Linux x86-64 with venv, pip and several GB free. Only the desktop needs the trainer. In a terminal:
+On the desktop, copy `apps/forge` from a clean checkout of the same revision or extract the matching standalone archive. The service files expect `requirements.txt` and `deploy/` directly under `~/forge`. Never copy the controller’s `.env` or data to the worker. Use Python 3.12 or 3.13 on Linux x86-64 with venv, pip and several GB free. Only the desktop needs the trainer. In a terminal:
 
     cd ~/forge
     umask 077
@@ -53,7 +56,7 @@ Run in the foreground for the first pilot. The worker is outbound-only and disab
 
 ## 3 · Five-minute functional rehearsal
 
-1. Load the invented sample or export both train and eval examples from **different works** in Distillery. In Datasets import that ZIP. Compare the displayed ID against Distillery. No evaluation split? The export can be catalogued but is ineligible for training. Exact duplicate prompts, missing lineage, source overlap, non-synthetic flags and bad checksums are rejected. Verify related works and near duplicates upstream.
+1. In **Datasets**, choose **Add lamp & keyboard sample**. Alternatively, export invented train and eval examples from **different works** in Distillery and use **Import export**. Check the bundle ID and origin. A training-only ZIP can be catalogued but is ineligible for training. Forge rejects repeated prompts after case folding and whitespace normalization, missing lineage, source overlap between splits and bad checksums. Check related works and near duplicates upstream.
 2. Workshop → Tiny Qwen3, revision fixture-v1, LoRA, default settings. Queue. A job waits until a compatible worker accepts it. Manual accepts one job and disables itself. In Experiments check final step count and losses. Tiny is random, byte-based, CPU-only and deliberately emits token IDs: this proves plumbing, **not** conversational quality.
 3. Blind reviews → vote on each held-out prompt (tie is valid). The hidden ordering reveals after the last vote. Compare base, prompted base, adapter and prompted adapter. Notes and votes persist. Registry → download, verify SHA-256 against the UI, select a version then revert to base. Selection is per exact model/revision; reselect any prior eligible version to roll back. No runtime changes. Never load untrusted archives.
 4. Copy settings into a new run with more steps. Try pause, resume, checkpoint and hibernate. Pause holds VRAM; hibernate checkpoints at a safe boundary, exits the process and releases memory. Wait for sleeping AND verify the process is gone before gaming. Resume from Experiments and re-enable the worker. Cancellation invalidates the lease and stops the child at next contact, not necessarily immediately. No automatic retries of failed training; inspect the private log and copy settings for a fresh job.
@@ -118,7 +121,7 @@ Candidate image: PyTorch 2.8.0 + ROCm 6.4 wheels, isolated training subprocess. 
 
 Stop if any check fails. Do not enable unknown hardware. The agent reads AMD kernel sysfs telemetry (edge temperature, busy, VRAM, power when available) without an AMD SMI dependency. It picks the AMD render node with most VRAM. Check it matches the discrete card. Temperature missing or at limit blocks new GPU jobs. Default 80 °C edge requests hibernation, not a hardware thermal safeguard. Retain hardware protections. Check the worker and actual GPU load before unattended use.
 
-Choose a reviewed 40-character commit in the official model's Hugging Face history, check license and expected files, then explicitly stage public model weights. Requires network and disk; no private dataset goes to the Hub. Do not give the controller a Hub token. The cache command accepts only these model IDs. Example:
+Choose a reviewed 40-character commit in the official model's Hugging Face history, check license and expected files, then explicitly stage public model weights. Requires network and disk; no private dataset goes to the Hub. Do not give the controller a Hub token. Supervised jobs support `Qwen/Qwen3-4B-Instruct-2507` and `Qwen/Qwen3-8B` in addition to the CPU fixture. Qwen4 staging is for recovery only. Example:
 
     .venv/bin/python -m forge.worker cache Qwen/Qwen3-4B-Instruct-2507 COMMIT_SHA
 

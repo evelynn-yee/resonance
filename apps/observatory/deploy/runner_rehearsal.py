@@ -18,7 +18,7 @@ import container_rehearsal as host
 # files. Stream the same trusted fixture routines that run on a local host.
 PROBE = r'''
 from pathlib import Path
-import shutil, stat, sys, unittest
+import os, shutil, stat, sys, unittest
 from observatory import maintenance
 from contextlib import redirect_stdout
 from io import StringIO

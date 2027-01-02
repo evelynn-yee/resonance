@@ -1,6 +1,21 @@
 # Design decisions
 
-Read in order. Decisions 040–044 supersede the overlapping deployment, freshness, retirement and edit rules of earlier records.
+This log preserves the reasoning at the time of each decision, including
+experiments and superseded designs. For current behavior, start with the
+[architecture](../architecture.md) and [contracts](../../contracts/README.md).
+
+## How to read earlier decisions
+
+- **Cards and evidence:** 014 retired the parallel manual pipeline. Decisions
+  017, 023 and 037 describe schemas 20, 21 and 22. Owner adjustments (042)
+  affect presentation, not the learned record.
+- **Dreaming and recall:** 028–030 cover hybrid dreams, budgeting and journal
+  recovery. Decisions 038, 040 and 041 refine projection and freshness.
+- **Operations:** 031 covers offline upgrades. Decision 036 replaces the split
+  deployment in 034. Read 039 together with 043 for per-role models and the
+  separately authorized live cue route.
+- **Training handoff:** 044 adds exporter checks. Forge still validates every
+  imported ZIP independently.
 
 ## 001 · Keep facts outside model weights
 
@@ -105,7 +120,7 @@ before hosting independent users in one installation.
   is a separate operation because it creates another copy that corrections do
   not update. Data origin is not authorization to publish or train.
 
-**Next comparison:** same linked person, same task, first in WebChat and then
+**Proposed comparison at the time:** same linked person, same task, first in WebChat and then
 in a Discord DM and a guild. Compare no recall, partner-only recall and the
 old two-request selector. Check whether a correction carries over on the next
 turn, whether an unlinked same-name speaker inherits a fact, and whether the
@@ -238,7 +253,7 @@ unsupported evidence, leave the field unknown. On invalid output, abort the
 cycle. Do not confuse these cases. A novel numeric token is a conservative
 reason for review at intake or abstention at reflection; a model previously
 invented a worked example that even passed its own fit check. See [field
-experiments](experiments/reflection-prompts.md). These checks cost additional
+experiments](../experiments/reflection-prompts.md). These checks cost additional
 inference and do not certify a psychological conclusion.
 
 ## 020 · A qualified observation is not an unsupported claim
@@ -600,8 +615,8 @@ model identifiers never grant network access. Embeddings and classification may
 include raw text; semantic matching can expose owner wording to two roles.
 Keep both processing and matching off by default. Legacy local and existing
 standalone Gateway modes remain separate and available; Gateway-managed auth
-is not a substitute for a role key. The linked reader remains offline in the
-pilot. This decision covers the notebook worker, not a new scoring-web API,
+is not a substitute for a role key. At this stage the pilot reader used no query model; decision 043 adds
+separate opt-in semantic retrieval. This decision covers the notebook worker, not a new scoring-web API,
 Distillery, Forge, or permission to process any data.
 
 ## 040 · Hold stale cards regardless of intake path

@@ -47,14 +47,14 @@ function register(pluginConfig) {
   return hooks;
 }
 
-test("off by default; only a preflight and request hook; no capture", () => {
+test("off by default; synthetic modes register only preflight and request hooks", () => {
   for (const config of [undefined, {}, { mode: "off" }, { mode: "live" },
     { mode: "synthetic-identity", instance: "studio", discord: "all" }, { mode: "synthetic", discord: "direct" },
     { mode: "synthetic-identity" }, { mode: "synthetic-identity", instance: "" },
     { mode: "synthetic-active", instance: "studio" }, { mode: "synthetic", capture: true }]) assert.deepEqual(register(config), []);
-  assert.deepEqual(register({ mode: "synthetic-identity", instance: "studio" }).map(h => h.hookName),
-    ["before_prompt_build", "before_model_request"]);
-  assert.deepEqual(register({ mode: "synthetic" }).map(h => h.hookName), ["before_prompt_build", "before_model_request"]);
+  for (const config of [{ mode: "synthetic" }, { mode: "synthetic-active" }, { mode: "synthetic-identity", instance: "studio" }]) {
+    assert.deepEqual(register(config).map(h => h.hookName), ["before_prompt_build", "before_model_request"]);
+  }
 });
 
 test("episodes require an explicit unified capture configuration", () => {
@@ -162,7 +162,10 @@ test("unified: only the model request hook gets the bounded read budget plus val
     assert.deepEqual(register({ ...config, readTimeoutMs }), []);
   }
   for (const [settings, budget] of [[{}, 1500], [{ readTimeoutMs: 2000 }, 2000]]) {
-    const [build, request] = register({ ...config, ...settings });
+    const hooks = register({ ...config, ...settings });
+    assert.deepEqual(hooks.map(h => h.hookName).sort(),
+      ["agent_end", "before_model_request", "before_prompt_build", "llm_input"]);
+    const [build, request] = hooks;
     assert.equal(build.timeoutMs, 500);
     assert.equal(request.timeoutMs, budget + 200);
   }

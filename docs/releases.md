@@ -4,7 +4,9 @@ Use **one reviewed component tag** per release. Branch pushes never publish stab
 `develop` also has an independent, opt-in [beta channel](betas.md). Keep the Actions variable
 `PUBLISH_IMAGES=false` until the team has reviewed the workflow, checked the
 runner and approved a first release.
-Never tag the three imported pilot versions: the publisher refuses them.
+The publisher refuses the imported baselines `observatory/v0.5.0`,
+`distillery/v0.7.0` and `forge/v0.2.0`. Never reuse a published tag either.
+Development builds still report the pilot versions; record the exact commit.
 
 ## Rehearse without publishing
 
@@ -60,9 +62,12 @@ passes, failures and skipped gates separately; CPU CI covers neither.
 ## CI and publishing prerequisites
 
 - Enable Actions and Packages. Use a disposable Linux x86-64 `testing`
-  runner with Git, Node 20, Python 3.13 (python3, python3.13, venv, pip), outbound
-  dependency access and disk for CPU PyTorch. Pinned checkout resolves via
-  Gitea's configured actions source. Mirror that commit locally if required.
+  runner with SHA-256-capable Git, Node 20, Python 3.13 (python3, python3.13,
+  venv, pip), outbound dependency access and disk for CPU PyTorch. For
+  root-started jobs, provide
+  `setpriv` and [checkout access for UID/GID 1000:1000](../CONTRIBUTING.md).
+  Pinned checkout resolves via Gitea's configured actions source. Mirror that
+  commit locally if required.
 - Use a separate ephemeral `release` runner with the same tools, an
   isolated Docker daemon and a Debian trixie job image with root inside the job
   for installing docker-cli and docker-buildx. Never mount the host Docker
@@ -119,10 +124,13 @@ Check the mapping offline with `python3 scripts/images.py APP/vX.Y.Z HOST OWNER`
 Run `python3 scripts/test_release.py` for the offline release tests or
 `scripts/test` for these and the application suites. For a local rehearsal on
 a clean disposable Docker checkout, use e.g.
-`python3 scripts/release.py rehearse observatory git.example.org lab`.
-Use a fresh directory with `--output PATH` for subsequent runs.
+`python3 scripts/release.py rehearse observatory git.example.org lab/resonance`.
+Unlike `images.py`, the last argument must be `OWNER/REPOSITORY`. The default
+output is `artifacts/release`; choose a **nonexistent** directory with
+`--output PATH` for subsequent runs.
 
-After approval, enable publishing and push the new protected tag. The job
+After approval, set `PUBLISH_IMAGES=true` and push the new protected tag.
+Return it to `false` after the run, including on failure. The job
 runs tests and prepares a standalone ZIP, SHA-256 file and tested image IDs.
 It stages the two files on a draft, checks names and sizes, then pushes the
 exact-version images. It pulls each tag back and compares the
@@ -193,8 +201,9 @@ docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build --pull 
 
 The generated override points to the versioned registry image. Add the
 network override last if required. Without the registry override the usual
-source build still works. On the Forge worker host, pull the published
-training digest and give it the local tag expected by the worker:
+source build still works. For Docker GPU training only, pull the published
+Forge training image on the worker host and give it the local tag expected
+by the matching worker:
 
 ```sh
 docker pull HOST/OWNER/forge-training@sha256:DIGEST

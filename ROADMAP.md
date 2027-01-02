@@ -56,9 +56,10 @@ with disposable accounts. The scoring pilot is not this notebook. No live rollou
 - [x] Reviewed ZIP preflight against the independent importer. [Operator manual](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Home).
 - [ ] Validate model quality and costs on approved destinations; complete the target-host gates above.
 
-**Later, separate go/no-go:** M16 isolated read-only test with invented data,
-then separately approved shadow learning (requires a write-without-projection
-mode) and only then a supervised feedback loop. M17 is distinct developing agents.
+**Later decisions:** M16 starts with an isolated read-only test using invented
+data. Shadow learning requires separate approval and a mode that writes without
+projecting memories. Only then consider a supervised feedback loop. M17 explores
+how separate agents develop independently.
 Do not turn off existing memory, enable collection, or start a pilot by default.
 
 ## Local experiments and reproducible examples
@@ -75,8 +76,9 @@ Do not turn off existing memory, enable collection, or start a pilot by default.
 ## Published scoring and training pilots vs the notebook
 
 The standalone pilots are Observatory 0.5.1, Distillery 0.7.1 and Forge 0.2.1.
-Their packaging, release automation and registry checks do not ship the new
-notebook. Revalidate licenses, bundles, image builds, registry permissions,
+Those published versions predate the notebook. A [development beta](docs/betas.md)
+packages the application at its own commit, not the [private pilot stack](docs/pilot-deployment.md).
+Revalidate licenses, bundles, image builds, registry permissions,
 restores and host isolation at release time. Real worker pairing and ROCm
 hardware trials remain separate from the Observatory pilot.
 

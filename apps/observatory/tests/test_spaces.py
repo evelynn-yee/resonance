@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from observatory import identities, linked, main, spaces, storage
+from observatory import linked, main, spaces, storage
 from observatory.verify import verify
 
 

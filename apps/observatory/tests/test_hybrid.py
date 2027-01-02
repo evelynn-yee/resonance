@@ -1,6 +1,5 @@
 """Synthetic hybrid protocol, not a semantic evaluation."""
 import json
-import unittest
 from unittest.mock import patch
 
 from observatory import (dreaming, hybrid, incremental, learning, llama, memory_inference as mi,
@@ -187,7 +186,7 @@ class Hybrid(Setup):
         readings=[dict(id=x['id'],value=x['value']) for x in items]
         original=self.send
         for chosen in (0,2):
-            def answer(role,prompt,data,schema):
+            def answer(role, prompt, data, schema, chosen=chosen):
                 if 'restriction' in schema['properties']:return json.dumps(dict(restriction=chosen))
                 if 'current' in schema['properties']:return '{"current":true}'
                 self.assertNotIn('boundaries',data['questions'])

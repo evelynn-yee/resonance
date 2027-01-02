@@ -15,11 +15,16 @@ weights, access tokens and working profiles out of uploads, even when ignored.
   Basic authentication alone does not protect traffic. Protect .env files and backups.
 - Review endpoints and request bodies before switching away from scripted mode.
   A local server can still forward data elsewhere. Don't enable external providers
-  unless authorized to send the material and incur any cost.
+  unless authorized to send the material and incur any cost. Observatory’s
+  default Compose service does not start the notebook worker or connector
+  sockets. Before enabling those roles, review storage, capture, recall and
+  model destinations separately. See the [private pilot guide](docs/pilot-deployment.md).
 - Pair only trusted workers. Review the source of any weights or adapter.
   Never mount the Docker socket into an application container.
 - Stop services before copying state. Preserve matching code and data for rollback.
-  Treat exported bundles and derived adapters as separate copies when withdrawing data.
+  Withdrawing a source in Distillery does not notify Forge. Withdraw matching
+  bundles there too and account for downloaded ZIPs, worker checkpoints,
+  adapters and backups. Invalidation does not erase those copies.
 
 Report suspected issues privately to the repository owner, with the application,
 revision and a synthetic reproduction. Never include live logs, rendered Compose

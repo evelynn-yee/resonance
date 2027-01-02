@@ -11,8 +11,11 @@ scripts/bootstrap forge
 scripts/test forge
 ```
 
-With all environments installed, `scripts/test` runs the three suites, including
-the real Distillery-to-Forge bundle test. Set OBSERVATORY_PYTHON,
+With all environments installed, `scripts/test` runs the release and beta
+checks, then all three app suites. Naming apps runs only those suites. For
+bundle changes run `scripts/test distillery forge` to cover both applications
+and the real exporter/importer integration. The packaging checks read files
+from the Git index, not unstaged edits. Set OBSERVATORY_PYTHON,
 DISTILLERY_PYTHON or FORGE_PYTHON to absolute interpreter paths to reuse existing
 environments. Use RESONANCE_TEST_TMPDIR to select local temporary storage
 (default /tmp). Don't share a Python environment between the three apps.
@@ -28,6 +31,8 @@ limit. Non-root callers keep their existing identity.
 Optional: with Node, playwright-core and its matching Chromium installed, activate
 one application's venv, change into that application directory and run
 `TMPDIR=/tmp sh tests/browser.sh`. Keep the test ports 18765–18767 free.
+The [OpenClaw connector tests](plugins/openclaw-observatory/README.md#tests)
+require a separate local SDK and are not part of `scripts/test`.
 
 Before submitting a change:
 

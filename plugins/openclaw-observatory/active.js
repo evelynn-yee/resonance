@@ -63,7 +63,8 @@ function visible(content) {
 }
 
 // Never scan a flattened prompt, system instructions, tool results or summaries.
-// Require a contiguous previous exchange in both the source and the wire view.
+// Check the previous assistant first, then the user. A mismatch stops the
+// scan without discarding a reply already matched in both histories.
 function cues(event, origin) {
   const texts = [event.messages.at(-1).content];
   for (const [offset, role] of [[-2, "assistant"], [-3, "user"]]) {

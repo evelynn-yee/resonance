@@ -1,13 +1,29 @@
 # Observatory · Unraid handoff
 
-**Unreleased source, schema 22.** Published **0.5.1** is the synthetic scoring
-pilot, not this notebook build. Version strings and the local Compose image tag
-have not been bumped. Record the exact build; do not use a registry override
-or a floating image for this upgrade. For the published pilot, follow the
-README bundled with its release instead.
+**Development source · schema 22.** The published **0.5.1** scoring pilot does
+not include this notebook. Use the README inside that release for installation.
+The source version and local `observatory:0.5.1` tag still match the pilot;
+neither identifies a compatible database. Record the full commit and image ID.
 
-Observatory runs one FastAPI web service with SQLite WAL and two bind mounts.
-It does not train models or send data to Distillery. Choose a workflow:
+Choose **one** installation path:
+
+- **Source checkout:** [Fresh install](#fresh-install) below uses the ordinary
+  `compose.yaml`. It starts the web service only, on loopback port 8765 by default.
+- **Development beta ZIP:** verify the checksum, read `BETA.txt` and use the
+  supplied commit-tagged image, not `--build` or a stable registry override.
+  Copy `.env.example` to `.env`, set a new password and prepare separate mounts
+  as below, using the beta paths (`observatory-beta`) and port (18765).
+  Run `docker compose -p observatory-beta config -q`, then
+  `docker compose -p observatory-beta pull` and
+  `docker compose -p observatory-beta up -d --no-build`. Keep that project name
+  on subsequent commands. See `docs/betas.md` in the checkout.
+- **Private notebook rehearsal:** use the separate pilot guide in `docs/pilot-deployment.md`
+  or the source starter's own README. Its single container uses Unix sockets,
+  no published ports and optional supervised processes. The ordinary web ZIP
+  does not contain that launcher, its overlays or `set-model.sh`.
+
+Observatory uses SQLite WAL and separate config and data mounts. It does not
+train models or send data to Distillery. Choose a workflow:
 
 - **Dashboard** (`/`): run 18 preset cases offline or configure a llama.cpp
   scoring profile and review Inbox jobs. This sandbox does not feed the notebook.
@@ -25,11 +41,11 @@ demo; no private scoring policy, credentials or model weights are included.
 ## Schema 22 · new mounts
 
 Startup never migrates a database. For a stopped schema 20 or 21 installation,
-see the [offline upgrade and cold restore guide](../../docs/notebook-maintenance.md).
-For an isolated single-container notebook rehearsal see the [pilot guide](../../docs/pilot-deployment.md). Preserve previous configuration and
-data directories as a stopped pair with their matching build. Use **new empty
-paths** for both mounts. Never erase old data or edit a schema number to make
-it load. Recreate and check links explicitly. FTS5 is required.
+follow `docs/notebook-maintenance.md` in the matching checkout.
+Preserve both stopped directories and their matching build. For a fresh install,
+use **new empty paths** and create links explicitly. For a restore or upgrade,
+verify the new pair and review existing links before enabling access. Never
+erase old data or edit a schema number to make it load. FTS5 is required.
 
 The four memory values are original experience, original interpretation,
 mutable salience (0–100) and creation time. Supported mundane observations
@@ -38,15 +54,18 @@ unknown for each card field. It never treats earlier cards as fresh evidence.
 Optional compaction hides redundant readings behind an original example; it
 is reversible, off by default, and does not save disk space. At first use the
 trigger is 5,000 visible readings, target 3,500 and age floor 30 days. Pinning
-protects an interpretation from compaction. Restore disables compaction and
-releases all archive links. Archived readings still inform future dreams.
+protects an interpretation from compaction. **Restore all & turn off compaction**
+releases archive links; a cold backup restore preserves the compaction policy.
+Archived readings still inform future dreams.
 
 ## Memory notebook
 
 Full dreams now use [hybrid dreaming](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#hybrid-dreaming)
 by default. Check processing permissions for journal candidates before restarting.
 For the earlier taxonomy use `--classic` on `run` or `dream` in a classic space.
-Bare `--incremental` stays classic; use `--hybrid --incremental` for journal-aware reuse. No automatic worker launch.
+For standalone scheduled `run`, `--incremental` selects classic unless you also
+pass `--hybrid`. Supply the interval, revision, full-pass cycle and reflection
+limit. The private pilot launcher always selects hybrid when processing is on.
 
 [Episode capture](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first#conversation-episodes) is experimental
 and off by default. It requires **Allow episodes** rather than **Allow capture**,
@@ -54,14 +73,18 @@ plus explicit plugin and writer configuration. Use invented material only for
 now. The first [evaluation](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Study-episodes) found missed
 boundaries and unreliable transfer across topics.
 
-Choose **+ New space** for a stable observer ID. In **Contacts & linked
-accounts**, add local contacts, then link the observer's agent account and
+Choose **+ New space** for a stable observer ID. You can add starting values
+and a first contact at creation. In **Contacts, foundations & linked accounts**,
+add local contacts, then link the observer's agent account and
 partners' exact accounts. Display names and aliases do not authenticate anyone.
 Use **+ New report** for original wording only. Person means the contact's
 report; Soul and Relationship require the observer's own report. Confirm
 permission for storage and all configured processors. Inspect receipts,
 queue outcomes, interpretations, contextual scores, cited cards and dream runs.
-Correct or withdraw the source rather than editing a derived card.
+Use **View & edit card** to adjust or hide an eligible value. **Reset** removes
+an override. These edits change presentation, not evidence. Correct or withdraw
+the original report to fix a source error. Pending or held updates can withhold
+an affected card until review or a successful dream.
 
 Under **Collection, recall & dreaming**, pausing stops intake and processing,
 clears capture and cancels a pending dream, but leaves reads separate. Hiding
@@ -70,25 +93,28 @@ capture. These controls do not start services or recall requests already sent.
 The dashboard pause is independent.
 
 For an isolated development setup, see the [worker and connector guide](https://gitea.evelynn.dev/binary-star-labs/resonance/wiki/Memory-first)
-and [owner API](../../contracts/README.md#external-identity-mapping) in the
+and **Owner notebook** in `contracts/README.md` in the
 matching Resonance checkout. Only plugin mode `unified` with an explicit
 `OBSERVATORY_RECALL=unified` on the reader is supported. Old modes fail closed.
 Do not enable it on a production profile.
 
 ## Fresh install
 
-Use Docker Compose v2+ with build access to Python's image and PyPI. No host
-Python or GPU needed for the web service. Keep the extracted source outside the two mounts. Copy
-dotfiles too. In apps/observatory or the standalone directory run `cp -n .env.example .env`.
+For an ordinary **source** install use Docker Compose v2 with build access to
+Python's image and PyPI. No host Python or GPU is needed for the web service.
+Keep source outside the two mounts. Include dotfiles. In `apps/observatory`
+or the standalone directory run `cp -n .env.example .env`.
 Set `OBSERVATORY_PASSWORD` to a unique random ASCII password of 16+ characters
 (e.g. generate locally with `openssl rand -hex 24`). Log in as `owner`. Restrict
 access with `chmod 600 .env`. Never post it or a rendered Compose config.
-Match PUID and PGID to your directories
-(check `id nobody`; 99:100 is an example). Pick the actual local Unraid pool,
-not /mnt/user, SMB or NFS, and keep live appdata out of mover activity. Only
-for NEW paths, adjust and run as administrator:
+Set `PUID` and `PGID` to a dedicated non-root service account. Replace the
+sample shared IDs and set `CONFIG_PATH` and `DATA_PATH` to fresh private
+locations. Pick the actual local Unraid pool, not `/mnt/user`, SMB or NFS.
+Keep live appdata out of mover activity. Only for **new** paths, adjust and
+run as administrator:
 
-    install -d -m 0750 -o 99 -g 100 /mnt/cache/appdata/observatory/config /mnt/cache/appdata/observatory/data
+    # Replace 23001:23001 with the dedicated IDs configured in .env.
+    install -d -m 0700 -o 23001 -g 23001 /mnt/cache/appdata/observatory/config /mnt/cache/appdata/observatory/data
 
 The example binds 127.0.0.1:8765 on Unraid. Use a secure tunnel, or set BIND_IP
 to your Unraid LAN address on a trusted private network. HTTP Basic auth is NOT
@@ -98,14 +124,20 @@ environment secrets. Run one web process and at most one notebook worker per spa
 
 ## Start
 
+For the source checkout only, make sure the local `observatory:0.5.1` tag is
+not needed by another installation. Stop on a failed build; do not start an
+older image against the new mounts.
+
     docker compose config -q
-    docker compose up -d --build
+    docker compose build observatory
+    docker compose up -d --no-build --pull never
     docker compose ps
     docker compose logs --tail 40 observatory
 
 Open http://YOUR-UNRAID-IP:8765/ for a LAN bind, or the forwarded local address
-for a tunnel. Log in as owner. Readiness tests the application and storage, not
-the model. No active profile is expected initially.
+for a tunnel. Log in as owner. Readiness checks storage and the dashboard
+queue thread, not the model. No active profile is expected initially. The ordinary
+Compose service uses `restart: unless-stopped`; stop it explicitly for maintenance.
 
 ### Connect an existing llama.cpp server
 
@@ -114,7 +146,8 @@ the existing user-defined Docker bridge. For the bridge set SHARED_NETWORK in
 .env to its exact name and use the following form for **every** command:
 
     docker compose -f compose.yaml -f compose.network.yaml config -q
-    docker compose -f compose.yaml -f compose.network.yaml up -d --build
+    docker compose -f compose.yaml -f compose.network.yaml build observatory
+    docker compose -f compose.yaml -f compose.network.yaml up -d --no-build --pull never
 
 Use the server's Docker network alias and internal port, e.g.
 http://llama-server:8080. Localhost inside Observatory is not the model container.
@@ -142,7 +175,7 @@ can choose a destination in Profiles. Verify it before every live experiment.
    one observation or 18 synthetic fixtures with Compare checked. The bench uses
    the editor's current working copy, not necessarily the saved draft. It sends
    evidence, never reference answers, and displays flags, changes, latency and raw
-   output without creating jobs or records. Each comparison makes two requests,
+   output without creating jobs or records. Each compared case makes two requests,
    sequentially. The examples are generic sandbox versions, not the private suite.
    The run stops on invalid output. No tuning or selection is automatic.
 4. **Output:** select either a closed JSON Schema (required fields only; no
@@ -195,32 +228,41 @@ synthetic cases only. It does not accept external policy bundles.
 
 ### Cold backup and restore
 
-After draining or pausing work, stop the connector, every private reader,
-writer and worker, and the owner service. Disable automatic restarts. Copy
-**both complete mounts together**, including `spaces/`, WAL/SHM files and
-ownership. Secure the matching build, Compose files and environment with the
-backup. Example for default paths and a new private directory on a separate
-device (adjust both paths for existing installations):
+Pause both live scoring and notebook work. Stop the connector, reader,
+writer, worker and web service (`docker compose stop` for ordinary Compose).
+Disable restarts and verify clean shutdown. A web-only restart **can process
+queued scoring jobs** independently of notebook permissions. Keep network
+access blocked until destinations and pending jobs have been reviewed.
 
-    docker compose stop
-    base=/mnt/cache/appdata/observatory
-    dest=/mnt/backup/observatory-$(date +%Y%m%d-%H%M%S)
-    mkdir -m 0700 "$dest" && cp -a "$base/config" "$base/data" .env "$dest/"
+Use `docs/notebook-maintenance.md` in the
+matching checkout. For a standalone schema 22 source tree the same modules
+are included. From the app directory with Python 3.13 and `requirements.txt`
+installed, set `BUILD` to the recorded full lowercase commit or `sha256:` image
+ID and `CONFIG_PATH` and `DATA_PATH` to the actual stopped mounts in your shell.
+Use existing private parents and **unused** output paths outside the checkout.
+Do not source `.env` or include credentials in the snapshot.
 
-Check every copy succeeded. Keep the backup intact. Restore both directories
-to fresh paths for verification. In an isolated Compose project with the
-**matching build** and credentials, point `CONFIG_PATH` and `DATA_PATH` at
-those copies. Confirm the paths and exact image before running:
+```sh
+set -eu
+umask 077
+snapshot=/private/backups/observatory-001
+restored=/private/rehearsal/observatory-001
+python -m observatory.maintenance backup --stopped --build "${BUILD:?}" \
+  --config "${CONFIG_PATH:?}" --data "${DATA_PATH:?}" --output "$snapshot"
+python -m observatory.maintenance validate --stopped --build "$BUILD" --backup "$snapshot"
+python -m observatory.maintenance restore --stopped --build "$BUILD" \
+  --backup "$snapshot" --output "$restored"
+OBSERVATORY_CONFIG="$restored/config" OBSERVATORY_DATA="$restored/data" \
+  python -m observatory.verify
+```
 
-    docker compose run --rm --no-deps observatory python -m observatory.verify
-
-The verifier does not migrate. Use the pre-upgrade verifier for old backups,
-not this branch's verifier. Schema 22 checks the registry and spaces, SQLite
-integrity, foreign keys, memory indexes and referenced profiles. Stop on any
-error. Before starting a restored service, check destinations, permissions and
-links (a backup can restore revoked access). Check the instance name, diagnostic
-ID, active revision and a known job, then run a new diagnostic. Keep optional
-processes disconnected until you have tested a synthetic correction and withdrawal.
+Stop on any error. Never delete SQLite sidecars to pass a check. Compare
+`manifest_sha256` across steps and with a separately secured record. Never
+start on the snapshot. Restore disables capture, not recall or queued work.
+Check ownership, links, withdrawals, grants and known markers on the new pair
+before repointing **both** mounts while stopped. Restore with the matching
+build; the verifier does not migrate. Keep older schemas with their original
+builds unless following the separate schema 20/21 upgrade procedure.
 
 ### Unraid acceptance checklist (still requires Docker host)
 

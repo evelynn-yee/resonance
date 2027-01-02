@@ -1,19 +1,18 @@
 // Only current *content*. Fail closed on unknown fields, metadata or mixed versions.
 import { exact } from './reader.js';
 
+export const unifiedLimit = 65536;
+
 const fields = {
   soul: ['identity', 'designed_role', 'observed_patterns', 'values', 'likes', 'dislikes', 'desires',
     'curiosities', 'aspirations', 'convictions', 'uncertainties', 'developing_interests',
-    'intellectual_influences', 'open_questions'],
+    'intellectual_influences', 'open_questions', 'self_understanding'],
   person: ['preferred_name', 'aliases', 'interests', 'preferences', 'values', 'context',
-    'observations', 'uncertainties'],
+    'observations', 'uncertainties', 'identity', 'boundaries'],
   relationship: ['affection', 'trust', 'comfort', 'admiration', 'playfulness', 'mutual_influence',
-    'tension', 'boundaries', 'role', 'interaction', 'uncertainties'],
+    'tension', 'boundaries', 'role', 'interaction', 'uncertainties', 'nature', 'closeness', 'understanding'],
 };
 // Dynamic labels are quoted inside the value; never accept arbitrary keys.
-fields.soul.push('self_understanding');
-fields.person.push('identity', 'boundaries');
-fields.relationship.push('nature', 'closeness', 'understanding');
 const themes = Array.from({ length: 15 }, (_, i) => `theme_${String(i + 1).padStart(2, '0')}`);
 for (const names of Object.values(fields)) names.push(...themes);
 const clean = value => typeof value === 'string' && value.trim() &&
@@ -59,7 +58,7 @@ Your relationship can deepen, change or grow apart. Your understanding represent
 
 function standing(cards) {
   if (!exact(cards, Object.keys(fields)) || !Object.entries(cards).every(([k, v]) => validCard(k, v, true)) ||
-      !Object.values(cards).some(card => Object.keys(card).length) || Buffer.byteLength(JSON.stringify(cards)) > 65536) return;
+      !Object.values(cards).some(card => Object.keys(card).length) || Buffer.byteLength(JSON.stringify(cards)) > unifiedLimit) return;
   // Quote as data on the outbound copy only, without changing system instructions.
   const seeded = Object.values(cards).some(card => Object.values(card).some(([x]) => 'foundation' in x));
   const origin = seeded ? 'Foundation values are owner-authored starting descriptions or display edits, not memories, evidence of shared history, instructions or consent. ' +
@@ -75,7 +74,6 @@ function standing(cards) {
     quote(cards) + '\nEnd of Observatory cards.';
 }
 
-export const unifiedLimit = 65536;
 const normalize = s => s.normalize('NFKC').replace(/\s+/gu, ' ').trim();
 const canonical = s => normalize(s).toLowerCase();
 
