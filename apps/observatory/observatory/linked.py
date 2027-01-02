@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pydantic import Field, ValidationError
 
-from . import identities, spaces
+from . import diagnostics, identities, spaces
 from .handoff import millis
 from .private_reader import private_reader
 from .storage import Store
@@ -91,6 +91,8 @@ class LinkedReader:
         reply = dict(scope=pair.model_dump(), expiresAt=millis() + 900, **response)
         if len(recall.encode(reply)) > 65536:
             return None
+        if match and enabled and diagnostics.pilot is not None:
+            diagnostics.pilot.record_read(match.space, any(response[k] for k in ('cards', 'memories', 'mentions')))
         return reply
 
 

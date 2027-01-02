@@ -175,11 +175,26 @@ in responses. Text, IDs and derived history are still sensitive.
 
 - **GET base** returns `observer`, `people` (the [directory](#owner-directory-schema-22-unreleased)),
   `scope`, counts by receipt state (`events`) and current memory kind (`current`),
-  `vectors` (count), `compaction` and `controls`. Controls contain `generation`,
+  `vectors` (count), `compaction`, `health` and `controls`. Controls contain `generation`,
   `recall`, `capture`, `episodes`, `paused`, `requested`, `dream_mode` and
   `last_success`. New spaces permit recall but not capture; neither starts a
   connector. A pending request sets `requested` to 1 and `dream_mode`
   to `incremental` or `rebuild`; otherwise these are 0 and JSON `null`.
+- `health` is a per-space snapshot, not a readiness probe. `as_of` and the
+  latest current `last_interpretation` are UTC strings (null if no reading).
+  `retrying` and `failed` count pending and review receipts with recorded
+  processing errors, respectively. `failed_dreams` counts uncommitted attempts;
+  `dream` is null or the latest attempt's `finished`, `failed` (0/1),
+  `reflection_calls`, `reused_batches` and `reused_pairs` (null on failure).
+  The last success remains in `controls.last_success` (Unix seconds).
+- `health.pilot` is null outside the shared supervisor or when busy. Otherwise:
+  `started` (UTC), `services` (reader, writer and worker: `off`, `starting`,
+  `started` after the initial check), `reads` (`lookups`, `hits`, `last`,
+  `last_hit`), optional `writer` (null or `mode`, `scope`, `accepted`, `declined`),
+  `usage` by active model role (`calls`, `missing`, `input`, `output`) and
+  `incomplete` (meter dropped calls). Read and write times are nullable Unix
+  seconds. Only the bound notebook sees writer and usage information. These
+  counters reset on restart and are not part of a backup or a billing ledger.
 - **GET `/records?view=events|queue|interpretations|cards|dreams`** returns
   `{items,before}`. Use one view at a time. Pages contain up to 20 rows,
   newest first. Pass a non-null `before` for older results. Filter by `subject`

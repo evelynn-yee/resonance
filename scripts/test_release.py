@@ -101,8 +101,9 @@ auth = ("owner", os.environ["OBSERVATORY_PASSWORD"])
 with TestClient(app, follow_redirects=False) as client:
     headers = {"X-Observatory": "1"}
     sid = client.post("/api/v1/spaces", json={"agent":"test"}, auth=auth, headers=headers).json()["id"]
-    assert client.get(f"/api/v1/spaces/{sid}/notebook", auth=auth, headers=headers).json()["observer"] == "test"
     book = f"/api/v1/spaces/{sid}/notebook"
+    summary = client.get(book, auth=auth, headers=headers).json()
+    assert summary["observer"] == "test" and summary["health"]["pilot"] is None
     for action, expected in [('dream', 'incremental'), ('cancel', None), ('rebuild', 'rebuild')]:
         state = client.get(book, auth=auth, headers=headers).json()['controls']
         reply = client.post(book+'/controls', auth=auth, headers=headers,

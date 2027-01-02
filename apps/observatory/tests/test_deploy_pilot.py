@@ -124,6 +124,11 @@ class Pilot(PilotIO, unittest.TestCase):
                 self.request('web', base+'/links', dict(account=account, subject=account['external_id']))
             notebook = base+'/notebook'
 
+            def telemetry():
+                return self.request('web', notebook)['health']['pilot']
+
+            self.assertEqual(set(telemetry()['services'].values()), {'off'})
+
             def control(action):
                 gen = self.request('web', notebook)['controls']['generation']
                 return self.request('web', notebook+'/controls', dict(action=action, generation=gen))
@@ -134,12 +139,25 @@ class Pilot(PilotIO, unittest.TestCase):
         with self.service('web','reader'):
             self.assertNotIn('binding', read())
             read(status=403, key='writer')
+            self.assertEqual(telemetry()['reads']['lookups'], 1)
+            self.assertEqual(telemetry()['reads']['hits'], 0)
+            self.request('web', notebook+'/foundations', dict(subject='fern', kind='person', previous=0,
+                         fields={'preferences':'Paper birds'}, themes=[]))
+            self.assertTrue(read()['cards'])
+            self.assertEqual(telemetry()['reads']['hits'], 1)
+            self.assertNotIn('Paper birds', str(telemetry()))
         with self.service('web','reader','writer'):
+            self.assertEqual(telemetry()['reads']['lookups'], 0)
             control('allow')
             report = dict(pair, text='Paper birds.', event='b'*64, binding=read()['binding'])
             observe = '/local/v1/observe'
             self.request('writer', observe, report, key='reader', status=403)
+            self.assertIsNone(telemetry()['writer']['accepted'])
             self.assertEqual(self.request('writer', observe, report), {'accepted': True})
+            self.assertIsNotNone(telemetry()['writer']['accepted'])
+            self.assertFalse(self.request('writer', observe, dict(report, text='Changed.'))['accepted'])
+            self.assertIsNotNone(telemetry()['writer']['declined'])
+            self.assertNotIn(report['binding'], str(telemetry()))
             control('stop')
             self.assertNotIn('binding', read())
             self.request('writer', observe, dict(report, event='c'*64), status=403)
@@ -148,6 +166,14 @@ class Pilot(PilotIO, unittest.TestCase):
             control('pause')
         with self.service('web','reader','writer','worker'):
             self.assertEqual(self.request('web', notebook)['events'], {'pending': 1})
+            # The external health probe can win the race with the parent's
+            # first lock check by one startup polling interval.
+            deadline = time.monotonic()+5
+            while 'starting' in telemetry()['services'].values() and time.monotonic()<deadline:
+                time.sleep(.05)
+            self.assertEqual(set(telemetry()['services'].values()), {'started'})
+            self.assertIsNone(telemetry()['writer']['accepted'])
+            self.assertFalse(telemetry()['usage'])
             self.request('writer', observe, dict(report, event='d'*64), status=403)
             self.assertIsNone(read()['cards'])
         blue = self.root

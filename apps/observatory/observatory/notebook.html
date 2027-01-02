@@ -21,6 +21,19 @@
 <button id="openCard">View &amp; edit card</button></div>
 <section class="desk"><div id="status" class="nb-row"></div>
 <small id="clock"></small>
+<details id="health"><summary>Notebook health <small id="healthFlag"></small></summary>
+<dl id="healthRows"></dl>
+<p id="healthNote"></p>
+<h2 id="usageTotal"></h2>
+<small id="meterWarning" class="warn" hidden>Incomplete: the meter missed requests. Counts and estimates cover recorded calls only.</small>
+<div id="usageInfo" hidden>
+<p>Optional: enter USD per million tokens for each role. Use 0 for a free rate. Prices stay in this tab until you reload, switch spaces or restart the pilot.</p>
+<div id="roleCosts"></div>
+<p id="estimate" role="status"></p>
+<small>Uses reported tokens only. Flat rates ignore discounts, caching and other fees. Failed requests can have missing usage. This is not a bill or a spending limit.</small>
+</div>
+<p>Use Refresh for a new snapshot. Check Queue &amp; review or Dreams for individual records.</p>
+</details>
 <details id="directory"><summary>Contacts, foundations &amp; linked accounts</summary>
 <p>Space ID: <code id="spaceId"></code>. Names and aliases help you find people here. Only exact account links identify a speaker to a connector.</p>
 <p>Dream #0 · Start with a Soul for the observer, or a Person and Relationship for each contact. Foundations are optional.</p>

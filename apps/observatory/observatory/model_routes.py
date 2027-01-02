@@ -175,5 +175,5 @@ class Routes:
         local = profile.model_copy(update=dict(model=role.model, prompt=prompt, output=schema,
                                                context=s.context, tokens=s.tokens, timeout=s.timeout,
                                                temperature=s.temperature))
-        return llama.generate(local, json.dumps(payload, ensure_ascii=False), key=key,
+        return llama.generate(local, json.dumps(payload, ensure_ascii=False), key=key, area=role.area,
                               top_p=s.top_p, top_k=s.top_k, seed=s.seed)

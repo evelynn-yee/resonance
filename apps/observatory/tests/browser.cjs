@@ -38,6 +38,36 @@ const assert = require('node:assert/strict');
       return page.locator('#space').inputValue();
     }
     const firstSpace = await createSpace('rook');
+    const health = page.locator('#health');
+    await health.locator('summary').click();
+    await health.getByText(/Pilot activity unavailable/).waitFor();
+    await fits();
+    const summary = `**/api/v1/spaces/${firstSpace}/notebook`;
+    await page.route(summary, async route => {
+      const response = await route.fetch(), json = await response.json();
+      json.health.pilot = {started:'2026-01-01T11:00:00Z',services:{worker:'started',reader:'started',writer:'off'},
+        reads:{lookups:3,hits:1,last:120,last_hit:119},writer:null,
+        usage:{reflection:{calls:3,missing:1,input:1000,output:200},embedding:{calls:1,missing:0,input:50,output:0}}};
+      await route.fulfill({response,json});
+    });
+    await click('Refresh');
+    await health.getByText(/3 answered · 1 with context/).waitFor();
+    const rate = name => health.getByLabel(name+' USD per million');
+    await rate('reflection input').fill('2');
+    await rate('reflection output').fill('10');
+    await rate('embedding input').fill('0');
+    await health.getByText('Partial estimate: $0.004000 · 3 of 4 calls priced · 1 without usage').waitFor();
+    await fits();
+    await click('Refresh'); await ready.waitFor();
+    assert.equal(await rate('reflection input').inputValue(), '2');
+    await rate('reflection input').fill('-5');
+    await health.getByText(/1 of 4 calls priced/).waitFor();
+    await page.unroute(summary);
+    await click('Refresh'); await ready.waitFor();
+    await health.getByText(/Pilot activity unavailable/).waitFor();
+    assert.equal(await health.locator('input').count(), 0);
+    await health.locator('summary').click();
+    console.log('Notebook health: reported usage, missing costs, session reset and mobile layout');
     const account = async (harness, id) => {
       await page.fill('#linkHarness', harness);
       await page.fill('#linkInstance', 'Studio');

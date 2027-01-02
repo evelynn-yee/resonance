@@ -1,5 +1,6 @@
 """No live servers, credentials or environment inherited for routed requests."""
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 import httpx
 
-from observatory import hybrid, incremental, llama, memory_models as mm, memory_worker as cli, memory_store as ms
+from observatory import diagnostics, hybrid, incremental, llama, memory_models as mm, memory_worker as cli, memory_store as ms
 from observatory.model_routes import AREAS, Routes, Role, LOCAL, validate_origin
 
 APP = Path(__file__).resolve().parents[1]
@@ -74,6 +75,46 @@ class ModelRoutes(unittest.TestCase):
                 expected.append((url+'/v1/'+endpoint, 'Bearer invented-'+area))
             self.assertEqual(calls, expected)
             self.assertNotIn('invented-', repr(vars(routes)))
+
+    def test_pilot_counts_actual_transport_calls_and_reported_usage_only(self):
+        pilot = diagnostics.Pilot(multiprocessing.get_context('fork'), ['worker'], {'PILOT_SPACE':'a'}, AREAS)
+        self.enterContext(patch.object(diagnostics, 'pilot', pilot))
+        routes = self.bindings(['classification'])
+        brain = cli.routed_models(routes)
+        schema = mm._object(ok={'type':'boolean'})
+        def fake(req):
+            if req.url.path == '/v1/embeddings':
+                return httpx.Response(200, json=dict(model='fixture/shared', data=[dict(index=0,embedding=[3,4])],
+                    usage=dict(prompt_tokens=9)))
+            if req.url.path == '/v1/responses':
+                return httpx.Response(200, json=dict(model='fixture/shared', status='completed',
+                    output=[dict(type='message', role='assistant', content=[dict(type='output_text', text='{"ok":true}')])],
+                    usage=dict(input_tokens=34, output_tokens=5)))
+            if req.headers['authorization'].endswith('salience'):
+                return httpx.Response(503)
+            return httpx.Response(200, json=dict(model='fixture/shared',
+                choices=[dict(finish_reason='stop',message=dict(content='{"ok":true}'))],
+                usage=dict(prompt_tokens=11, completion_tokens=7)))
+        client = httpx.Client
+        with patch.object(httpx,'Client',side_effect=lambda **kw: client(transport=httpx.MockTransport(fake), **kw)):
+            model = routes.embedder('private-revision')
+            with model.client:
+                model.embed(['private phrase'])
+            for role in (brain.role, brain.classifier):
+                brain._call(role, 'private phrase', {}, schema)
+            with self.assertRaises(llama.Failure):
+                routes.generate(brain.scorer,brain.profile,'test',{},schema)
+            with self.assertRaises(llama.Failure):
+                routes.generate(brain.scorer,brain.profile,'x'*100000,{},schema)
+        self.assertEqual(pilot.snapshot('a')['usage'], {
+            'embedding': dict(calls=1, input=9, output=0, missing=0),
+            'interpretation': dict(calls=1, input=11, output=7, missing=0),
+            'classification': dict(calls=1, input=34, output=5, missing=0),
+            'salience': dict(calls=1, input=0, output=0, missing=1)})
+        pilot.record_usage('classification', {'input_tokens':True, 'output_tokens':-1})
+        self.assertEqual(pilot.snapshot('a')['usage']['classification']['missing'], 1)
+        self.assertEqual(pilot.snapshot('b')['usage'], {})
+        self.assertNotIn('private', str(pilot.snapshot('a')))
 
     def test_never_forward_after_failure_or_uncertainty(self):
         routes = self.bindings(['classification'])

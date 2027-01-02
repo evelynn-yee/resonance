@@ -73,9 +73,12 @@ and check that build's own image ID. Packaging is not a host rehearsal.
 
 Use `.gitea/workflows/observatory-pilot.yml`, **not**
 the release or publishing workflow. Review the full commit, image input and
-workflow first. On the isolated `release` runner, dispatch `workflow_dispatch`
-on `ci/observatory-pilot` or `main` with `revision` equal to that branch's full
-64-character commit ID. If the branch-only workflow isn't listed in the UI,
+workflow first. To rehearse the current development build, manually dispatch
+`workflow_dispatch` on protected `develop` using the isolated `release` runner.
+`main` and `ci/observatory-pilot` are also accepted. Set `revision` to the
+reviewed branch tip's full 64-character SHA-256 commit ID. If the branch moves
+before checkout, review the new tip before dispatching again.
+If the branch-only workflow isn't listed in the UI,
 the Gitea dispatch API takes the filename, branch ref and the same input. Do
 not change the default branch, run arbitrary PR code or relax runner policy.
 Verify the run's `head_sha`, the actual job conclusion and final rehearsal
@@ -237,6 +240,30 @@ without a reader or writer. Before stopping the service, use **Model setup**
 bindings, handles secrets, grants access or applies settings. Review all ten
 assignments and the shared origin for local models. For later changes, plan
 only the affected roles.
+
+### Read the health panel
+
+Open **Notebook health** in the selected space, then **Refresh**. Check the
+permission, the service startup result and the last observed activity separately.
+A worker that passed startup can still fail inference. A linked lookup can
+return no context, and a successful projection does not prove the client used
+it. Only enabled, resolved lookups are counted. Writer times cover positive
+and negative acknowledgements after binding validation, including idempotent
+replays; authentication failures and unlinked traffic are not attributed.
+
+Counters live only in the supervisor's shared memory. Restarting clears them.
+Lookups retain at most 128 recently active spaces; under contention telemetry
+can be unavailable or skip an update rather than block service. No active
+probe, prompt, model name, token value or provider message is needed. The
+worker and optional query embedder meter completed transport attempts by role,
+including errors. Requests rejected before transport and separate CLI commands
+are not counted. An in-flight request appears when it finishes.
+
+For a rough USD estimate, enter the relevant per-million input and output
+rates per role (input only for embeddings). No prices are assumed. Only
+reported token counts with applicable rates are priced. The tab forgets rates
+on reload, observer change or a new pilot start. This flat-rate estimate is
+not a spending cap and cannot account for discounts or provider-specific fees.
 
 ### Per-role models
 

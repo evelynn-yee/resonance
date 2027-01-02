@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import llama
+from . import diagnostics, llama
 
 OPENAI = "https://api.openai.com"
 
@@ -24,7 +24,8 @@ def openai_generate(role, prompt, payload, schema, key):
     if settings.reasoning_effort is not None:
         body['reasoning'] = {'effort': settings.reasoning_effort}
     headers = {"Authorization": "Bearer " + key}
-    data = llama.request_json(OPENAI + "/v1/responses", headers, body, settings.timeout)
+    data = diagnostics.measured(role.area, lambda: llama.request_json(
+        OPENAI + "/v1/responses", headers, body, settings.timeout))
     try:
         if (data["status"] != "completed" or data.get("error")
                 or not re.fullmatch(re.escape(role.model) + r"(-\d{4}-\d{2}-\d{2})?", data["model"])):
